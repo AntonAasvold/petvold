@@ -1,4 +1,4 @@
-# Demotjänsten, fas 3: låtsasbanken (PR #NN)
+# Demotjänsten, fas 3: låtsasbanken (PR #186)
 
 **Datum:** 2026-11-30 **ADR:** 0017, 0040, 0041 **Moduler:** `apps/demo`, `deploy/demo`
 

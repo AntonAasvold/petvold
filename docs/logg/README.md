@@ -43,7 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
-| 2026-11-30 | [Demotjänsten, fas 3: låtsasbanken](2026-11-30-demotjanst-banken.md) | #NN |
+| 2026-11-30 | [Demotjänsten, fas 3: låtsasbanken](2026-11-30-demotjanst-banken.md) | #186 |
 | 2026-11-29 | [Demotjänsten, fas 2: policy, skada och kund](2026-11-29-demotjanst-vyer.md) | #185 |
 | 2026-11-29 | [Demotjänsten, fas 2: kontrollerna och översikten](2026-11-29-demotjanst-kontroller.md) | #184 |
 | 2026-11-28 | [Demotjänsten, fas 1](2026-11-28-demotjanst-fas1.md) | #183 |
