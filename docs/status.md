@@ -9,7 +9,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Demotjänsten, fas 2: policy, skada och kund, PR #185: en sida per objekt med händelserna, kontrollernas fynd och det Petvolds API säger när sidan visas (premieplaner, fakturor, utbetalningar och betalarkontot). Inget från API:t sparas.
 - Demotjänsten, fas 3: låtsasbanken, PR #186: på `/bank` betalar en kund en faktura, för lite, för mycket, utan referens eller två gånger, som `fake`-adapterns avisering. Utbetalningar kommer till kontona. B3, B4 och B8 kontrollerar att banken och Petvold är överens.
 - Demotjänsten, fas 3: kontrollerna för pengarna, PR #187: B1, B2 och B5–B7, bankens automatiska läge och knappar för Petvolds körningar. Testdatan har nu en kontoplan. Med 13 månaders testdata stämmer B1–B8.
-- Demotjänsten, fas 4: guide för bolag, PR #NN: åtta steg i `apps/demo/README.md` om hur en integration tar emot Petvolds händelser, från prenumeration och signatur till dubbletter, ordning och avstämning, med demotjänstens kod som exempel och en checklista.
+- Demotjänsten, fas 4: guide för bolag, PR #188: åtta steg i `apps/demo/README.md` om hur en integration tar emot Petvolds händelser, från prenumeration och signatur till dubbletter, ordning och avstämning, med demotjänstens kod som exempel och en checklista.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.

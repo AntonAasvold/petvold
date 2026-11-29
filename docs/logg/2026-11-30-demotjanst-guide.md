@@ -1,4 +1,4 @@
-# Demotjänsten, fas 4: guide för bolag (PR #NN)
+# Demotjänsten, fas 4: guide för bolag (PR #188)
 
 **Datum:** 2026-11-30 **ADR:** 0033 **Moduler:** `apps/demo` (dokumentation)
 
