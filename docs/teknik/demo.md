@@ -122,7 +122,7 @@ Sist, klockan 17 sista dagen, läggs exempeldatan från dev-servern in: Bella, D
 
 ### Bolagets inställningar
 
-Demons bolag heter *Petvold Demoförsäkring* och är påhittat. Programmet sätter dess texter i meddelandena (`modules/api/seed/demo-notice-texts.json`): avsändare, hur ett beslut prövas och vart en faktura betalas. Med `PETVOLD_GOTENBERG_URL` gör Petvold också PDF:erna (`documentMaker: petvold`).
+Demons bolag heter *Petvold Demoförsäkring* och är påhittat. Programmet sätter dess texter i meddelandena (`modules/api/seed/demo-notice-texts.json`): avsändare, hur ett beslut prövas och vart en faktura betalas. Det sätter också bolagets kontoplan (`modules/api/seed/demo-chart-of-accounts.json`), så att varje dagsavslut har kontonummer. Numren är påhittade, som exemplet i [Bokföring](../funktion/bokforing.md#kontoplanen). Med `PETVOLD_GOTENBERG_URL` gör Petvold också PDF:erna (`documentMaker: petvold`).
 
 ### Påhittat
 

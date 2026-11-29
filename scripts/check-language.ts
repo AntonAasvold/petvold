@@ -22,6 +22,7 @@ const ALLOWED: Record<string, string> = {
   'modules/api/seed/underwriting-rules.json': 'sample underwriting rules with Swedish questions (sv)',
   'modules/api/seed/rule-sets.json': 'the test products\' rule series, with Swedish health questions (sv)',
   'modules/api/seed/demo-notice-texts.json': "the demo insurer's texts in notices (sv)",
+  'modules/api/seed/demo-chart-of-accounts.json': "the demo insurer's chart of accounts, with Swedish account names (sv)",
   'apps/backoffice/src/locales/sv.ts': 'Swedish texts of the back office (sv)',
   'apps/demo/src/texts-sv.ts': 'Swedish texts of the demo service (sv)',
   'modules/documents/src/templates/texts-sv.ts': 'Swedish texts of the document templates (sv)',

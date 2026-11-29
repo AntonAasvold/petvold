@@ -184,9 +184,9 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [x] Demotjänsten, fas 2: kontrollerna och vyerna för policy, skada och kund
   - [x] Kontrollerna H1–M1, översikten och sidan Kontroller
   - [x] Vyerna för policy, skada och kund
-- [ ] Demotjänsten, fas 3: låtsasbanken och kontrollerna för pengarna
+- [x] Demotjänsten, fas 3: låtsasbanken och kontrollerna för pengarna
   - [x] Banken: kundens handlingar, kontona och kontrollerna B3, B4 och B8
-  - [ ] Kontrollerna B1, B2 och B5–B7, automatiskt läge och knappar för körningarna
+  - [x] Kontrollerna B1, B2 och B5–B7, automatiskt läge och knappar för körningarna
 
 **M5 – Pengar**
 - [x] ADR 0040: premieplaner, fakturor, inbetalningar, utbetalningar och bokföring (beslutad 2026-11-21). Byggs i åtta steg:

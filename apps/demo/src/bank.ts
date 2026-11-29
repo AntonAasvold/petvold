@@ -165,3 +165,29 @@ export function accounts(events: StoredEvent[], sent: BankPayment[], startBalanc
   for (const a of byOwner.values()) a.movements.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   return [...byOwner.values()].sort((a, b) => (a.kind === b.kind ? a.owner.localeCompare(b.owner) : a.kind === 'insurer' ? -1 : b.kind === 'insurer' ? 1 : a.kind.localeCompare(b.kind)));
 }
+
+/** Petvold's runs the bank's page can start, so a demo need not wait for the night (ADR 0037). */
+export const BANK_JOBS = ['billing.invoicing', 'billing.dunning', 'billing.credits'] as const;
+export type BankJob = (typeof BANK_JOBS)[number];
+
+/** The bank's automatic mode: pay each invoice on its due date, and leave out a share of them. */
+export interface AutoMode {
+  enabled: boolean;
+  /** 0–100: the share of invoices that are never paid. */
+  skipPercent: number;
+}
+
+export const AUTO_SETTING = 'bankAuto';
+
+/** Whether automatic mode leaves an invoice unpaid: the same answer for the same invoice every time. */
+export function skipped(invoiceId: string, skipPercent: number): boolean {
+  let h = 0;
+  for (const c of invoiceId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % 100 < skipPercent;
+}
+
+/** The invoices automatic mode pays today: due, still open, not paid by the bank before, and not left out. */
+export function dueToPay<T extends { id: string; dueDate: string; open: number }>(invoices: T[], sent: BankPayment[], today: string, skipPercent: number): T[] {
+  const touched = new Set(sent.map((p) => p.invoiceId));
+  return invoices.filter((i) => i.open > 0 && i.dueDate <= today && !touched.has(i.id) && !skipped(i.id, skipPercent));
+}

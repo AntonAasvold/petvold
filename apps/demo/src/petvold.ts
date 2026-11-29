@@ -90,6 +90,16 @@ export const read = {
   payments: (api: PetvoldApi) => all<Payment>(api, '/v1/payments', 20_000),
   receivedPayments: (api: PetvoldApi) => all<ReceivedPayment>(api, '/v1/received-payments', 20_000),
   payouts: (api: PetvoldApi) => all<Payout>(api, '/v1/payouts', 20_000),
+  invoices: (api: PetvoldApi) => all<Invoice>(api, '/v1/invoices', 20_000),
+  /** The plans of many policies, a few calls at a time: the API reads plans per policy or account. */
+  plansOf: async (api: PetvoldApi, policyIds: string[], parallel = 8) => {
+    const out: PremiumPlan[] = [];
+    for (let i = 0; i < policyIds.length; i += parallel) {
+      const batch = await Promise.all(policyIds.slice(i, i + parallel).map((id) => all<PremiumPlan>(api, `/v1/premium-plans?policyId=${q(id)}`)));
+      out.push(...batch.flat());
+    }
+    return out;
+  },
 };
 
 /** A read that may fail: the value, or why not, so a page shows what it has. */

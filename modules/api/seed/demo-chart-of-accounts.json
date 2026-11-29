@@ -1,0 +1,13 @@
+{
+  "bank": { "number": "1930", "name": "Bank" },
+  "premium-receivable": { "number": "1510", "name": "Kundfordringar" },
+  "premium-income": { "number": "3010", "name": "Premieintäkt" },
+  "premium-tax": { "number": "2640", "name": "Premieskatt" },
+  "installment-fees": { "number": "3590", "name": "Avgifter för delbetalning" },
+  "unmatched-payments": { "number": "2990", "name": "Okopplade inbetalningar" },
+  "customer-losses": { "number": "6351", "name": "Kundförluster" },
+  "claims-cost": { "number": "4010", "name": "Skadekostnad" },
+  "claims-payable": { "number": "2450", "name": "Ersättningar att betala ut" },
+  "refunds-payable": { "number": "2420", "name": "Återbetalningar till kunder" },
+  "recoveries-receivable": { "number": "1690", "name": "Återkrav" }
+}
