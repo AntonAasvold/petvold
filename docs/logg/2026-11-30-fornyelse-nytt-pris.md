@@ -1,4 +1,4 @@
-# Förnyelse med nytt pris (PR #NN)
+# Förnyelse med nytt pris (PR #192)
 
 **Datum:** 2026-11-30 **ADR:** 0029, 0030, 0031 **Moduler:** `policies` (test och dokumentation)
 
