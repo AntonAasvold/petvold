@@ -1,4 +1,4 @@
-# Demotjänsten, fas 2: policy, skada och kund (PR #NN)
+# Demotjänsten, fas 2: policy, skada och kund (PR #185)
 
 **Datum:** 2026-11-29 **ADR:** 0033, 0041 **Moduler:** `apps/demo`
 
