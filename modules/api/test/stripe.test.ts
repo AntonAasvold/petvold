@@ -44,7 +44,9 @@ test('a channel makes a payment page for an invoice; the signed checkout.session
   // Stripe tells Petvold, signed.
   const event = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), data: { object: { id: 'cs_test_1', payment_intent: 'pi_test_1', payment_status: 'paid', amount_total: invoice.open, currency: 'sek', metadata: { petvold_reference: invoice.reference.value, petvold_market: 'SE' } } } });
   const raw = signStripe(SECRET, Math.floor(Date.now() / 1000), event);
-  const forged = await app.request('/provider-notifications/stripe', { method: 'POST', headers: { ...raw.headers, 'stripe-signature': raw.headers['stripe-signature']!.replace(/v1=./, 'v1=0') }, body: event });
+  // Another first digit, whatever the real one is: replacing it with a fixed '0' left it unchanged one time in sixteen.
+  const forgedSignature = raw.headers['stripe-signature']!.replace(/v1=(.)/, (_, c: string) => `v1=${c === '0' ? '1' : '0'}`);
+  const forged = await app.request('/provider-notifications/stripe', { method: 'POST', headers: { ...raw.headers, 'stripe-signature': forgedSignature }, body: event });
   assert.equal(forged.status, 401);
   const told = await app.request('/provider-notifications/stripe', { method: 'POST', headers: raw.headers as Record<string, string>, body: event });
   assert.equal(told.status, 200);

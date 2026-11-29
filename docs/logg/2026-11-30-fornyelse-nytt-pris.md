@@ -17,7 +17,8 @@ Färdplanens punkt "nytt pris och ny prövning vid förnyelse" visade sig vara b
 ## Att känna till
 - `docs/funktion/policyer.md` sa att premien var densamma "tills tariffen finns". Det är rättat, med ett exempel.
 - Orsaken `price-not-available` fanns i koden men inte i tabellen i dokumentationen. Nu finns den där.
+- **Rättat på vägen:** testet för Stripe förfalskade signaturen genom att byta första tecknet mot `0`. När den riktiga signaturen redan började på `0`, en gång på sexton, var den "förfalskade" äkta och testet föll. Nu byts tecknet alltid mot ett annat.
 
 ## Filer
-- `modules/policies/test/policy-service.test.ts`, `modules/policies/src/index.ts` (kommentar)
+- `modules/policies/test/policy-service.test.ts`, `modules/policies/src/index.ts` (kommentar), `modules/api/test/stripe.test.ts`
 - `docs/funktion/policyer.md`, `docs/roadmap.md`
