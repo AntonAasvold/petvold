@@ -729,9 +729,9 @@ components:
         source: { type: string, enum: [/petvold/claims, /petvold/animals, /petvold/policies, /petvold/communications, /petvold/scheduling, /petvold/billing, /petvold/payments, /petvold/accounting] }
         type: { type: string, pattern: '^petvold\.[a-z]+\.[a-z_]+\.v[0-9]+$' }
         subject: { type: string, description: The id of the resource the event concerns. }
-        time: { type: string, format: date-time }
+        time: { $ref: '#/components/schemas/DateTime' }
         datacontenttype: { const: application/json }
-        market: { type: string, pattern: '^[A-Z]{2}$' }
+        market: { $ref: '#/components/schemas/Market' }
         data: { type: object }
         sequence:
           type: string
@@ -741,7 +741,22 @@ components:
             zero-padded so that it orders as a string. Increasing per `source`.
             A gap does not mean an event is missing (a transaction that rolled
             back leaves one). Omitted for events without an outbox, e.g. job.failed.
-    Date: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
+    # The value types are the same as in openapi.yaml; lint:openapi compares them.
+    Date:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      format: date
+    DateTime:
+      type: string
+      format: date-time
+    Market:
+      type: string
+      pattern: '^[A-Z]{2}$'
+      description: ISO 3166-1 alpha-2, e.g. SE, NO, DK, FI, DE.
+    Currency:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO 4217, e.g. SEK, NOK, DKK, EUR.
     PartyId: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' }
     Money:
       type: object
@@ -749,7 +764,7 @@ components:
       additionalProperties: false
       properties:
         amount: { type: integer, description: Minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
     ClaimRegisteredData:
       type: object
       additionalProperties: false
@@ -764,7 +779,7 @@ components:
         treatmentFrom: { $ref: '#/components/schemas/Date' }
         treatmentTo: { $ref: '#/components/schemas/Date' }
         diagnosisCode: { type: string }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
     ClaimDecisionProposedData:
       type: object
       additionalProperties: false
@@ -775,7 +790,7 @@ components:
         action: { type: string, enum: [accept, reject] }
         outcome: { type: string }
         payout: { type: integer, minimum: 0, description: Minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         deviatesFromProposal: { type: boolean }
         reasonCode: { type: string }
     ClaimProposalReturnedData:
@@ -795,7 +810,7 @@ components:
         seq: { type: integer, minimum: 1 }
         outcome: { type: string }
         payout: { type: integer, minimum: 0, description: "Minor units. The claim's whole payout after this decision, not the change. An increase over the previous decision gives a claim.payout_ordered with the difference." }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         automated: { type: boolean, description: No person judged the outcome. }
         deviatesFromProposal: { type: boolean }
         reasonCode: { type: string }
@@ -810,7 +825,7 @@ components:
         decisionId: { type: string }
         policyId: { type: string, pattern: '^pol_[A-Za-z0-9]+$' }
         amount: { type: integer, minimum: 1, description: Minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         channel: { type: string }
         clinicId: { type: string }
     ClaimPayoutReducedData:
@@ -823,7 +838,7 @@ components:
         decisionId: { type: string }
         policyId: { type: string, pattern: '^pol_[A-Za-z0-9]+$' }
         amount: { type: integer, minimum: 1, description: "Minor units: the decrease. Nothing is drawn back by itself; billing proposes recovery." }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         channel: { type: string }
         clinicId: { type: string }
     ClaimReviewRequestedData:
@@ -889,7 +904,7 @@ components:
           type: array
           minItems: 1
           items: { type: string, enum: [itemised-invoice, medical-record, referral, other] }
-        dueDate: { type: string, format: date, description: 'The last day to answer, in the claim''s market.' }
+        dueDate: { $ref: '#/components/schemas/Date', description: 'The last day to answer, in the claim''s market.' }
         status: { type: string, enum: [open, answered, expired, cancelled] }
     JobFailedData:
       type: object
@@ -899,7 +914,7 @@ components:
         runId: { type: string }
         job: { type: string, description: 'The job''s name, e.g. policies.renewal.' }
         trigger: { type: string, enum: [schedule, manual, api] }
-        startedAt: { type: string, format: date-time }
+        startedAt: { $ref: '#/components/schemas/DateTime' }
     AnimalOwnershipChangedData:
       type: object
       additionalProperties: false
@@ -942,7 +957,7 @@ components:
         changeNo: { type: integer, minimum: 1 }
         from: { $ref: '#/components/schemas/Date' }
         premiumAdjustment: { type: integer, description: Minor units; negative is money back. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
     PolicyRenewedData:
       type: object
       additionalProperties: false
@@ -1064,7 +1079,7 @@ components:
             additionalProperties: false
             required: [currency, debit, credit]
             properties:
-              currency: { type: string, pattern: '^[A-Z]{3}$' }
+              currency: { $ref: '#/components/schemas/Currency' }
               debit: { type: integer, minimum: 0 }
               credit: { type: integer, minimum: 0 }
         chartVersion: { type: integer, minimum: 0 }
@@ -1078,7 +1093,7 @@ components:
         paymentId: { type: string, pattern: '^pay_[A-Za-z0-9]+$' }
         accountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$' }
         amount: { type: integer, minimum: 1, description: The whole payment, in minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         how: { type: string, enum: [reference, manual] }
         bookedOn: { $ref: '#/components/schemas/Date' }
         invoiceId: { type: string, pattern: '^inv_[A-Za-z0-9]+$', description: The invoice it paid first. }
@@ -1093,7 +1108,7 @@ components:
         partyId: { type: string }
         accountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$', description: "The payer's account, if the customer has one." }
         amount: { type: integer, minimum: 1, description: Minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
     RecoveryDecidedData:
       type: object
       additionalProperties: false
@@ -1105,7 +1120,7 @@ components:
         partyId: { type: string }
         accountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$', description: "The payer's account, if the customer has one." }
         amount: { type: integer, minimum: 1, description: Minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         outcome: { type: string, enum: [recover, offset, write-off], description: 'recover: a debt the insurer collects. offset: taken from the customer''s credit. write-off: given up.' }
     RefundOrderedData:
       type: object
@@ -1116,7 +1131,7 @@ components:
         accountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$' }
         partyId: { $ref: '#/components/schemas/PartyId' }
         amount: { type: integer, minimum: 1, description: In minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         reason: { type: string, enum: [requested, nothing-more-to-bill] }
     InvoiceOverdueData:
       type: object
@@ -1129,7 +1144,7 @@ components:
         partyId: { $ref: '#/components/schemas/PartyId' }
         dueDate: { $ref: '#/components/schemas/Date' }
         open: { type: integer, minimum: 1, description: Still to pay, in minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         reference: { type: string }
         reminderNo: { type: integer, minimum: 1 }
     InvoicePaidData:
@@ -1142,7 +1157,7 @@ components:
         accountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$' }
         partyId: { $ref: '#/components/schemas/PartyId' }
         total: { type: integer, minimum: 0, description: The invoice's total in minor units, before credit notes. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         paidWith: { type: string, enum: [payment, credit], description: "What settled it: a payment, or the payer's credit balance." }
         paymentId: { type: string, pattern: '^pay_[A-Za-z0-9]+$', description: The payment that settled it, when paidWith is payment. }
         paidOn: { $ref: '#/components/schemas/Date' }
@@ -1160,7 +1175,7 @@ components:
         clinicId: { type: string }
         orderId: { type: string, description: The payout order in claim.payout_ordered. }
         amount: { type: integer, minimum: 1, description: In minor units of currency. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
     PaymentSucceededData:
       type: object
       additionalProperties: false
@@ -1170,7 +1185,7 @@ components:
         direction: { type: string, enum: [incoming] }
         provider: { type: string, description: "The adapter that reported it, e.g. fake." }
         amount: { type: integer, minimum: 1, description: In minor units of currency. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         reference: { type: [string, 'null'], description: 'The payment reference the payer gave (OCR or RF), or null.' }
         bookedOn: { $ref: '#/components/schemas/Date' }
     InvoiceIssuedData:
@@ -1185,7 +1200,7 @@ components:
         issueDate: { $ref: '#/components/schemas/Date' }
         dueDate: { $ref: '#/components/schemas/Date' }
         total: { type: integer, minimum: 0, description: In minor units of currency. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         reference: { type: string, description: 'The payment reference: OCR in Sweden, RF (ISO 11649) in EUR markets.' }
         policyIds:
           type: array
@@ -1201,7 +1216,7 @@ components:
         accountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$' }
         partyId: { $ref: '#/components/schemas/PartyId' }
         total: { type: integer, minimum: 1, description: In minor units of currency. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         reason: { type: string, enum: [policy.changed, policy.cancelled, policy.transferred, policy.reinstated, manual, write-off], description: 'The policy event that led to it, or a person: manual for a credit note, write-off for a write-off.' }
         kind: { type: string, enum: [credit, write-off] }
     NoticeCreatedData:
@@ -1236,7 +1251,7 @@ components:
         noticeId: { type: string, pattern: '^ntc_[A-Za-z0-9]+$' }
         deliveryId: { type: string }
         channel: { type: string }
-        sentAt: { type: string, format: date-time }
+        sentAt: { $ref: '#/components/schemas/DateTime' }
         documentId: { type: string, description: 'The document''s id in the insurer''s archive, or in Petvold''s when Petvold made it.' }
         late: { type: boolean, description: Sent after dueBy. }
     NoticeFailedData:

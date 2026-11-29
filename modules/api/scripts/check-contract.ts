@@ -3,8 +3,8 @@ import { ClaimsService } from '@petvold/claims-core';
 import { createApp, implementedOperations, contractOperations, operationPermissions, isOperationPermission } from '../src/index.ts';
 import { InMemoryIdempotencyStore } from '../src/app.ts';
 import { openapi } from '../src/contract.ts';
-import { conventionCheck, KNOWN_DEVIATIONS } from '../src/conventions.ts';
-import { eventContractProblems } from '../src/events-contract.ts';
+import { conventionCheck, KNOWN_DEVIATIONS, sharedSchemaProblems, valueTypeProblems } from '../src/conventions.ts';
+import { asyncapi, eventContractProblems } from '../src/events-contract.ts';
 import { PUBLIC_EVENTS } from '@petvold/webhooks';
 
 // Every operation must name one known permission, or signed-in (ADR 0016).
@@ -46,5 +46,12 @@ if (events.length) {
   for (const p of events) console.error(`  ${p}`);
   process.exit(1);
 }
-console.log(`OK – ${Object.keys(PUBLIC_EVENTS).length} events in asyncapi.yaml, as the webhooks catalog lets them through`);
+// The shared value types: asyncapi.yaml uses them as openapi.yaml does, with the same definitions.
+const shared = [...valueTypeProblems(asyncapi as never), ...sharedSchemaProblems(openapi as never, asyncapi as never)];
+if (shared.length) {
+  for (const p of shared) console.error(`  ${p.rule}: asyncapi.yaml ${p.where} – ${p.message}`);
+  console.error('asyncapi.yaml does not use the shared value types (docs/teknik/api-konventioner.md)');
+  process.exit(1);
+}
+console.log(`OK – ${Object.keys(PUBLIC_EVENTS).length} events in asyncapi.yaml, as the webhooks catalog lets them through, with the shared value types`);
 console.log(`OK – the conventions hold${KNOWN_DEVIATIONS.length ? `, with ${KNOWN_DEVIATIONS.length} known breaks left` : ''}`);

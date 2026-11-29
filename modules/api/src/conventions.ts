@@ -1,14 +1,26 @@
 /**
- * The contract's naming conventions (ADR 0034), checked in CI by lint:openapi.
- * Pure: takes the parsed contract and returns what breaks a rule.
+ * The contract's conventions (ADR 0034), checked in CI by lint:openapi: the
+ * names, and the shared parts every operation uses (ADR 0002, 0011): lists
+ * as { items, nextCursor } with limit and cursor, errors as the shared
+ * problem+json responses, and dates, times, markets and currencies as the
+ * shared schemas. Pure: takes the parsed contract and returns what breaks a rule.
  */
 
 type Param = { name: string; in: string; schema?: { pattern?: string } };
-type Operation = { operationId?: string; tags?: string[]; parameters?: (Param | { $ref: string })[] };
+type Json = Record<string, unknown>;
+type Operation = { operationId?: string; tags?: string[]; parameters?: (Param | { $ref: string })[]; responses?: Record<string, Json> };
 export interface ContractLike {
   paths: Record<string, Record<string, unknown>>;
-  components?: { parameters?: Record<string, Param> };
+  components?: { parameters?: Record<string, Param>; schemas?: Record<string, unknown>; responses?: Record<string, Json> };
 }
+
+/** The shared schemas a value type must use, instead of its own copy. */
+const VALUE_TYPES: { schemas: string[]; matches: (s: Json) => boolean }[] = [
+  { schemas: ['Date'], matches: (s) => s.format === 'date' },
+  { schemas: ['DateTime'], matches: (s) => s.format === 'date-time' },
+  { schemas: ['Market', 'Country'], matches: (s) => s.pattern === '^[A-Z]{2}$' },
+  { schemas: ['Currency'], matches: (s) => s.pattern === '^[A-Z]{3}$' },
+];
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 /** A literal path segment: lowercase words joined by hyphens. */
@@ -73,6 +85,19 @@ export function conventionProblems(doc: ContractLike): ConventionProblem[] {
         add(where, 'action', `'${last}': an action on a resource is a plural noun, e.g. cancellations`);
       }
 
+      // Errors are the shared problem+json responses.
+      for (const [code, r] of Object.entries(op.responses ?? {})) {
+        if (Number(code) >= 400 && !('$ref' in r)) add(where, 'problem', `${code} is written out; use a shared response, e.g. #/components/responses/NotFound`);
+      }
+      // A list is { items, nextCursor? } with limit and cursor (ADR 0002).
+      const list = ((op.responses?.['200']?.content as Json | undefined)?.['application/json'] as Json | undefined)?.schema as Json | undefined;
+      const props = list?.properties as Record<string, Json> | undefined;
+      if (method === 'get' && props?.items?.type === 'array') {
+        const refs = [...shared, ...(op.parameters ?? [])].map((p) => ('$ref' in p ? p.$ref : ''));
+        if (!refs.includes('#/components/parameters/Limit') || !refs.includes('#/components/parameters/Cursor')) add(where, 'list', 'A list takes the shared parameters Limit and Cursor');
+        if (!props.nextCursor || !(list!.required as string[] | undefined)?.includes('items')) add(where, 'list', 'A list answers { items, nextCursor? } with items required');
+      }
+
       for (const p0 of [...shared, ...(op.parameters ?? [])]) {
         const p = '$ref' in p0 ? doc.components?.parameters?.[p0.$ref.split('/').at(-1)!] : p0;
         if (!p) continue;
@@ -88,7 +113,47 @@ export function conventionProblems(doc: ContractLike): ConventionProblem[] {
       }
     }
   }
+
+  for (const [name, r] of Object.entries(doc.components?.responses ?? {})) {
+    const content = r.content as Json | undefined;
+    if (!content) continue;
+    const problem = (content['application/problem+json'] as Json | undefined)?.schema as Json | undefined;
+    if (Object.keys(content).length !== 1 || problem?.$ref !== '#/components/schemas/Problem') add(`#/components/responses/${name}`, 'problem', 'A shared error response is application/problem+json with the Problem schema');
+  }
+
+  out.push(...valueTypeProblems(doc));
   return out;
+}
+
+/** Dates, times, markets and currencies that do not use the shared schemas, in either contract. */
+export function valueTypeProblems(doc: { paths?: unknown; components?: unknown }): ConventionProblem[] {
+  const out: ConventionProblem[] = [];
+  const walk = (v: unknown, at: string) => {
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${at}/${i}`));
+    const s = v as Json;
+    for (const t of VALUE_TYPES) {
+      if (s.type === 'string' && t.matches(s) && !t.schemas.some((x) => at === `#/components/schemas/${x}`)) {
+        out.push({ where: at, rule: 'value-type', message: `Use ${t.schemas.map((x) => `#/components/schemas/${x}`).join(' or ')}` });
+      }
+    }
+    for (const [k, x] of Object.entries(s)) walk(x, `${at}/${k.replaceAll('/', '~1')}`);
+  };
+  walk(doc.paths, '#/paths');
+  walk(doc.components, '#/components');
+  return out;
+}
+
+/** The shared value types the events contract has, compared with the API's: the same type, pattern and format. */
+export function sharedSchemaProblems(api: { components?: { schemas?: Record<string, unknown> } }, events: { components?: { schemas?: Record<string, unknown> } }): ConventionProblem[] {
+  const shape = (s: unknown) => {
+    const { description: _, ...rest } = (s ?? {}) as Json;
+    return JSON.stringify(Object.fromEntries(Object.entries(rest).sort()));
+  };
+  return VALUE_TYPES.flatMap((t) => t.schemas)
+    .filter((name) => events.components?.schemas?.[name] !== undefined)
+    .filter((name) => shape(events.components!.schemas![name]) !== shape(api.components?.schemas?.[name]))
+    .map((name) => ({ where: `asyncapi.yaml #/components/schemas/${name}`, rule: 'shared-schema', message: `Not the same as ${name} in openapi.yaml` }));
 }
 
 /**

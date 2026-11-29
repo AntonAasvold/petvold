@@ -60,3 +60,47 @@ test('known breaks only shrink: a new break and a fixed entry both fail', () => 
   // The real contract.
   assert.deepEqual(conventionCheck(openapi as never), { problems: [], fixed: [] });
 });
+
+test('the shared parts: lists with limit, cursor and nextCursor, shared error responses, and shared value types', () => {
+  const page = (o: Record<string, unknown> = {}) => ({
+    '200': { content: { 'application/json': { schema: { type: 'object', required: ['items'], properties: { items: { type: 'array' }, nextCursor: { type: 'string' } }, ...o } } } },
+  });
+  const paging = [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }];
+  const doc: ContractLike = {
+    paths: {
+      '/v1/policies': { get: op({ operationId: 'a', parameters: paging, responses: { ...page(), '404': { $ref: '#/components/responses/NotFound' } } }) },
+      '/v1/animals': { get: op({ operationId: 'b', parameters: [paging[0]!], responses: page() }) },
+      '/v1/claims': { get: op({ operationId: 'c', parameters: paging, responses: page({ required: [] }) }) },
+      '/v1/parties': { get: op({ operationId: 'd', responses: { '409': { description: 'Own error', content: {} } } }) },
+    },
+    components: {
+      responses: {
+        NotFound: { description: 'Not found', content: { 'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } } } },
+        Odd: { description: 'Odd', content: { 'application/json': { schema: { type: 'object' } } } },
+      },
+      schemas: {
+        Date: { type: 'string', format: 'date' },
+        Market: { type: 'string', pattern: '^[A-Z]{2}$' },
+        Policy: { type: 'object', properties: { startDate: { type: 'string', format: 'date' }, currency: { type: 'string', pattern: '^[A-Z]{3}$' }, startsOn: { $ref: '#/components/schemas/Date' } } },
+      },
+    },
+  };
+  assert.deepEqual(rules(doc), [
+    'list GET /v1/animals',
+    'list GET /v1/claims',
+    'problem GET /v1/parties',
+    'problem #/components/responses/Odd',
+    'value-type #/components/schemas/Policy/properties/startDate',
+    'value-type #/components/schemas/Policy/properties/currency',
+  ]);
+});
+
+test('the events contract has the same value types as the API', async () => {
+  const { sharedSchemaProblems } = await import('../src/conventions.ts');
+  const api = { components: { schemas: { Date: { type: 'string', pattern: 'x', format: 'date', description: 'API' }, Currency: { type: 'string', pattern: '^[A-Z]{3}$' } } } };
+  assert.deepEqual(sharedSchemaProblems(api, { components: { schemas: { Date: { format: 'date', type: 'string', pattern: 'x' } } } }), []);
+  assert.deepEqual(
+    sharedSchemaProblems(api, { components: { schemas: { Currency: { type: 'string', pattern: '^[A-Z]{3,4}$' } } } }).map((p) => p.where),
+    ['asyncapi.yaml #/components/schemas/Currency'],
+  );
+});
