@@ -12,7 +12,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Demotjänsten, fas 4: guide för bolag, PR #188: åtta steg i `apps/demo/README.md` om hur en integration tar emot Petvolds händelser, från prenumeration och signatur till dubbletter, ordning och avstämning, med demotjänstens kod som exempel och en checklista.
 - Fyra ögon för rollinställningen, PR #189: en ändring av roller och gränser föreslås och gäller när en annan administratör godkänner den. Godkännaren får inte ha en roll som ändras. `POST /v1/settings/roles/versions` är ersatt av `/v1/settings/roles/changes`. Migration 0071, ny token `dev-admin-2`.
 - Gemensamma kontraktsdelar, PR #190: listor, felsvar och värdetyperna (`Date`, `DateTime`, `Market`, `Country`, `Currency`) är delade i båda kontrakten, och `lint:openapi` stoppar en kopia. 109 fält bytta, inget brytande. `Ref` blev ett beslut: ett id med prefix är referensen.
-- ADR 0042, föreslagen, PR #NN: planen för Autogiro, SEPA-autogiro och Swish direkt, byggd på Bankgirots publika manualer. Medgivanden i `payments`, en dragning per faktura, filer utan sigill som bolagets filöverföring sigillerar, och steg 7d–7h.
+- ADR 0042, föreslagen, PR #191: planen för Autogiro, SEPA-autogiro och Swish direkt, byggd på Bankgirots publika manualer. Medgivanden i `payments`, en dragning per faktura, filer utan sigill som bolagets filöverföring sigillerar, och steg 7d–7h.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
