@@ -32,6 +32,10 @@ test('months of customers, policies, claims, invoices and payments, the same for
   // Billing matched them: most invoices are paid.
   const paid = (await a.inst.deps.billing!.invoices({ status: 'paid' })).length;
   assert.ok(paid > invoices.length / 2, `${paid} of ${invoices.length} paid`);
+  // The insurer's document system sent the notices: only the last day's wait, none is late.
+  assert.ok(a.sum.notices > 0, JSON.stringify(a.sum));
+  const pending = await a.inst.deps.communications!.list({ status: 'pending' });
+  assert.ok(pending.every((n) => n.createdAt >= '2026-08-14' && n.dueBy >= '2026-08-15'), JSON.stringify(pending.map((n) => [n.createdAt, n.dueBy])));
 
   const b = await run(7);
   assert.deepEqual(b.sum, a.sum);

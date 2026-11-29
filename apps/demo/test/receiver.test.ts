@@ -31,7 +31,7 @@ test('the same event again is a duplicate, not a new event', async () => {
   const again = await app.request('/webhooks/petvold', signed(body, { at: Math.floor(Date.parse('2026-11-28T10:00:08Z') / 1000) }));
   assert.equal(again.status, 204);
   assert.deepEqual(await store.counts(), { events: 1, deliveries: 2, rejected: 0 });
-  const page = await (await app.request('/')).text();
+  const page = await (await app.request('/events')).text();
   assert.ok(page.includes(T.duplicate(2)));
 });
 
@@ -71,11 +71,11 @@ test('the list filters by type, subject and day, newest first', async () => {
   await send(event({ id: 'evt_2', type: 'petvold.claim.registered.v1', subject: 'clm_1', source: '/petvold/claims', time: '2026-11-28T09:00:00Z', data: { claimId: 'clm_1' } }));
   await send(event({ id: 'evt_3', type: 'petvold.policy.renewed.v1', time: '2026-11-28T09:30:00Z' }));
   const ids = (html: string) => [...html.matchAll(/\/demo\/events\/(evt_\d)/g)].map((m) => m[1]);
-  assert.deepEqual(ids(await (await app.request('/')).text()), ['evt_3', 'evt_2', 'evt_1']);
-  assert.deepEqual(ids(await (await app.request('/?type=policy.*')).text()), ['evt_3', 'evt_1']);
-  assert.deepEqual(ids(await (await app.request('/live?subject=clm_1')).text()), ['evt_2']);
-  assert.deepEqual(ids(await (await app.request('/?fromDay=2026-11-28&toDay=2026-11-28')).text()), ['evt_3', 'evt_2']);
-  assert.ok((await (await app.request('/?type=animal.*')).text()).includes(T.noMatch));
+  assert.deepEqual(ids(await (await app.request('/events')).text()), ['evt_3', 'evt_2', 'evt_1']);
+  assert.deepEqual(ids(await (await app.request('/events?type=policy.*')).text()), ['evt_3', 'evt_1']);
+  assert.deepEqual(ids(await (await app.request('/live/events?subject=clm_1')).text()), ['evt_2']);
+  assert.deepEqual(ids(await (await app.request('/events?fromDay=2026-11-28&toDay=2026-11-28')).text()), ['evt_3', 'evt_2']);
+  assert.ok((await (await app.request('/events?type=animal.*')).text()).includes(T.noMatch));
 });
 
 test('an event page shows the CloudEvent, the calls and a link to the back office', async () => {
@@ -102,10 +102,39 @@ test('a dropped answer stores the event, answers 500, and the retry is a duplica
   const { app, store } = setup();
   const drop = await app.request('/drop-answer', { method: 'POST' });
   assert.equal(drop.status, 303);
-  assert.equal(drop.headers.get('location'), '/demo/');
-  assert.ok((await (await app.request('/')).text()).includes(T.dropping(1)));
+  assert.equal(drop.headers.get('location'), '/demo/events');
+  assert.ok((await (await app.request('/events')).text()).includes(T.dropping(1)));
   const body = JSON.stringify(event());
   assert.equal((await app.request('/webhooks/petvold', signed(body))).status, 500);
   assert.equal((await app.request('/webhooks/petvold', signed(body))).status, 204);
   assert.deepEqual(await store.counts(), { events: 1, deliveries: 2, rejected: 0 });
+});
+
+test('the overview says all holds, until a check fails; acknowledging the rejected calls clears H1', async () => {
+  const { app } = setup();
+  await app.request('/webhooks/petvold', signed(JSON.stringify(event())));
+  let page = await (await app.request('/')).text();
+  assert.ok(page.includes(T.allGood));
+  assert.ok(page.includes('policy.issued'), 'counted in the last hour');
+  // A call with a wrong signature fails H1.
+  await app.request('/webhooks/petvold', signed(JSON.stringify(event({ id: 'evt_2' })), { id: 'evt_2', secret: 'whsec_c2VjcmV0' }));
+  page = await (await app.request('/')).text();
+  assert.ok(page.includes(T.notGood(1)));
+  assert.ok((await (await app.request('/checks')).text()).includes(T.status.fail));
+  const ack = await app.request('/rejected/acknowledge', { method: 'POST' });
+  assert.equal(ack.headers.get('location'), '/demo/rejected');
+  assert.ok((await (await app.request('/live/overview')).text()).includes(T.allGood));
+  assert.ok((await (await app.request('/rejected')).text()).includes(T.acknowledged));
+});
+
+test('a repeat with other content is caught by its hash', async () => {
+  const { app } = setup();
+  await app.request('/webhooks/petvold', signed(JSON.stringify(event())));
+  // The same event with its keys in another order is the same.
+  const { data, ...rest } = event();
+  await app.request('/webhooks/petvold', signed(JSON.stringify({ data, ...rest })));
+  assert.ok((await (await app.request('/')).text()).includes(T.allGood));
+  await app.request('/webhooks/petvold', signed(JSON.stringify(event({ subject: 'pol_2' }))));
+  const checks = await (await app.request('/live/checks')).text();
+  assert.ok(checks.includes(T.reason['same-id-other-content']!({ id: 'evt_1', variants: 2 })));
 });

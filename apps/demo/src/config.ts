@@ -12,6 +12,8 @@ export interface Config {
   /** A Postgres URL, or 'memory'. */
   databaseUrl: string;
   integrationToken: string;
+  /** How long a check waits for an object's next event before it fails (DEMO_CHECK_WAIT_SECONDS). */
+  checkWaitMs: number;
 }
 
 export function configFromEnv(env: Record<string, string | undefined>): Config {
@@ -19,6 +21,8 @@ export function configFromEnv(env: Record<string, string | undefined>): Config {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DEMO_PORT must be a port number');
   const basePath = env.DEMO_BASE_PATH?.trim() || '/';
   if (!basePath.startsWith('/')) throw new Error('DEMO_BASE_PATH must start with /');
+  const wait = Number(env.DEMO_CHECK_WAIT_SECONDS ?? 120);
+  if (!Number.isInteger(wait) || wait < 0) throw new Error('DEMO_CHECK_WAIT_SECONDS must be a whole number of seconds');
   return {
     petvoldApiUrl: env.PETVOLD_API_URL?.trim() || 'http://localhost:8787',
     backofficeUrl: env.PETVOLD_BACKOFFICE_URL?.trim() || 'http://localhost:5180',
@@ -27,5 +31,6 @@ export function configFromEnv(env: Record<string, string | undefined>): Config {
     basePath,
     databaseUrl: env.DEMO_DATABASE_URL?.trim() || 'postgres://petvold:petvold@127.0.0.1:5432/petvold_demo?sslmode=disable',
     integrationToken: env.DEMO_INTEGRATION_TOKEN?.trim() || 'dev-integration',
+    checkWaitMs: wait * 1000,
   };
 }

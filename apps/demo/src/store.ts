@@ -14,12 +14,16 @@ export interface StoredEvent {
   receivedAt: string;
   /** Accepted calls with this event: more than one is a duplicate delivery. */
   deliveries: number;
+  /** Different contents among those calls: more than one means the same id came with different events. */
+  variants: number;
 }
 
 export interface Delivery {
   webhookId: string;
   receivedAt: string;
   headers: Record<string, string>;
+  /** The event's hash (contentHash), to tell a repeat from a different event with the same id. */
+  bodySha256?: string;
 }
 
 export interface Rejected {
@@ -54,7 +58,10 @@ export interface Store {
   /** Newest first by the event's time, then by receipt. */
   events(filter: EventFilter, limit: number, offset: number): Promise<StoredEvent[]>;
   event(id: string): Promise<{ stored: StoredEvent; deliveries: Delivery[] } | null>;
-  rejected(limit: number): Promise<Rejected[]>;
+  /** Every event in the order received, for the checks. */
+  all(): Promise<StoredEvent[]>;
+  /** Newest first; only those with an id above afterId. */
+  rejected(limit: number, afterId?: number): Promise<Rejected[]>;
   counts(): Promise<Counts>;
   setting<T>(key: string): Promise<T | null>;
   setSetting(key: string, value: unknown, at: string): Promise<void>;
@@ -96,9 +103,10 @@ export class MemoryStore implements Store {
     if (found) {
       found.deliveries.push(delivery);
       found.stored.deliveries++;
+      found.stored.variants = new Set(found.deliveries.map((d) => d.bodySha256).filter(Boolean)).size || 1;
       return { duplicate: true };
     }
-    this.byId.set(event.id, { stored: { id: event.id, seq: ++this.seq, event, receivedAt: delivery.receivedAt, deliveries: 1 }, deliveries: [delivery] });
+    this.byId.set(event.id, { stored: { id: event.id, seq: ++this.seq, event, receivedAt: delivery.receivedAt, deliveries: 1, variants: 1 }, deliveries: [delivery] });
     return { duplicate: false };
   }
 
@@ -120,8 +128,12 @@ export class MemoryStore implements Store {
     return x ? { stored: { ...x.stored }, deliveries: [...x.deliveries] } : null;
   }
 
-  async rejected(limit: number) {
-    return [...this.rejects].reverse().slice(0, limit);
+  async all() {
+    return [...this.byId.values()].map((x) => ({ ...x.stored })).sort((a, b) => a.seq - b.seq);
+  }
+
+  async rejected(limit: number, afterId = 0) {
+    return [...this.rejects].reverse().filter((r) => r.id > afterId).slice(0, limit);
   }
 
   async counts() {

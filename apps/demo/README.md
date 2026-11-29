@@ -1,6 +1,6 @@
 # Petvold Demo
 
-Tjänsten som spelar försäkringsbolagets andra system i demon: den tar emot Petvolds händelser som webhooks, kontrollerar signaturen och visar dem. Den körs aldrig i drift. Specen och läget finns i [Demotjänsten](../../docs/teknik/demotjanst.md).
+Tjänsten som spelar försäkringsbolagets andra system i demon: den tar emot Petvolds händelser som webhooks, kontrollerar signaturen, visar dem och kontrollerar att de stämmer. Den körs aldrig i drift. Specen och läget finns i [Demotjänsten](../../docs/teknik/demotjanst.md).
 
 ```
 npm run dev:up                    # Postgres
@@ -14,6 +14,7 @@ Tjänsten använder bara Petvolds publika kontrakt: API:t och webhooks. Den har 
 | --- | --- |
 | `src/subscription.ts` | Hittar, skapar eller byter hemlighet på prenumerationen |
 | `src/signature.ts` | Kontrollerar signaturen enligt Standard Webhooks |
-| `src/app.ts` | Mottagaren på `/webhooks/petvold` och sidorna |
+| `src/app.ts` | Mottagaren på `/webhooks/petvold` och sidorna: översikten `/`, händelserna `/events`, kontrollerna `/checks` och avvisade `/rejected` |
+| `src/checks.ts` | Kontrollerna H1–M1, rena funktioner över de mottagna händelserna |
 | `src/store.ts`, `src/postgres.ts` | Lagringen i minnet och i Postgres |
 | `src/views.ts`, `src/texts-sv.ts` | Sidorna och deras svenska texter |
