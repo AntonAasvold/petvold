@@ -90,3 +90,36 @@ test('an invalid role set or a missing reason is refused', async () => {
   );
   await assert.rejects(service.change({ roles: v1.roles, basedOnVersion: 1, changedBy: 'a', callerRoles: ['admin'], reason: '  ' }), code('validation'));
 });
+
+// Four eyes (ADR 0020, amended 2026-11-30) ---------------------------------------------
+
+test('a change is proposed by one and in force when another approves it, with both names', async () => {
+  const { service } = setup();
+  const v1 = await service.current();
+  const proposed = await service.propose({ roles: raise(v1.roles, 3_000_000), basedOnVersion: 1, proposedBy: 'admin-a', callerRoles: ['admin'], reason: 'New limits' });
+  assert.equal(proposed.status, 'pending');
+  assert.equal((await service.current()).version, 1, 'nothing changes yet');
+  await assert.rejects(service.propose({ roles: raise(v1.roles, 1), basedOnVersion: 1, proposedBy: 'admin-b', callerRoles: ['admin'], reason: 'Another' }), code('conflict'));
+  await assert.rejects(service.approve({ id: proposed.id, approvedBy: 'admin-a', callerRoles: ['admin'] }), code('forbidden'));
+  const approved = await service.approve({ id: proposed.id, approvedBy: 'admin-b', callerRoles: ['admin'] });
+  assert.deepEqual([approved.status, approved.version, approved.decidedBy], ['approved', 2, 'admin-b']);
+  const v2 = await service.current();
+  assert.deepEqual([v2.version, v2.changedBy, v2.approvedBy, v2.reason], [2, 'admin-a', 'admin-b', 'New limits']);
+  assert.equal(v2.roles.handler!.decisionLimits!.SEK, 3_000_000);
+  await assert.rejects(service.approve({ id: proposed.id, approvedBy: 'admin-c', callerRoles: ['admin'] }), code('conflict'));
+});
+
+test('nobody approves a change of a role they hold, nor one based on an old version', async () => {
+  const { service } = setup();
+  const v1 = await service.current();
+  const proposed = await service.propose({ roles: raise(v1.roles, 3_000_000), basedOnVersion: 1, proposedBy: 'admin-a', callerRoles: ['admin'], reason: 'New limits' });
+  await assert.rejects(service.approve({ id: proposed.id, approvedBy: 'lead', callerRoles: ['admin', 'handler'] }), code('forbidden'));
+  // Someone stored a version in between (roles:sync): the change can only be rejected.
+  await service.change({ roles: { ...v1.roles, viewer: { permissions: ['claims:read'] } }, basedOnVersion: 1, changedBy: 'roles-sync', callerRoles: [], reason: 'Defaults' });
+  await assert.rejects(service.approve({ id: proposed.id, approvedBy: 'admin-b', callerRoles: ['admin'] }), code('conflict'));
+  await assert.rejects(service.reject({ id: proposed.id, rejectedBy: 'admin-a', reason: ' ' }), code('validation'));
+  const withdrawn = await service.reject({ id: proposed.id, rejectedBy: 'admin-a', reason: 'Based on an old version' });
+  assert.deepEqual([withdrawn.status, withdrawn.decisionReason], ['rejected', 'Based on an old version']);
+  await assert.rejects(service.approve({ id: 'rch_none', approvedBy: 'admin-b', callerRoles: ['admin'] }), code('not_found'));
+  assert.deepEqual((await service.changes()).map((c) => c.status), ['rejected']);
+});

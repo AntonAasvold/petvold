@@ -34,10 +34,21 @@ Ett försäkringsbolag ändrar sådant ofta: en ny handläggare får en högre g
 ## Konsekvenser
 
 - Gränser och roller kan ändras utan ny kod, från ett administrativt gränssnitt eller med API-anrop.
-- **Fyra ögon.** En administratör kan ändra andra rollers gränser på egen hand. Ändringen spåras, men den attesteras inte. Fyra ögon för ändringar av inställningen är ett möjligt nästa steg, med samma mönster som ADR 0019.
+- **Fyra ögon.** En administratör kan ändra andra rollers gränser på egen hand. Ändringen spåras, men den attesteras inte. Fyra ögon för ändringar av inställningen är ett möjligt nästa steg, med samma mönster som ADR 0019. *Byggt 2026-11-30, se tillägget.*
 - **En fråga per anrop.** Att läsa inställningen vid varje anrop kostar en liten databasfråga. Om det blir märkbart kan inställningen cachas per version.
 - **En ny databasroll.** `access_service` måste skapas i drift (CloudNativePG) och lokalt (`db/init`).
 - **Utan databas för inställningen.** `createApp({ roles })` utan modulen `access` håller inställningen i minnet, med `roles` som version 1. Det används i tester.
+
+## Tillägg 2026-11-30: fyra ögon
+
+En ändring av rollinställningen föreslås av en administratör och blir en version först när en annan godkänner den. Inställningen avgör vem som får besluta och attestera ersättningar och kreditnotor, så en ensam person ska inte kunna ändra den.
+
+- **Förslag:** `POST /v1/settings/roles/changes` sparar förslaget med samma kontroller som förut: skäl, giltiga roller, `basedOnVersion` och att den som föreslår inte rör sina egna roller. Ett förslag väntar åt gången.
+- **Godkännande:** av någon annan än den som föreslog, och som inte har någon av rollerna som ändras. Versionen sparas i samma transaktion som förslaget märks godkänt. `changedBy` är den som föreslog, och det nya fältet `approvedBy` den som godkände.
+- **Avslag:** med ett skäl. Den som föreslog kan dra tillbaka sitt förslag så.
+- **Undantag:** `npm run roles:sync -- --apply` sparar fortfarande direkt. Det lägger bara till Petvolds standardroller efter en uppgradering, och körs av den som kör migreringarna.
+- **`POST /v1/settings/roles/versions` finns inte längre.** Ändringen bryter mot äldre anrop, men inga integrationer använder det i drift.
+- Migration 0071 lägger till `access.role_change` och `access.role_config.approved_by`.
 
 ## Alternativ
 

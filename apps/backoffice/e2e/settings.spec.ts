@@ -12,7 +12,7 @@ async function signIn(page: Page, token: string) {
 
 const saved = (page: Page) => page.locator('wa-callout[role="status"]');
 
-test('an admin raises a handler limit as a new version, with a reason', async ({ page }) => {
+test('an admin proposes a higher handler limit, and a second admin approves it (four eyes)', async ({ page }) => {
   await signIn(page, 'dev-admin');
   const grid = page.getByRole('grid', { name: 'Roles and limits' });
   const handler = grid.getByRole('row').filter({ has: page.getByRole('gridcell', { name: 'handler', exact: true }) });
@@ -20,13 +20,25 @@ test('an admin raises a handler limit as a new version, with a reason', async ({
   await page.getByRole('combobox', { name: 'Role' }).click();
   await page.getByRole('option', { name: 'handler', exact: true }).click();
   await page.getByRole('textbox', { name: 'Amount' }).fill('30000');
-  await page.getByRole('button', { name: 'Save a new version' }).click();
+  await page.getByRole('button', { name: 'Propose the change' }).click();
   await expect(page.getByRole('alert')).toContainText('Give a reason for the change.');
   await page.getByRole('textbox', { name: 'Reason for the change' }).fill('New limits from 1 December');
-  await page.getByRole('button', { name: 'Save a new version' }).click();
-  await expect(saved(page)).toContainText('Saved as a new version.');
+  await page.getByRole('button', { name: 'Propose the change' }).click();
+  await expect(saved(page)).toContainText('Proposed. Another administrator approves it before it applies.');
+  // Nothing changes yet, and the proposer cannot approve it.
+  await expect(handler).toContainText('SEK 25,000.00');
+  await expect(page.getByText('Waiting for approval')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(page, 'dev-admin-2');
+  await expect(page.getByRole('grid', { name: 'Proposed roles' })).toContainText('SEK 30,000.00');
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(saved(page)).toContainText('Approved: the change applies now.');
   await expect(handler).toContainText('SEK 30,000.00');
-  await expect(page.getByRole('grid', { name: 'Versions' }).getByRole('row').nth(1)).toContainText('New limits from 1 December');
+  const latest = page.getByRole('grid', { name: 'Versions' }).getByRole('row').nth(1);
+  await expect(latest).toContainText('New limits from 1 December');
+  await expect(latest).toContainText('admin-b@example.test');
 });
 
 test('a privacy officer changes the retention; a market must be two capital letters', async ({ page }) => {

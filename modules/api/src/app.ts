@@ -1879,20 +1879,39 @@ export function createApp(d: AppDeps) {
 
   app.get('/v1/settings/roles/versions', async (c) => sendPage(c, await access.versions()));
 
-  app.post('/v1/settings/roles/versions', async (c) => {
+  // Four eyes (ADR 0020): a change is proposed, and in force when another person approves it.
+  app.get('/v1/settings/roles/changes', async (c) => sendPage(c, await access.changes(1000)));
+
+  app.post('/v1/settings/roles/changes', async (c) => {
     const p = c.get('principal');
     const r = await readJson(c, 'ChangeRolesRequest');
     if (!r.ok) return r.res;
     return idempotent(c, r.body, async () => {
-      const config = await access.change({
+      const change = await access.propose({
         roles: r.body.roles,
         basedOnVersion: r.body.basedOnVersion,
         reason: r.body.reason,
-        changedBy: p.subject,
+        proposedBy: p.subject,
         callerRoles: p.roles,
       });
-      return { status: 201, body: config };
+      return { status: 201, body: change };
     });
+  });
+
+  app.post('/v1/settings/roles/changes/:changeId/approvals', async (c) => {
+    const p = c.get('principal');
+    const id = c.req.param('changeId');
+    await access.getChange(id);
+    return idempotent(c, {}, async () => ({ status: 201, body: await access.approve({ id, approvedBy: p.subject, callerRoles: p.roles }) }));
+  });
+
+  app.post('/v1/settings/roles/changes/:changeId/rejections', async (c) => {
+    const p = c.get('principal');
+    const id = c.req.param('changeId');
+    await access.getChange(id);
+    const r = await readJson(c, 'JobControlRequest');
+    if (!r.ok) return r.res;
+    return idempotent(c, r.body, async () => ({ status: 201, body: await access.reject({ id, rejectedBy: p.subject, reason: r.body.reason }) }));
   });
 
   // Every operation must have a valid permission in the contract, so a new
@@ -2164,7 +2183,7 @@ export function createApp(d: AppDeps) {
       return problem(c, status, err.message);
     }
     if (err instanceof AccessError) {
-      return problem(c, err.code === 'conflict' ? 409 : err.code === 'forbidden' ? 403 : 422, err.message);
+      return problem(c, err.code === 'not_found' ? 404 : err.code === 'conflict' ? 409 : err.code === 'forbidden' ? 403 : 422, err.message);
     }
     if (err instanceof JobError) {
       return problem(c, err.code === 'not_found' ? 404 : err.code === 'conflict' ? 409 : err.code === 'forbidden' ? 403 : 422, err.message);

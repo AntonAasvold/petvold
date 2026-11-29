@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noticeMarketSettings, noticeSettingsProblems, retentionProblems, toMinorUnits, withLimit } from '../src/settings-logic.ts';
+import { changedRoles, noticeMarketSettings, noticeSettingsProblems, retentionProblems, toMinorUnits, withLimit } from '../src/settings-logic.ts';
 
 test('amounts in major units become minor units', () => {
   assert.equal(toMinorUnits('25 000', 'SEK'), 2_500_000);
@@ -35,4 +35,15 @@ test('notice settings: days 1-30, a reason, and empty fields left out', () => {
   // The insurer's document system is the default and is left out (ADR 0038).
   assert.deepEqual(noticeMarketSettings({ documentMaker: 'insurer', promptlyDays: '', disabledTypes: [], texts: {} }), {});
   assert.deepEqual(noticeMarketSettings({ documentMaker: 'petvold', promptlyDays: '', disabledTypes: [], texts: {} }), { documentMaker: 'petvold' });
+});
+
+test('a proposed change shows the roles it adds, removes and changes; key order is no change', () => {
+  const current = { handler: { permissions: ['claims:decide'], decisionLimits: { SEK: 100, EUR: 10 } }, viewer: { permissions: ['claims:read'] } } as never;
+  const proposed = { handler: { decisionLimits: { EUR: 10, SEK: 200 }, permissions: ['claims:decide'] }, auditor: { permissions: ['claims:read'] } } as never;
+  assert.deepEqual(changedRoles(current, proposed), [
+    { role: 'auditor', change: 'added' },
+    { role: 'handler', change: 'changed' },
+    { role: 'viewer', change: 'removed' },
+  ]);
+  assert.deepEqual(changedRoles(current, { viewer: { permissions: ['claims:read'] }, handler: { decisionLimits: { EUR: 10, SEK: 100 }, permissions: ['claims:decide'] } } as never), []);
 });

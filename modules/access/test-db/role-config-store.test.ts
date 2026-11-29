@@ -16,6 +16,6 @@ after(async () => {
 });
 
 roleConfigStoreSuite('PostgresRoleConfigStore', async () => {
-  await owner.query('truncate access.role_config');
+  await owner.query('truncate access.role_config, access.role_change');
   return { store: new PostgresRoleConfigStore(pool) };
 });

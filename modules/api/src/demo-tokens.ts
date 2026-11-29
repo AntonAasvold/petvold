@@ -12,7 +12,9 @@ export const ALL_ROLES = ['handler', 'approver', 'underwriter', 'policy-registra
 export const DEMO_TOKENS: Record<string, Principal> = {
   'dev-handler': { subject: 'handlaggare@example.test', roles: ['handler'], markets: '*' },
   'dev-approver': { subject: 'attestant@example.test', roles: ['approver'], markets: '*' },
+  // Two administrators, since a change of the role settings needs four eyes (ADR 0020).
   'dev-admin': { subject: 'admin@example.test', roles: ['admin'] },
+  'dev-admin-2': { subject: 'admin-b@example.test', roles: ['admin'] },
   'dev-author': { subject: 'author@example.test', roles: ['rules-author'] },
   'dev-publisher': { subject: 'publisher@example.test', roles: ['rules-publisher'] },
   'dev-catalog': { subject: 'catalog@example.test', roles: ['catalog-manager'] },

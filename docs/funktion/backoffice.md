@@ -295,7 +295,7 @@ Varje åtgärd skickas med en idempotensnyckel. Om nätverket svajar och man fö
 
 Varje inställning är versionerad (ADR 0020, 0028, 0032). En ändring blir en ny version, bygger på den som gäller och kräver ett skäl. Hann någon annan ändra först, svarar API:t `409` och appen erbjuder att ladda om. Historiken visar varje version med vem, när och varför.
 
-- **Roller och gränser:** tabellen visar varje roll, vad den är bunden till, gränserna för att besluta och attestera, och rättigheterna. En gräns ändras per roll, sort och valuta i kronor eller euro, och ett tomt belopp tar bort gränsen för valutan. Rättigheter ändras med API:t (`POST /v1/settings/roles/versions`) eller `npm run roles:sync`.
+- **Roller och gränser:** tabellen visar varje roll, vad den är bunden till, gränserna för att besluta och attestera, och rättigheterna. En gräns ändras per roll, sort och valuta i kronor eller euro, och ett tomt belopp tar bort gränsen för valutan. Ändringen föreslås och gäller först när en annan administratör har godkänt den. Förslaget som väntar visas med skälet och rollerna det ändrar, och kan godkännas, avslås eller dras tillbaka. Versionerna visar vem som godkände. Rättigheter ändras med API:t (`POST /v1/settings/roles/changes`) eller `npm run roles:sync`.
 - **Gallring:** år efter den senaste relationen per marknad. En marknad som inte finns med gallras aldrig automatiskt.
 - **Meddelanden:** per marknad:
   - dagar för "snarast"

@@ -10,10 +10,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Demotjänsten, fas 3: låtsasbanken, PR #186: på `/bank` betalar en kund en faktura, för lite, för mycket, utan referens eller två gånger, som `fake`-adapterns avisering. Utbetalningar kommer till kontona. B3, B4 och B8 kontrollerar att banken och Petvold är överens.
 - Demotjänsten, fas 3: kontrollerna för pengarna, PR #187: B1, B2 och B5–B7, bankens automatiska läge och knappar för Petvolds körningar. Testdatan har nu en kontoplan. Med 13 månaders testdata stämmer B1–B8.
 - Demotjänsten, fas 4: guide för bolag, PR #188: åtta steg i `apps/demo/README.md` om hur en integration tar emot Petvolds händelser, från prenumeration och signatur till dubbletter, ordning och avstämning, med demotjänstens kod som exempel och en checklista.
+- Fyra ögon för rollinställningen, PR #189: en ändring av roller och gränser föreslås och gäller när en annan administratör godkänner den. Godkännaren får inte ha en roll som ändras. `POST /v1/settings/roles/versions` är ersatt av `/v1/settings/roles/changes`. Migration 0071, ny token `dev-admin-2`.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
 2. ADR 0040, steg 7: Autogiro via Bankgirot och SEPA-autogiro, och Swish direkt utan Stripe. Bankfiler och Stripe är byggda.
+3. Gemensamma kontraktsdelar (`Money`, `Ref`, problem+json, sidindelning) innan någon integrerar mot API:t.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.
