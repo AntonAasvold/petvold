@@ -1,7 +1,7 @@
 /** The fake bank's page: invoices a customer can pay, the accounts, and what the bank sent. */
-import { html } from 'hono/html';
+import { html, raw } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
-import { BANK_KINDS, settled, type BankAccount } from './bank.ts';
+import { BANK_JOBS, BANK_KINDS, settled, type AutoMode, type BankAccount } from './bank.ts';
 import { formatMoney } from './cloud-event.ts';
 import type { Got, Invoice } from './petvold.ts';
 import type { BankPayment } from './store.ts';
@@ -30,7 +30,36 @@ export function accountRows(ctx: Ctx, accounts: BankAccount[]): Html {
   )}`;
 }
 
-export function bankPage(ctx: Ctx, invoices: Got<Invoice[]> | null, accounts: BankAccount[], sent: BankPayment[], error?: string): Html {
+export interface BankExtra {
+  error?: string | undefined;
+  ran?: { job: string; status: string; summary: string } | undefined;
+  auto: AutoMode;
+  /** Whether the page may start Petvold's runs. */
+  jobs: boolean;
+}
+
+function controls(ctx: Ctx, x: BankExtra): Html {
+  return html`<section class="pv-card">
+    <div class="pv-card__body controls">
+      ${x.jobs
+        ? html`<form class="pay" method="post" action="${ctx.base}bank/jobs">
+            <input type="hidden" name="market" value="SE" />
+            <span class="label">${T.runInPetvold}</span>
+            ${BANK_JOBS.map((j) => html`<button class="pv-btn pv-btn--secondary pv-btn--sm" type="submit" name="job" value="${j}" title="${j}">${T.jobs[j]}</button>`)}
+          </form>`
+        : ''}
+      <form class="pay" method="post" action="${ctx.base}bank/auto">
+        <label class="check"><input type="checkbox" name="enabled" ${x.auto.enabled ? raw('checked') : ''} /> ${T.autoMode}</label>
+        <label class="pv-field inline">${T.autoSkip}<input class="pv-input" type="number" name="skipPercent" min="0" max="100" value="${x.auto.skipPercent}" /></label>
+        <button class="pv-btn pv-btn--secondary pv-btn--sm" type="submit">${T.save}</button>
+      </form>
+      <p class="hint">${T.autoHow}</p>
+    </div>
+  </section>`;
+}
+
+export function bankPage(ctx: Ctx, invoices: Got<Invoice[]> | null, accounts: BankAccount[], sent: BankPayment[], x: BankExtra = { auto: { enabled: false, skipPercent: 0 }, jobs: false }): Html {
+  const error = x.error;
   const shownAccounts = accounts.filter((a) => a.kind !== 'customer' || a.movements.length);
   return layout(
     ctx,
@@ -39,6 +68,8 @@ export function bankPage(ctx: Ctx, invoices: Got<Invoice[]> | null, accounts: Ba
     html`<h1>${T.bankTitle}</h1>
       <p>${T.bankHow}</p>
       ${error ? html`<p class="pv-card notice"><span class="pv-badge pv-badge--pending fail">${T.status.fail}</span> ${error}</p>` : ''}
+      ${x.ran ? html`<p class="pv-card notice ${x.ran.status === 'succeeded' ? 'done' : ''}"><span class="pv-badge ${x.ran.status === 'succeeded' ? 'pv-badge--solid' : 'pv-badge--pending fail'}">${T.jobStatus[x.ran.status] ?? x.ran.status}</span> ${T.jobs[x.ran.job] ?? x.ran.job}${x.ran.summary ? `: ${x.ran.summary}` : ''}</p>` : ''}
+      ${controls(ctx, x)}
       <h2>${T.toPay}</h2>
       <p class="hint">${T.toPayHow}</p>
       ${!invoices

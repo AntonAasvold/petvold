@@ -399,7 +399,7 @@ export function checksLive(ctx: Ctx, run: CheckRun, waitMinutes: number): Html {
   return html`<div id="live">
     <p class="hint">${T.checksHow(waitMinutes)} ${T.checkedAt} ${formatTime(run.at)}.</p>
     ${run.results.map((r) => {
-      const [name, how] = T.checks[r.id]!;
+      const [name, how] = T.checks[r.id] ?? [r.id, ''];
       const status = statusOf(r);
       return html`<section class="pv-card check ${status === 'fail' ? 'check--fail' : ''}" id="${r.id}">
         <div class="pv-card__body">

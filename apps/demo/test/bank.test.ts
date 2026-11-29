@@ -147,3 +147,51 @@ test('a button pays through the fake adapter, signed, and the bank keeps what it
   assert.equal((await app.request('/bank/pay', { method: 'POST', body: new URLSearchParams({ invoiceId: 'inv_2', kind: 'pay' }) })).status, 409);
   assert.equal((await app.request('/bank/pay', { method: 'POST', body: new URLSearchParams({ invoiceId: 'inv_1', kind: 'steal' }) })).status, 400);
 });
+
+test('automatic mode pays what is due once, leaves out the same share every time, and a run starts from a button', async () => {
+  const { dueToPay, skipped } = await import('../src/bank.ts');
+  const many = Array.from({ length: 200 }, (_, i) => ({ id: `inv_${i}`, dueDate: '2026-11-30', open: 100 }));
+  const left = many.filter((i) => skipped(i.id, 25)).length;
+  assert.ok(left > 25 && left < 75, `${left} of 200 left out at 25 %`);
+  assert.deepEqual(many.filter((i) => skipped(i.id, 25)), many.filter((i) => skipped(i.id, 25)));
+  assert.equal(dueToPay(many, [], '2026-11-30', 0).length, 200);
+  assert.equal(dueToPay(many, [], '2026-11-29', 0).length, 0, 'not before the due date');
+  assert.equal(dueToPay(many.slice(0, 1), [sent({ invoiceId: 'inv_0' })], '2026-11-30', 0).length, 0, 'the bank paid it already');
+
+  const calls: { path: string; auth: string; body: string }[] = [];
+  const due = { id: 'inv_1', number: 'SE-2026-000001', partyId: 'pty_1', market: 'SE', currency: 'SEK', open: 41200, total: 41200, dueDate: '2026-11-30', status: 'open', reference: { type: 'ocr', value: '1234567897' } };
+  const fetch = (async (url: string, init: RequestInit) => {
+    const u = new URL(url);
+    calls.push({ path: u.pathname, auth: String((init.headers as Record<string, string>).authorization ?? ''), body: String(init.body ?? '') });
+    if (u.pathname === '/v1/invoices') return new Response(JSON.stringify({ items: u.search.includes('status=open') ? [due] : [] }), { status: 200 });
+    if (u.pathname === '/v1/jobs/billing.invoicing/runs') return new Response(JSON.stringify({ status: 'succeeded', result: { checked: 12, invoiced: 3, invoiceIds: ['inv_9'] } }), { status: 201 });
+    if (u.pathname === '/provider-notifications/fake') return new Response('{}', { status: 200 });
+    return new Response(JSON.stringify({ items: [] }), { status: 200 });
+  }) as unknown as typeof globalThis.fetch;
+  const store = new MemoryStore();
+  const app = createApp({
+    store,
+    secret: () => SECRET,
+    status: () => ({ state: 'ready' }),
+    now: () => NOW,
+    basePath: '/demo',
+    backofficeUrl: 'https://bo.example',
+    css: '',
+    readApi: { baseUrl: 'http://petvold.test', token: 'dev-all', fetch },
+    bank: { api: { baseUrl: 'http://petvold.test', secret: BANK_SECRET, fetch }, startBalance: 1_000_000, operations: { baseUrl: 'http://petvold.test', token: 'dev-operations', fetch } },
+  });
+  assert.equal(await app.autoPay(), 0, 'off until turned on');
+  await app.request('/bank/auto', { method: 'POST', body: new URLSearchParams({ enabled: 'on', skipPercent: '0' }) });
+  assert.equal(await app.autoPay(), 1);
+  assert.equal(await app.autoPay(), 0, 'once');
+  assert.deepEqual((await store.bankPayments()).map((p) => [p.invoiceId, p.kind, p.amount]), [['inv_1', 'pay', 41200]]);
+
+  const ran = await app.request('/bank/jobs', { method: 'POST', body: new URLSearchParams({ job: 'billing.invoicing', market: 'SE' }) });
+  assert.equal(ran.status, 303);
+  const run = calls.find((x) => x.path === '/v1/jobs/billing.invoicing/runs')!;
+  assert.equal(run.auth, 'Bearer dev-operations');
+  assert.deepEqual(JSON.parse(run.body), { market: 'SE' });
+  const page = await (await app.request(ran.headers.get('location')!.replace('/demo', ''))).text();
+  assert.ok(page.includes(T.jobs['billing.invoicing']!) && page.includes('checked 12, invoiced 3') && page.includes(T.jobStatus.succeeded!));
+  assert.equal((await app.request('/bank/jobs', { method: 'POST', body: new URLSearchParams({ job: 'parties.retention' }) })).status, 400);
+});

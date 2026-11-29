@@ -52,3 +52,9 @@ h1 .pv-mono { overflow-wrap: anywhere; }
 }
 form.pay { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; }
 p.notice { margin: 0; padding: var(--space-3); border-style: dashed; }
+.controls { display: flex; flex-direction: column; gap: var(--space-3); }
+.controls .label { align-self: center; font-weight: 600; font-size: 14px; }
+.controls .check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 14px; }
+.controls .pv-field.inline { flex-direction: row; align-items: center; gap: var(--space-2); }
+.controls .pv-field.inline .pv-input { width: 5rem; }
+p.notice.done { border-style: solid; }

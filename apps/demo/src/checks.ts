@@ -14,7 +14,7 @@ import type { Rejected, StoredEvent } from './store.ts';
 
 export const CHECK_IDS = ['H1', 'H2', 'H3', 'P1', 'P2', 'P3', 'P4', 'P5', 'S1', 'S2', 'S3', 'M1'] as const;
 /** The bank's checks (bank-checks.ts) need what the bank sent and Petvold's money as well as the events. */
-export const BANK_CHECK_IDS = ['B3', 'B4', 'B8'] as const;
+export const BANK_CHECK_IDS = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'] as const;
 export type CheckId = (typeof CHECK_IDS)[number] | (typeof BANK_CHECK_IDS)[number];
 
 /** Why an object does not hold, as a code with its values; the page words it. */

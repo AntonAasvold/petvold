@@ -16,6 +16,7 @@ import { seedInstallation, seedSampleData } from './seed.ts';
 import { createApp } from './app.ts';
 import { demoAuthenticator } from './demo-tokens.ts';
 import noticeTexts from '../seed/demo-notice-texts.json' with { type: 'json' };
+import chartOfAccounts from '../seed/demo-chart-of-accounts.json' with { type: 'json' };
 
 export interface DemoOptions {
   /** The first day, e.g. six months before `to`. */
@@ -227,6 +228,9 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
     reason: 'The demo insurer\'s texts',
     markets: { SE: { texts: noticeTexts, ...(o.petvoldDocuments ? { documentMaker: 'petvold' } : {}) } },
   });
+  // The demo insurer's chart of accounts, so each closed day's file has account numbers (made up, like the example in docs/funktion/bokforing.md).
+  const chart = await must('GET', '/v1/settings/chart-of-accounts', 'dev-all');
+  await must('POST', '/v1/settings/chart-of-accounts/versions', 'dev-all', { basedOnVersion: chart.version, reason: "The demo insurer's chart of accounts", markets: { SE: chartOfAccounts } });
   // The demo clinic (dev-clinic) has an agreement on direct settlement: its claims are paid to it (ADR 0040, punkt 8).
   await must('POST', '/v1/clinic-agreements', 'dev-billing', { clinicId: 'clinic_001', market: 'SE', validFrom: o.from });
   await must('POST', '/v1/clinics/clinic_001/accounts', 'dev-billing', { market: 'SE', method: 'se-bank', details: { clearing: '5000', account: '1234567890' } });

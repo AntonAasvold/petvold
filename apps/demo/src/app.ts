@@ -7,14 +7,15 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
-import { accounts as bankAccounts, BANK_KINDS, makePayments, send, type BankApi, type BankKind } from './bank.ts';
+import { accounts as bankAccounts, AUTO_SETTING, BANK_JOBS, BANK_KINDS, dueToPay, makePayments, send, type AutoMode, type BankApi, type BankJob, type BankKind } from './bank.ts';
 import { bankChecks, type PetvoldMoney } from './bank-checks.ts';
 import { bankPage } from './bank-views.ts';
-import { runChecks } from './checks.ts';
+import { BANK_CHECK_IDS, runChecks } from './checks.ts';
+import { moneyChecks } from './money-checks.ts';
 import { policiesOfParty, policyStory } from './objects.ts';
 import { contentHash, parseCloudEvent, shortType } from './cloud-event.ts';
 import { claimPage, partyPage, policyPage } from './object-views.ts';
-import { got, read, type PetvoldApi } from './petvold.ts';
+import { call, got, read, type Got, type Invoice, type PetvoldApi, type PremiumPlan } from './petvold.ts';
 import { verify } from './signature.ts';
 import { T } from './texts-sv.ts';
 import type { BankPayment, EventFilter, Store, StoredEvent } from './store.ts';
@@ -35,7 +36,7 @@ export interface AppDeps {
   /** Petvold's API with a token that reads policies, claims, parties and money; without it the pages show the events only. */
   readApi?: PetvoldApi;
   /** The fake bank: where it sends payments, and each customer's start balance in minor units. */
-  bank?: { api: BankApi; startBalance: number };
+  bank?: { api: BankApi; startBalance: number; /** Starts Petvold's runs from the bank's page, e.g. dev-operations. */ operations?: PetvoldApi };
 }
 
 /** The day in Stockholm, as the bank books a payment. */
@@ -50,6 +51,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SEEN = 'rejectedSeen';
 /** A check run is reused for this long unless something was received. */
 const FRESH_MS = 30_000;
+const PLANS_FRESH_MS = 5 * 60_000;
 
 /** Midnight in Stockholm at the start of a day, as a UTC time. */
 export function stockholmMidnight(day: string): string {
@@ -87,6 +89,16 @@ export function createApp(d: AppDeps) {
     listeners.forEach((l) => l());
   };
 
+  // The premium plans are read per policy, so a few hundred calls: kept for five minutes, unless a new term came.
+  let plansCache: { at: number; terms: number; plans: Got<PremiumPlan[]> } | null = null;
+  async function premiumPlans(api: PetvoldApi, events: StoredEvent[], now: Date): Promise<Got<PremiumPlan[]>> {
+    const terms = events.filter((e) => /^petvold\.policy\.(issued|renewed)\./.test(e.event.type));
+    if (plansCache && plansCache.terms === terms.length && now.getTime() - plansCache.at < PLANS_FRESH_MS) return plansCache.plans;
+    const plans = await got(read.plansOf(api, [...new Set(terms.map((e) => e.event.subject))]));
+    plansCache = { at: now.getTime(), terms: terms.length, plans };
+    return plans;
+  }
+
   /** The checks over everything received, run again when something came or the run is old. */
   async function checks(): Promise<CheckRun> {
     return (await received()).run;
@@ -99,9 +111,13 @@ export function createApp(d: AppDeps) {
     const seen = (await d.store.setting<number>(SEEN)) ?? 0;
     const [events, rejected, sent] = await Promise.all([d.store.all(), d.store.rejected(1000, seen), d.store.bankPayments()]);
     const api = d.readApi;
-    const money = api
-      ? await got(Promise.all([read.payments(api), read.receivedPayments(api), read.payouts(api)]).then(([payments, received, payouts]): PetvoldMoney => ({ payments, received, payouts })))
-      : null;
+    const [money, invoices, plans] = api
+      ? await Promise.all([
+          got(Promise.all([read.payments(api), read.receivedPayments(api), read.payouts(api)]).then(([payments, received, payouts]): PetvoldMoney => ({ payments, received, payouts }))),
+          got(read.invoices(api)),
+          premiumPlans(api, events, now),
+        ])
+      : [null, null, null];
     const hour = new Map<string, number>();
     for (const e of events) {
       if (now.getTime() - Date.parse(e.receivedAt) > 3_600_000) continue;
@@ -110,7 +126,7 @@ export function createApp(d: AppDeps) {
     }
     const run: CheckRun = {
       at: now.toISOString(),
-      results: [...runChecks({ events, rejected, now, waitMs }), ...bankChecks({ events, sent, petvold: money, now, waitMs })],
+      results: [...runChecks({ events, rejected, now, waitMs }), ...[...bankChecks({ events, sent, petvold: money, now, waitMs }), ...moneyChecks({ events, invoices, plans, now, waitMs })].sort((a, b) => BANK_CHECK_IDS.indexOf(a.id as never) - BANK_CHECK_IDS.indexOf(b.id as never))],
       lastHour: [...hour].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
       events: events.length,
     };
@@ -221,13 +237,37 @@ export function createApp(d: AppDeps) {
   });
 
   // The fake bank: invoices to pay, the accounts, and the customers' actions.
-  async function showBank(error?: string) {
+  async function showBank(error?: string, ran?: { job: string; status: string; summary: string }) {
     const { events, sent } = await received();
-    const invoices = d.readApi ? await got(read.openInvoices(d.readApi)) : null;
-    return bankPage(ctx, invoices, bankAccounts(events, sent, d.bank?.startBalance ?? 0), sent, error);
+    const [invoices, auto] = await Promise.all([d.readApi ? got(read.openInvoices(d.readApi)) : null, d.store.setting<AutoMode>(AUTO_SETTING)]);
+    return bankPage(ctx, invoices, bankAccounts(events, sent, d.bank?.startBalance ?? 0), sent, { error, ran, auto: auto ?? { enabled: false, skipPercent: 0 }, jobs: !!d.bank?.operations });
   }
 
-  app.get('/bank', async (c) => c.html(await showBank()));
+  /** A customer's action on an invoice: the payments are stored, sent, and Petvold's answer kept. */
+  async function pay(kind: BankKind, i: Invoice) {
+    const now = d.now();
+    const payments = makePayments(kind, { id: i.id, partyId: i.partyId, market: i.market, currency: i.currency, open: i.open, reference: i.reference.value }, now, bankDay(now));
+    await d.store.addBankPayments(payments);
+    const answer = await send(d.bank!.api, payments, now);
+    await d.store.setBankAnswer(payments[0]!.notificationId, answer);
+    changed();
+  }
+
+  /** Automatic mode: pays the invoices due today that the bank has not paid; how many it paid. */
+  async function autoPay(): Promise<number> {
+    const auto = await d.store.setting<AutoMode>(AUTO_SETTING);
+    if (!auto?.enabled || !d.readApi || !d.bank) return 0;
+    const invoices = await got(read.openInvoices(d.readApi));
+    if (!invoices.ok) return 0;
+    const due = dueToPay(invoices.value, await d.store.bankPayments(), bankDay(d.now()), auto.skipPercent);
+    for (const i of due) await pay('pay', i);
+    return due.length;
+  }
+
+  app.get('/bank', async (c) => {
+    const ran = c.req.query('ran');
+    return c.html(await showBank(undefined, ran ? { job: ran, status: c.req.query('status') ?? '', summary: c.req.query('summary') ?? '' } : undefined));
+  });
 
   app.post('/bank/pay', async (c) => {
     const form = await c.req.parseBody();
@@ -238,13 +278,28 @@ export function createApp(d: AppDeps) {
     const inv = await got(read.invoice(d.readApi, invoiceId));
     if (!inv.ok) return c.html(await showBank(T.payFailed(inv.message)), 502);
     if (inv.value.open <= 0) return c.html(await showBank(T.nothingOpen), 409);
-    const now = d.now();
-    const i = inv.value;
-    const payments = makePayments(kind, { id: i.id, partyId: i.partyId, market: i.market, currency: i.currency, open: i.open, reference: i.reference.value }, now, bankDay(now));
-    await d.store.addBankPayments(payments);
-    const answer = await send(d.bank.api, payments, now);
-    await d.store.setBankAnswer(payments[0]!.notificationId, answer);
-    changed();
+    await pay(kind, inv.value);
+    return c.redirect(`${base}bank`, 303);
+  });
+
+  // Starts one of Petvold's runs in a market, so the demo need not wait for the night.
+  app.post('/bank/jobs', async (c) => {
+    const form = await c.req.parseBody();
+    const job = String(form.job ?? '') as BankJob;
+    const market = String(form.market ?? 'SE').toUpperCase();
+    if (!BANK_JOBS.includes(job) || !/^[A-Z]{2}$/.test(market)) return c.html(await showBank(T.payFailed('job or market')), 400);
+    if (!d.bank?.operations) return c.html(await showBank(T.bankNoApi), 409);
+    const run = await got(call<{ status: string; result?: Record<string, unknown> }>(d.bank.operations, 'POST', `/v1/jobs/${job}/runs`, { market }, true));
+    const summary = run.ok ? Object.entries(run.value.result ?? {}).filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k} ${v}`).join(', ') : run.message;
+    const q = new URLSearchParams({ ran: job, status: run.ok ? run.value.status : 'failed', summary });
+    return c.redirect(`${base}bank?${q}`, 303);
+  });
+
+  app.post('/bank/auto', async (c) => {
+    const form = await c.req.parseBody();
+    const skip = Math.round(Number(form.skipPercent ?? 0));
+    const auto: AutoMode = { enabled: form.enabled === 'on' || form.enabled === 'true', skipPercent: Number.isFinite(skip) ? Math.min(100, Math.max(0, skip)) : 0 };
+    await d.store.setSetting(AUTO_SETTING, auto, d.now().toISOString());
     return c.redirect(`${base}bank`, 303);
   });
 
@@ -308,5 +363,5 @@ export function createApp(d: AppDeps) {
     }),
   );
 
-  return app;
+  return Object.assign(app, { autoPay });
 }

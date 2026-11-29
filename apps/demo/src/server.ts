@@ -25,8 +25,17 @@ let status: SubscriptionStatus = { state: 'waiting' };
 const receiverUrl = `${config.publicUrl}${RECEIVER_PATH}`;
 
 const app = createApp({ store, secret: () => secret, status: () => status, now: () => new Date(), basePath: config.basePath, backofficeUrl: config.backofficeUrl, css, waitMs: config.checkWaitMs, readApi: { baseUrl: config.petvoldApiUrl, token: config.readToken },
-  bank: { api: { baseUrl: config.petvoldApiUrl, secret: config.bankSecret }, startBalance: config.startBalance },
+  bank: {
+    api: { baseUrl: config.petvoldApiUrl, secret: config.bankSecret },
+    startBalance: config.startBalance,
+    operations: { baseUrl: config.petvoldApiUrl, token: config.operationsToken },
+  },
 });
+
+// The bank's automatic mode, once a minute when it is on.
+setInterval(() => {
+  app.autoPay().catch((err) => console.error(`Automatic payment failed: ${err instanceof Error ? err.message : err}`));
+}, 60_000).unref();
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   console.log(`Petvold Demo on http://localhost:${config.port}${config.basePath}`);
   console.log(`  Receiver: ${receiverUrl}`);

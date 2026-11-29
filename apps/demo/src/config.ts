@@ -18,6 +18,8 @@ export interface Config {
   bankSecret: string;
   /** Each customer's balance in the fake bank at the start, in minor units (DEMO_START_BALANCE). */
   startBalance: number;
+  /** Starts Petvold's runs from the bank's page (DEMO_OPERATIONS_TOKEN). */
+  operationsToken: string;
   /** How long a check waits for an object's next event before it fails (DEMO_CHECK_WAIT_SECONDS). */
   checkWaitMs: number;
 }
@@ -43,6 +45,7 @@ export function configFromEnv(env: Record<string, string | undefined>): Config {
     // The dev server's own secret for the fake bank (modules/api/src/dev-server.ts); the demo on a server sets it from .env.
     bankSecret: env.DEMO_BANK_SECRET?.trim() || `whsec_${Buffer.alloc(32, 'petvold-dev-fake-bank').toString('base64')}`,
     startBalance: start,
+    operationsToken: env.DEMO_OPERATIONS_TOKEN?.trim() || 'dev-operations',
     checkWaitMs: wait * 1000,
   };
 }

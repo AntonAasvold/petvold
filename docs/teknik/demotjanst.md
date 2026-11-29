@@ -2,7 +2,7 @@
 
 Specen för Petvold Demo: en fristående tjänst som spelar försäkringsbolagets andra system. Den tar emot Petvolds händelser, spelar bank och kund, och kontrollerar hela tiden att händelserna och pengarna stämmer. Den använder bara Petvolds publika kontrakt och körs aldrig i drift.
 
-**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand. I fas 3 är låtsasbanken byggd med kundens fem handlingar, kontona och kontrollerna B3, B4 och B8. B1, B2 och B5–B7, det automatiska läget och knapparna för körningarna återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
+**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand. Fas 3 är byggd: låtsasbanken med kundens fem handlingar, kontona, det automatiska läget och knappar för Petvolds körningar, och kontrollerna B1–B8. Kvar är bankfilerna i låtsasbanken och fas 4. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
 
 ## Syfte och avgränsning
 
@@ -183,6 +183,15 @@ Tidsgränsen är en inställning med förvalet 2 minuter (`DEMO_CHECK_WAIT_SECON
 - **B4** jämför varje utbetalning med ordern och dess belopp. En order utan utbetalning väntar utan tidsgräns, eftersom den kan vänta på kundens betaluppgifter eller på någon som släpper den.
 - **B8** jämför varje inbetalning och utbetalning för sig, inte bara summorna.
 
+**B1, B2 och B5–B7** finns i `src/money-checks.ts`:
+- **B1** läser premieplanerna per policy (`GET /v1/premium-plans?policyId=`), eftersom API:t inte listar alla. Det blir ett anrop per policy, åtta åt gången. Svaren återanvänds i fem minuter, om ingen ny termin har kommit.
+- **B2** läser alla fakturor (`GET /v1/invoices`). Varje rad ska vara en delbetalning i en plan med samma belopp, och det krediterade ska vara summan av `invoice.credited`.
+- **B5** räknar dagar i Stockholmstid med Petvolds förval för SE: påminnelse efter 7 dagar och uppsägning efter 21.
+  - Uppsägningen ska ha en påminnelse om en faktura med policyn före sig.
+  - En betalning efter uppsägningen men före dagen den gäller ska ge `policy.reinstated`.
+- **B6** kontrollerar att varje `refund.ordered` betalas ut en gång med sitt belopp. Hur stort tillgodohavandet blir efter ett avslut kontrolleras inte än.
+- **B7** kontrollerar att varje stängd dag balanserar, och att kontoplanen har ett nummer för varje kontoslag. Att varje händelse med pengar har en verifikation kontrolleras inte än, eftersom det kräver ett anrop per objekt.
+
 Nya kontroller läggs till som en funktion och en rad i tabellen. Varje kontroll har ett test med inspelade händelser där den stämmer och ett där den inte gör det.
 
 ## Låtsasbanken
@@ -232,11 +241,17 @@ Låtsasbanken spelar både banken och kunden, så att pengarna i Petvold kan jä
 | Ge eller byta betaluppgifter | `POST /v1/payees/{partyId}/accounts` med `dev-all` | Väntande utbetalningar skickas, eller spärras om uppgifterna är nya | B4 |
 | Låta en dragning studsa | En dragning som först lyckas och sedan återförs | Finns inte än: kommer med Autogiro (steg 7) | B5 |
 
-**Automatiskt läge.** En inställning låter banken betala varje faktura på förfallodagen, så att en lång demo kan köras utan klick. Ett andelsfält (förval 0 %) låter en del av betalningarna utebli.
+**Automatiskt läge.** En inställning på sidan Banken låter banken betala varje faktura på förfallodagen, så att en lång demo kan köras utan klick.
+- **Hur ofta:** banken ser efter en gång i minuten.
+- **Vad den betalar:** fakturor som har förfallit och har något kvar att betala, och som banken inte redan betalat.
+- **Andel som aldrig betalas** (förval 0 %): det går att se påminnelser och uppsägningar. Vilka fakturor som lämnas räknas fram ur fakturans id, så det blir samma varje gång.
 
 **Bankfiler (steg 7):** banken läser Petvolds `pain.001` och betalar ut, och skriver `camt.054` med dagens inbetalningar som Petvold läser in. Banken validerar filerna mot ISO 20022-schemat och visar fel i klartext. Stripe, Surfboard, Autogiro och Swish testas mot respektive tjänsts egen testmiljö, inte mot låtsasbanken.
 
-**Körningar.** Fakturering, påminnelser och uppsägningar är körningar i Petvold (ADR 0037). Bankens vy har knappar som startar dem med `POST /v1/jobs/{job}/runs`, så att man inte behöver vänta på schemat.
+**Körningar.** Fakturering, påminnelser och uppsägningar är körningar i Petvold (ADR 0037).
+- **Knapparna** på sidan Banken startar `billing.invoicing`, `billing.dunning` och `billing.credits` i SE med `POST /v1/jobs/{job}/runs`, så att man inte behöver vänta på schemat.
+- **Token:** knapparna använder `DEMO_OPERATIONS_TOKEN` (förval `dev-operations`).
+- **Svaret** visas överst på sidan, till exempel hur många fakturor som gjordes.
 
 ## Data och teknik
 
@@ -270,7 +285,7 @@ Samma stack som Petvold, så att den är lätt att läsa för den som känner k�
 | `DEMO_PUBLIC_URL` | `http://localhost:8790` | `http://demo:8790`, adressen Petvold skickar webhooks till |
 | `DEMO_BASE_PATH` | `/` | `/demo`, där Caddy visar tjänsten |
 | `DEMO_DATABASE_URL` | `petvold_demo` i dev-containern | `petvold_demo` i demons Postgres, med rollen `demo_service` |
-| `DEMO_INTEGRATION_TOKEN`, `DEMO_READ_TOKEN` | `dev-integration`, `dev-all` | Samma |
+| `DEMO_INTEGRATION_TOKEN`, `DEMO_READ_TOKEN`, `DEMO_OPERATIONS_TOKEN` | `dev-integration`, `dev-all`, `dev-operations` | Samma |
 | `DEMO_BANK_SECRET` | Dev-serverns hemlighet för låtsasbanken | `PETVOLD_FAKE_BANK_SECRET` ur `.env` |
 | `DEMO_CHECK_WAIT_SECONDS` | `120` | `120` |
 | `DEMO_START_BALANCE` | `1000000` (10 000 kr i öre) | Samma |
@@ -312,6 +327,7 @@ Fas 1 och 2 kan byggas nu. Fas 3 kan börja med B1–B4 och B8, eftersom steg 3 
     - Klart när alla fem scenarier i [End-to-end-scenarier](../end-to-end-scenario.md) kan köras i back office och ger "Allt stämmer" i demon. **Delvis:** testdatan för sex och tretton månader (3 200 och 8 400 händelser) ger "Allt stämmer", med förslag som väntar på attest och meddelanden från sista dagen som väntar. Scenarierna prövas för hand.
     - Klart när varje kontroll har ett test där den stämmer och ett där den inte gör det. **Klart** (`apps/demo/test/checks.test.ts`).
 3. **Fas 3: pengar.** Låtsasbanken och kontrollerna B1–B8, ett steg i taget när ADR 0040 levererar det.
+    - Kontrollerna B1, B2 och B5–B7, det automatiska läget och knapparna för körningarna. **Klart.** Med testdatan för sex och tretton månader stämde B1–B8. Det som väntade var två utbetalningar till exempelkunderna.
     - Banken med kundens handlingar och kontrollerna B3, B4 och B8. **Klart.** Prövat mot sex månaders testdata med Petvold i samma process. De fem handlingarna gav betald, delvis betald, betald, okopplad och betald, och B3, B4 och B8 stämde.
     - Klart när en hel kundresa med teckning, faktura, betalning i banken, skada, utbetalning till banken och avslut med premie tillbaka ger "Allt stämmer", och kundens saldo i banken stämmer med Petvold.
     - Klart när varje kundhandling i banken ger det utfall som tabellen säger.

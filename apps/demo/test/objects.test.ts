@@ -104,7 +104,12 @@ test('the policy page shows the events, the checks and what the API says', async
     '/v1/policies/pol_1': { id: 'pol_1', inceptionDate: '2026-01-01', terms: [], versions: [] },
     '/v1/animals/ani_1': { id: 'ani_1', name: 'Bamse' },
     '/v1/parties/pty_2': { id: 'pty_2', kind: 'person', givenName: 'Eva', familyName: 'Exempel' },
-    '/v1/premium-plans?policyId=pol_1': { items: [{ id: 'ppl_1', termNo: 1, plan: { termStart: '2026-01-01', termEnd: '2027-01-01', interval: 'month', installments: [{}, {}], total: 300000, currency: 'SEK' } }] },
+    '/v1/premium-plans?policyId=pol_1': {
+      items: [
+        { id: 'ppl_1', policyId: 'pol_1', termNo: 1, plan: { termStart: '2026-01-01', termEnd: '2027-01-01', interval: 'month', termPremium: 300000, installments: [{ seq: 1, premium: 150000, amount: 150000 }, { seq: 2, premium: 150000, amount: 150000 }], total: 300000, currency: 'SEK' } },
+        { id: 'ppl_2', policyId: 'pol_1', termNo: 2, plan: { termStart: '2027-01-01', termEnd: '2028-01-01', interval: 'year', termPremium: 320000, installments: [{ seq: 1, premium: 320000, amount: 320000 }], total: 320000, currency: 'SEK' } },
+      ],
+    },
     '/v1/invoices?policyId=pol_1': { items: [{ id: 'inv_1', number: 'SE-2026-000001', dueDate: '2026-01-31', total: 300000, paid: 300000, credited: 0, open: 0, status: 'paid', currency: 'SEK' }] },
     '/v1/claims?policyId=pol_1': { items: [{ id: 'clm_1', claimNo: 'S-1', status: 'decided', currency: 'SEK', latestDecision: { payout: 450000 } }] },
   });
