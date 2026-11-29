@@ -50,3 +50,5 @@ h1 .pv-mono { overflow-wrap: anywhere; }
   .table-wrap table { min-width: 44rem; }
   .field { white-space: nowrap; }
 }
+form.pay { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; }
+p.notice { margin: 0; padding: var(--space-3); border-style: dashed; }

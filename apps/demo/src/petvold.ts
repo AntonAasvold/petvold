@@ -67,6 +67,8 @@ export type PremiumPlan = S['PremiumPlanRecord'];
 export type Invoice = S['Invoice'];
 export type PayerAccount = S['PayerAccount'];
 export type Payout = S['Payout'];
+export type Payment = S['Payment'];
+export type ReceivedPayment = S['ReceivedPayment'];
 
 const q = (v: string) => encodeURIComponent(v);
 
@@ -83,6 +85,11 @@ export const read = {
   invoicesOfAccount: (api: PetvoldApi, accountId: string) => all<Invoice>(api, `/v1/invoices?accountId=${q(accountId)}`),
   accountsOf: (api: PetvoldApi, partyId: string) => all<PayerAccount>(api, `/v1/payer-accounts?partyId=${q(partyId)}`),
   payoutsOfClaim: (api: PetvoldApi, claimId: string) => all<Payout>(api, `/v1/payouts?claimId=${q(claimId)}`),
+  invoice: (api: PetvoldApi, id: string) => call<Invoice>(api, 'GET', `/v1/invoices/${q(id)}`),
+  openInvoices: async (api: PetvoldApi) => [...(await all<Invoice>(api, '/v1/invoices?status=open', 5000)), ...(await all<Invoice>(api, '/v1/invoices?status=partly-paid', 5000))],
+  payments: (api: PetvoldApi) => all<Payment>(api, '/v1/payments', 20_000),
+  receivedPayments: (api: PetvoldApi) => all<ReceivedPayment>(api, '/v1/received-payments', 20_000),
+  payouts: (api: PetvoldApi) => all<Payout>(api, '/v1/payouts', 20_000),
 };
 
 /** A read that may fail: the value, or why not, so a page shows what it has. */

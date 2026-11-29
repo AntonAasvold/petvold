@@ -35,6 +35,23 @@ export interface Rejected {
   body: string;
 }
 
+/** A payment the fake bank sent to Petvold for a customer. */
+export interface BankPayment {
+  id: string;
+  partyId: string;
+  invoiceId?: string;
+  kind: 'pay' | 'short' | 'over' | 'no-reference' | 'twice';
+  market: string;
+  currency: string;
+  amount: number;
+  reference: string | null;
+  bookedOn: string;
+  sentAt: string;
+  notificationId: string;
+  /** Petvold's HTTP status for the notification, or null if it never answered. */
+  answer: number | null;
+}
+
 export interface EventFilter {
   /** policy.issued, or policy.* for every policy event. */
   type?: string;
@@ -63,6 +80,10 @@ export interface Store {
   /** Newest first; only those with an id above afterId. */
   rejected(limit: number, afterId?: number): Promise<Rejected[]>;
   counts(): Promise<Counts>;
+  /** Payments the bank sent, oldest first; the answer is set once Petvold has given it. */
+  addBankPayments(ps: BankPayment[]): Promise<void>;
+  setBankAnswer(notificationId: string, answer: number | null): Promise<void>;
+  bankPayments(): Promise<BankPayment[]>;
   setting<T>(key: string): Promise<T | null>;
   setSetting(key: string, value: unknown, at: string): Promise<void>;
   close(): Promise<void>;
@@ -96,6 +117,7 @@ export class MemoryStore implements Store {
   private byId = new Map<string, { stored: StoredEvent; deliveries: Delivery[] }>();
   private rejects: Rejected[] = [];
   private settings = new Map<string, unknown>();
+  private bank: BankPayment[] = [];
   private seq = 0;
 
   async receive(event: CloudEvent, delivery: Delivery) {
@@ -140,6 +162,18 @@ export class MemoryStore implements Store {
     let deliveries = 0;
     for (const x of this.byId.values()) deliveries += x.deliveries.length;
     return { events: this.byId.size, deliveries, rejected: this.rejects.length };
+  }
+
+  async addBankPayments(ps: BankPayment[]) {
+    this.bank.push(...ps.map((p) => ({ ...p })));
+  }
+
+  async setBankAnswer(notificationId: string, answer: number | null) {
+    for (const p of this.bank) if (p.notificationId === notificationId) p.answer = answer;
+  }
+
+  async bankPayments() {
+    return this.bank.map((p) => ({ ...p }));
   }
 
   async setting<T>(key: string) {

@@ -24,7 +24,9 @@ let secret: string | null = null;
 let status: SubscriptionStatus = { state: 'waiting' };
 const receiverUrl = `${config.publicUrl}${RECEIVER_PATH}`;
 
-const app = createApp({ store, secret: () => secret, status: () => status, now: () => new Date(), basePath: config.basePath, backofficeUrl: config.backofficeUrl, css, waitMs: config.checkWaitMs, readApi: { baseUrl: config.petvoldApiUrl, token: config.readToken } });
+const app = createApp({ store, secret: () => secret, status: () => status, now: () => new Date(), basePath: config.basePath, backofficeUrl: config.backofficeUrl, css, waitMs: config.checkWaitMs, readApi: { baseUrl: config.petvoldApiUrl, token: config.readToken },
+  bank: { api: { baseUrl: config.petvoldApiUrl, secret: config.bankSecret }, startBalance: config.startBalance },
+});
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   console.log(`Petvold Demo on http://localhost:${config.port}${config.basePath}`);
   console.log(`  Receiver: ${receiverUrl}`);

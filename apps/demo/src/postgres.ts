@@ -5,7 +5,7 @@
 import pg from 'pg';
 import type { CloudEvent } from './cloud-event.ts';
 import { typePattern } from './cloud-event.ts';
-import type { Counts, Delivery, EventFilter, Rejected, Store, StoredEvent } from './store.ts';
+import type { BankPayment, Counts, Delivery, EventFilter, Rejected, Store, StoredEvent } from './store.ts';
 
 type EventRow = { id: string; seq: string; body: CloudEvent; received_at: Date; deliveries: string; variants: string };
 
@@ -110,6 +110,51 @@ export class PostgresStore implements Store {
     );
     const r = rows[0]!;
     return { events: Number(r.events), deliveries: Number(r.deliveries), rejected: Number(r.rejected) };
+  }
+
+  async addBankPayments(ps: BankPayment[]) {
+    for (const p of ps) {
+      await this.pool.query(
+        `insert into bank_payment (id, party_id, invoice_id, kind, market, currency, amount, reference, booked_on, sent_at, notification_id, answer)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [p.id, p.partyId, p.invoiceId ?? null, p.kind, p.market, p.currency, p.amount, p.reference, p.bookedOn, p.sentAt, p.notificationId, p.answer],
+      );
+    }
+  }
+
+  async setBankAnswer(notificationId: string, answer: number | null) {
+    await this.pool.query('update bank_payment set answer = $2 where notification_id = $1', [notificationId, answer]);
+  }
+
+  async bankPayments(): Promise<BankPayment[]> {
+    const { rows } = await this.pool.query<{
+      id: string;
+      party_id: string;
+      invoice_id: string | null;
+      kind: BankPayment['kind'];
+      market: string;
+      currency: string;
+      amount: string;
+      reference: string | null;
+      booked_on: string;
+      sent_at: Date;
+      notification_id: string;
+      answer: number | null;
+    }>(`select id, party_id, invoice_id, kind, market, currency, amount, reference, to_char(booked_on, 'YYYY-MM-DD') as booked_on, sent_at, notification_id, answer from bank_payment order by sent_at, id`);
+    return rows.map((r) => ({
+      id: r.id,
+      partyId: r.party_id,
+      ...(r.invoice_id ? { invoiceId: r.invoice_id } : {}),
+      kind: r.kind,
+      market: r.market,
+      currency: r.currency,
+      amount: Number(r.amount),
+      reference: r.reference,
+      bookedOn: r.booked_on,
+      sentAt: r.sent_at.toISOString(),
+      notificationId: r.notification_id,
+      answer: r.answer,
+    }));
   }
 
   async setting<T>(key: string) {

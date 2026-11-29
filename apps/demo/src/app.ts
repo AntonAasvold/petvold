@@ -7,13 +7,17 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
+import { accounts as bankAccounts, BANK_KINDS, makePayments, send, type BankApi, type BankKind } from './bank.ts';
+import { bankChecks, type PetvoldMoney } from './bank-checks.ts';
+import { bankPage } from './bank-views.ts';
 import { runChecks } from './checks.ts';
 import { policiesOfParty, policyStory } from './objects.ts';
 import { contentHash, parseCloudEvent, shortType } from './cloud-event.ts';
 import { claimPage, partyPage, policyPage } from './object-views.ts';
 import { got, read, type PetvoldApi } from './petvold.ts';
 import { verify } from './signature.ts';
-import type { EventFilter, Store, StoredEvent } from './store.ts';
+import { T } from './texts-sv.ts';
+import type { BankPayment, EventFilter, Store, StoredEvent } from './store.ts';
 import { checksLive, checksPage, eventPage, eventsPage, live, overviewLive, overviewPage, rejectedPage, type CheckRun, type Ctx, type SubscriptionStatus, type UiFilter } from './views.ts';
 
 export interface AppDeps {
@@ -30,7 +34,12 @@ export interface AppDeps {
   waitMs?: number;
   /** Petvold's API with a token that reads policies, claims, parties and money; without it the pages show the events only. */
   readApi?: PetvoldApi;
+  /** The fake bank: where it sends payments, and each customer's start balance in minor units. */
+  bank?: { api: BankApi; startBalance: number };
 }
+
+/** The day in Stockholm, as the bank books a payment. */
+const bankDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm' }).format(d);
 
 export const RECEIVER_PATH = '/webhooks/petvold';
 const PAGE = 100;
@@ -72,7 +81,7 @@ export function createApp(d: AppDeps) {
   // Answers to drop on purpose: the event is stored but Petvold gets 500, so it sends it again (a duplicate).
   let drop = 0;
   const waitMs = d.waitMs ?? 120_000;
-  let cached: { at: number; run: CheckRun; events: StoredEvent[] } | null = null;
+  let cached: { at: number; run: CheckRun; events: StoredEvent[]; sent: BankPayment[] } | null = null;
   const changed = () => {
     cached = null;
     listeners.forEach((l) => l());
@@ -84,11 +93,15 @@ export function createApp(d: AppDeps) {
   }
 
   /** Every event received, and the checks over them. */
-  async function received(): Promise<{ run: CheckRun; events: StoredEvent[] }> {
+  async function received(): Promise<{ run: CheckRun; events: StoredEvent[]; sent: BankPayment[] }> {
     const now = d.now();
     if (cached && now.getTime() - cached.at < FRESH_MS) return cached;
     const seen = (await d.store.setting<number>(SEEN)) ?? 0;
-    const [events, rejected] = await Promise.all([d.store.all(), d.store.rejected(1000, seen)]);
+    const [events, rejected, sent] = await Promise.all([d.store.all(), d.store.rejected(1000, seen), d.store.bankPayments()]);
+    const api = d.readApi;
+    const money = api
+      ? await got(Promise.all([read.payments(api), read.receivedPayments(api), read.payouts(api)]).then(([payments, received, payouts]): PetvoldMoney => ({ payments, received, payouts })))
+      : null;
     const hour = new Map<string, number>();
     for (const e of events) {
       if (now.getTime() - Date.parse(e.receivedAt) > 3_600_000) continue;
@@ -97,11 +110,11 @@ export function createApp(d: AppDeps) {
     }
     const run: CheckRun = {
       at: now.toISOString(),
-      results: runChecks({ events, rejected, now, waitMs }),
+      results: [...runChecks({ events, rejected, now, waitMs }), ...bankChecks({ events, sent, petvold: money, now, waitMs })],
       lastHour: [...hour].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
       events: events.length,
     };
-    cached = { at: now.getTime(), run, events };
+    cached = { at: now.getTime(), run, events, sent };
     return cached;
   }
 
@@ -195,14 +208,44 @@ export function createApp(d: AppDeps) {
     const id = c.req.param('id');
     const { run, events } = await received();
     const api = d.readApi;
-    if (!api) return c.html(partyPage(ctx, id, events, run.results, null));
+    const { sent } = await received();
+    const bankOf = (owner: string) => (d.bank ? { account: bankAccounts(events, sent, d.bank.startBalance).find((a) => a.owner === owner), startBalance: d.bank.startBalance } : undefined);
+    if (!api) return c.html(partyPage(ctx, id, events, run.results, null, bankOf(id)));
     const animalIds = [...new Set(policiesOfParty(events, id).map((p) => policyStory(events, p).animalId).filter((a): a is string => !!a))];
     const [party, accounts, found] = await Promise.all([got(read.party(api, id)), got(read.accountsOf(api, id)), Promise.all(animalIds.map((a) => got(read.animal(api, a))))]);
     const animals = new Map(found.flatMap((g) => (g.ok ? [[g.value.id, g.value] as const] : [])));
     const invoices = accounts.ok
       ? await got(Promise.all(accounts.value.map((a) => read.invoicesOfAccount(api, a.id))).then((x) => x.flat()))
       : ({ ok: false, status: accounts.status, message: accounts.message } as const);
-    return c.html(partyPage(ctx, id, events, run.results, { party, animals, accounts, invoices }));
+    return c.html(partyPage(ctx, id, events, run.results, { party, animals, accounts, invoices }, bankOf(id)));
+  });
+
+  // The fake bank: invoices to pay, the accounts, and the customers' actions.
+  async function showBank(error?: string) {
+    const { events, sent } = await received();
+    const invoices = d.readApi ? await got(read.openInvoices(d.readApi)) : null;
+    return bankPage(ctx, invoices, bankAccounts(events, sent, d.bank?.startBalance ?? 0), sent, error);
+  }
+
+  app.get('/bank', async (c) => c.html(await showBank()));
+
+  app.post('/bank/pay', async (c) => {
+    const form = await c.req.parseBody();
+    const kind = String(form.kind ?? '') as BankKind;
+    const invoiceId = String(form.invoiceId ?? '');
+    if (!BANK_KINDS.includes(kind) || !/^inv_[A-Za-z0-9]+$/.test(invoiceId)) return c.html(await showBank(T.payFailed('kind or invoice')), 400);
+    if (!d.readApi || !d.bank) return c.html(await showBank(T.bankNoApi), 409);
+    const inv = await got(read.invoice(d.readApi, invoiceId));
+    if (!inv.ok) return c.html(await showBank(T.payFailed(inv.message)), 502);
+    if (inv.value.open <= 0) return c.html(await showBank(T.nothingOpen), 409);
+    const now = d.now();
+    const i = inv.value;
+    const payments = makePayments(kind, { id: i.id, partyId: i.partyId, market: i.market, currency: i.currency, open: i.open, reference: i.reference.value }, now, bankDay(now));
+    await d.store.addBankPayments(payments);
+    const answer = await send(d.bank.api, payments, now);
+    await d.store.setBankAnswer(payments[0]!.notificationId, answer);
+    changed();
+    return c.redirect(`${base}bank`, 303);
   });
 
   app.get('/events', async (c) => {
