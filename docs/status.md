@@ -5,7 +5,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 ## 2026-11-29 – (pass 29)
 
 **Gjort**
-- Demotjänsten, fas 2: kontrollerna, PR #NN: översikten säger "Allt stämmer" eller listar det som inte gör det, och sidan Kontroller visar H1–M1 med objekten som väntar eller inte stämmer. Kontrollerna är rena funktioner med ett test där de stämmer och ett där de inte gör det. Testdatan skickar nu meddelandena som bolagets dokumentsystem, och sex och tretton månader av den ger "Allt stämmer".
+- Demotjänsten, fas 2: kontrollerna, PR #184: översikten säger "Allt stämmer" eller listar det som inte gör det, och sidan Kontroller visar H1–M1 med objekten som väntar eller inte stämmer. Kontrollerna är rena funktioner med ett test där de stämmer och ett där de inte gör det. Testdatan skickar nu meddelandena som bolagets dokumentsystem, och sex och tretton månader av den ger "Allt stämmer".
 
 **Nästa steg**
 1. Demotjänstens fas 2, resten: vyerna för policy, skada och kund ([specen](teknik/demotjanst.md)). Sedan prövas scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand, och fas 1 och 2 på servern med `./reset.sh`.

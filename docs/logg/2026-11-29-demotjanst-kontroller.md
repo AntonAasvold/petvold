@@ -1,4 +1,4 @@
-# Demotjänsten, fas 2: kontrollerna och översikten (PR #NN)
+# Demotjänsten, fas 2: kontrollerna och översikten (PR #184)
 
 **Datum:** 2026-11-29 **ADR:** 0019, 0032, 0033, 0040, 0041 **Moduler:** `apps/demo`, testdatan i `modules/api`
 
