@@ -51,7 +51,7 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
 - [x] Förnyelse:
   - [x] förnyelsekörning före förfallodagen, med framförhållning och termlängd per produkt
   - [x] ny term med den produktversion som säljs, och lista för beslut när det inte går
-  - [ ] nytt pris och ny prövning (åldersgränser, nya undantag): kommer med tariff och teckningsregler (M4)
+  - [x] nytt pris med tariffen och djurets nya ålder (ADR 0030), och besked till kunden om det som ändrats. Ingen ny prövning: åldersgränser och hälsofrågor gäller bara nya försäkringar (ADR 0031).
   - [x] händelse `policy.renewed`, som kanalen använder för att meddela kunden
 - [x] Avslut:
   - [x] kundens uppsägning, med bindningstiden ut eller direkt med premie tillbaka (produktinställning)

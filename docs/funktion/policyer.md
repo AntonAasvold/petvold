@@ -76,7 +76,8 @@ En policy förnyas på samma villkor om ingen har sagt upp den (FAL 3 kap. 4 §)
 - Termen börjar dagen den förra slutar och är `termMonths` lång.
 - Produktversionen är den version av samma produkt som säljs den dagen.
 - Försäkringsbeloppet och självrisken är samma som förut.
-- Premien är samma som förut, tills tariffen finns (M4).
+- **Premien räknas om** för en produkt med tariff: tariffen och prisvillkoren som gäller på förnyelsedagen, djurets nya ålder och policyns plats i en grupp ([Pris](pris.md)). En kampanj för nya försäkringar gäller inte. Utan tariff är premien samma som förut.
+- **Ingen ny prövning.** Teckningsreglernas åldersgränser och hälsofrågor gäller nya försäkringar, inte förnyelse (ADR 0031). Förbehållen från tecknandet följer med.
 - `inceptionDate` ändras inte, så karenstiden börjar inte om.
 
 Med `"dryRun": true` visas vad som skulle hända utan att något sparas.
@@ -93,12 +94,15 @@ Med `"dryRun": true` visas vad som skulle hända utan att något sparas.
 | `term-too-long` | Den nya versionens term är längre än marknaden tillåter |
 | `animal-died` | Djuret har dött |
 | `policyholder-unavailable` | Försäkringstagaren finns inte, är begränsad eller anonymiserad |
+| `price-not-available` | Priset går inte att räkna, till exempel för att ingen tariff gäller på förnyelsedagen |
 
 **Förnya för hand:** `POST /v1/policies/{id}/renewals`, med `productVersion` och `premium` om de ska vara andra än förvalen. Den används för policyer som körningen har listat under `needsDecision`.
 
 **Uppsägning efter förnyelsen:** om kunden säger upp till termens slut efter att förnyelsen har körts, avslutas den nya termen från början och hela dess premie betalas tillbaka.
 
 **Exempel:** Rex policy gäller till 1 december 2027. Den 17 oktober, 45 dagar före, förnyar körningen den till 1 december 2028 med den produktversion som säljs då. Om Anna redan har sagt upp till termens slut, förnyas den inte.
+
+**Exempel med nytt pris:** en labrador född i mars 2017 tecknas i april 2026 som nioåring för 4 934 kr om året i exempeltariffen. Vid förnyelsen i april 2027 är den tio och hamnar i nästa åldersband (faktorn 1,6 i stället för 1,3), så den nya premien blir 6 072 kr. `policy.renewed` har den nya premien, och kunden får ett förnyelsebesked som visar ändringen och den förra premien ([Meddelanden](meddelanden.md)).
 
 ## När djuret säljs eller dör
 

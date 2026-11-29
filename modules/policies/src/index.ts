@@ -1002,9 +1002,11 @@ export class PolicyService implements PolicyPort {
 
   /**
    * Renews the policy with its next term from the day the last one ends: the
-   * product's version on sale that day, the same choices, and (until the tariff
-   * exists, M4) the same premium unless one is given. Throws a validation error
-   * with the RenewalIssue in the message when it cannot.
+   * product's version on sale that day and the same choices. A product with a
+   * tariff gets a new price from the tariff in force that day and the animal's
+   * new age (ADR 0030); one without keeps the premium unless one is given. No new
+   * underwriting (ADR 0031). Throws a validation error with the RenewalIssue in
+   * the message when it cannot.
    */
   async renew(
     policyId: string,
