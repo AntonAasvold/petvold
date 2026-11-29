@@ -4138,6 +4138,8 @@ export interface components {
         Market: string;
         /** @description ISO 4217, e.g. SEK, NOK, DKK, EUR. */
         Currency: string;
+        /** @description ISO 3166-1 alpha-2, e.g. SE. A country, such as the one that issued a number; not a market. */
+        Country: string;
         /** Format: date */
         Date: string;
         /** Format: date-time */
@@ -5061,7 +5063,7 @@ export interface components {
             /** @enum {string} */
             type: "personal-number" | "organization-number";
             /** @description The country that issued the number. */
-            country: string;
+            country: components["schemas"]["Country"];
             value: string;
         };
         PartySearchRequest: components["schemas"]["PartyIdentifierInput"] | {
@@ -5102,7 +5104,7 @@ export interface components {
             street: string;
             postalCode: string;
             city: string;
-            country: string;
+            country: components["schemas"]["Country"];
         };
         PartyDetails: {
             /** @description Persons only. */
@@ -5322,14 +5324,13 @@ export interface components {
             id: string;
             partyId: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             /**
              * @description How the payer pays. Autogiro, direct debit, Swish and card come with the payments module.
              * @enum {string}
              */
             paymentMethod: "invoice";
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
             /** @description Worked out from the invoices, credit notes and payments. */
             balance: {
                 /** @description Still to pay on the invoices */
@@ -5365,7 +5366,7 @@ export interface components {
             decisionId?: string;
             policyId?: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             amount: number;
             /** @description The payee when it is the policyholder, on the day of the order. */
             partyId?: string;
@@ -5373,15 +5374,13 @@ export interface components {
             clinicId?: string;
             provider: string;
             sourceEventId: string;
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
             status: components["schemas"]["PayoutStatus"];
             steps: components["schemas"]["PayoutStep"][];
         };
         PayoutStep: {
             status: components["schemas"]["PayoutStatus"];
-            /** Format: date-time */
-            at: string;
+            at: components["schemas"]["DateTime"];
             /** @description 'payments', the adapter, or the person who released it. */
             by: string;
             payeeAccountId?: string;
@@ -5411,19 +5410,17 @@ export interface components {
             /** @description The payer's account, where an offset goes. Omitted if the customer has none. */
             accountId?: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             amount: number;
             sourceEventId: string;
-            /** Format: date-time */
-            proposedAt: string;
+            proposedAt: components["schemas"]["DateTime"];
             /** @enum {string} */
             status: "proposed" | "recovered" | "offset" | "written-off";
             decision?: {
                 /** @enum {string} */
                 outcome: "recover" | "offset" | "write-off";
                 decidedBy: string;
-                /** Format: date-time */
-                decidedAt: string;
+                decidedAt: components["schemas"]["DateTime"];
                 note?: string;
             };
         };
@@ -5439,19 +5436,17 @@ export interface components {
             invoiceId: string;
             accountId: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             /** @enum {string} */
             kind: "credit" | "write-off";
             amount: number;
             reason: string;
             proposedBy: string;
-            /** Format: date-time */
-            proposedAt: string;
+            proposedAt: components["schemas"]["DateTime"];
             /** @enum {string} */
             status: "proposed" | "approved" | "returned";
             decidedBy?: string;
-            /** Format: date-time */
-            decidedAt?: string;
+            decidedAt?: components["schemas"]["DateTime"];
             /** @description The credit note an approval made. */
             creditNoteId?: string;
             returnReason?: string;
@@ -5470,9 +5465,8 @@ export interface components {
             /** @description From the market's unbroken series per year, e.g. V-SE-2026-000001. */
             number: string;
             market: components["schemas"]["Market"];
-            currency: string;
-            /** Format: date */
-            bookingDate: string;
+            currency: components["schemas"]["Currency"];
+            bookingDate: components["schemas"]["Date"];
             text: string;
             source: {
                 eventId: string;
@@ -5490,26 +5484,21 @@ export interface components {
                 claimId?: string;
                 /** @description The period a premium line pays for, end exclusive, for periodization. */
                 period?: {
-                    /** Format: date */
-                    from: string;
-                    /** Format: date */
-                    to: string;
+                    from: components["schemas"]["Date"];
+                    to: components["schemas"]["Date"];
                 };
             }[];
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
         };
         /** @description A day of verifications closed and handed to the insurer's system (ADR 0040). Never changes; a verification for it that comes later is booked on the first open day. */
         DayClose: {
             market: components["schemas"]["Market"];
-            /** Format: date */
-            day: string;
-            /** Format: date-time */
-            closedAt: string;
+            day: components["schemas"]["Date"];
+            closedAt: components["schemas"]["DateTime"];
             closedBy: string;
             verificationCount: number;
             totals: {
-                currency: string;
+                currency: components["schemas"]["Currency"];
                 debit: number;
                 credit: number;
             }[];
@@ -5528,8 +5517,7 @@ export interface components {
                 [key: string]: components["schemas"]["ChartAccounts"];
             };
             changedBy: string;
-            /** Format: date-time */
-            changedAt: string;
+            changedAt: components["schemas"]["DateTime"];
             reason: string;
         };
         /** @description Kind of account -> the insurer's account. */
@@ -5550,7 +5538,7 @@ export interface components {
             market: components["schemas"]["Market"];
             items: {
                 account: components["schemas"]["AccountKind"];
-                currency: string;
+                currency: components["schemas"]["Currency"];
                 debit: number;
                 credit: number;
                 /** @description Debit minus credit. */
@@ -5563,7 +5551,7 @@ export interface components {
             accountId: string;
             partyId: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             amount: number;
             /**
              * @description requested: the payer asked. nothing-more-to-bill: the account has nothing left to invoice, so the credit run paid it back.
@@ -5571,8 +5559,7 @@ export interface components {
              */
             reason: "requested" | "nothing-more-to-bill";
             note?: string;
-            /** Format: date-time */
-            at: string;
+            at: components["schemas"]["DateTime"];
             by: string;
         };
         RefundRequest: {
@@ -5595,8 +5582,7 @@ export interface components {
                 iban?: string;
                 bic?: string;
             };
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
             createdBy: string;
             /** @description The newest in its market */
             current: boolean;
@@ -5618,45 +5604,29 @@ export interface components {
             id: string;
             clinicId: string;
             market: components["schemas"]["Market"];
-            /** Format: date */
-            validFrom: string;
-            /**
-             * Format: date
-             * @description Exclusive. Omitted until ended.
-             */
-            validTo?: string;
+            validFrom: components["schemas"]["Date"];
+            /** @description Exclusive. Omitted until ended. */
+            validTo?: components["schemas"]["Date"];
             createdBy: string;
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
             ended?: {
-                /**
-                 * Format: date
-                 * @description Exclusive: payout orders from this day go to the policyholder.
-                 */
-                validTo: string;
+                /** @description Exclusive: payout orders from this day go to the policyholder. */
+                validTo: components["schemas"]["Date"];
                 by: string;
-                /** Format: date-time */
-                at: string;
+                at: components["schemas"]["DateTime"];
                 reason: string;
             };
         };
         ClinicAgreementInput: {
             clinicId: string;
             market: components["schemas"]["Market"];
-            /** Format: date */
-            validFrom: string;
-            /**
-             * Format: date
-             * @description Exclusive.
-             */
-            validTo?: string;
+            validFrom: components["schemas"]["Date"];
+            /** @description Exclusive. */
+            validTo?: components["schemas"]["Date"];
         };
         EndClinicAgreementRequest: {
-            /**
-             * Format: date
-             * @description Exclusive.
-             */
-            validTo: string;
+            /** @description Exclusive. */
+            validTo: components["schemas"]["Date"];
             reason: string;
         };
         ReleasePayoutRequest: {
@@ -5679,16 +5649,14 @@ export interface components {
             id: string;
             /** @description The page to send the customer to. */
             url: string;
-            /** Format: date-time */
-            expiresAt: string;
+            expiresAt: components["schemas"]["DateTime"];
             invoiceId: string;
             /** @description What is left to pay */
             amount: number;
-            currency: string;
+            currency: components["schemas"]["Currency"];
         };
         RelayStatus: {
-            /** Format: date-time */
-            checkedAt: string;
+            checkedAt: components["schemas"]["DateTime"];
             sources: {
                 /** @description The module, e.g. claims or billing. */
                 name: string;
@@ -5696,11 +5664,8 @@ export interface components {
                 pending: number;
                 /** @description More than 1 */
                 more: boolean;
-                /**
-                 * Format: date-time
-                 * @description When the oldest waiting event was written. Omitted when none waits.
-                 */
-                oldestAt?: string;
+                /** @description When the oldest waiting event was written. Omitted when none waits. */
+                oldestAt?: components["schemas"]["DateTime"];
                 /** @description Events set aside after too many attempts (GET /v1/relay-dead-letters). */
                 deadLetters: number;
             }[];
@@ -5709,28 +5674,23 @@ export interface components {
             /** @default bank-file */
             provider: string;
             market: components["schemas"]["Market"];
-            currency: string;
-            /**
-             * Format: date
-             * @description The day the bank pays. Omitted: today in the market.
-             */
-            executionDate?: string;
+            currency: components["schemas"]["Currency"];
+            /** @description The day the bank pays. Omitted: today in the market. */
+            executionDate?: components["schemas"]["Date"];
         };
         /** @description A file of payouts for the bank, pain.001 (ADR 0040, punkt 12). Never changes, but its content is erased with a payee in it. */
         PayoutFile: {
             id: string;
             provider: string;
             market: components["schemas"]["Market"];
-            currency: string;
-            /** Format: date */
-            executionDate: string;
+            currency: components["schemas"]["Currency"];
+            executionDate: components["schemas"]["Date"];
             payoutIds: string[];
             /** @description Minor units. */
             total: number;
             sha256: string;
             createdBy: string;
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
             /** @description The file's content is erased with a payee in it; the record stays. */
             erased: boolean;
         };
@@ -5754,8 +5714,7 @@ export interface components {
             sha256: string;
             size: number;
             importedBy: string;
-            /** Format: date-time */
-            importedAt: string;
+            importedAt: components["schemas"]["DateTime"];
             /** @description Payments the file added. */
             received: number;
             /** @description Payments Petvold had already. */
@@ -5778,18 +5737,14 @@ export interface components {
             /** @description The payment service's id for the payment. */
             providerRef: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             /** @description In minor units of currency. */
             amount: number;
             /** @description The payment reference the payer gave (OCR or RF) */
             reference: string | null;
-            /**
-             * Format: date
-             * @description The day the money reached the account.
-             */
-            bookedOn: string;
-            /** Format: date-time */
-            receivedAt: string;
+            /** @description The day the money reached the account. */
+            bookedOn: components["schemas"]["Date"];
+            receivedAt: components["schemas"]["DateTime"];
         };
         /** @description An invoice (ADR 0040). Never changes; a correction is a credit note. */
         Invoice: {
@@ -5799,14 +5754,10 @@ export interface components {
             accountId: string;
             partyId: string;
             market: components["schemas"]["Market"];
-            currency: string;
-            /** Format: date */
-            issueDate: string;
-            /**
-             * Format: date
-             * @description The earliest line's due date, but never before any line may be due by law: a new policy's first premium fourteen days after the invoice, a later premium a month after (SE: FAL 5 kap. 1 §).
-             */
-            dueDate: string;
+            currency: components["schemas"]["Currency"];
+            issueDate: components["schemas"]["Date"];
+            /** @description The earliest line's due date, but never before any line may be due by law: a new policy's first premium fourteen days after the invoice, a later premium a month after (SE: FAL 5 kap. 1 §). */
+            dueDate: components["schemas"]["Date"];
             reference: {
                 /**
                  * @description ocr: Bankgirot's OCR with a length and a check digit. rf: ISO 11649.
@@ -5821,13 +5772,9 @@ export interface components {
                 termNo: number;
                 /** @description The installment's seq in the plan. */
                 seq: number;
-                /** Format: date */
-                periodStart: string;
-                /**
-                 * Format: date
-                 * @description Exclusive.
-                 */
-                periodEnd: string;
+                periodStart: components["schemas"]["Date"];
+                /** @description Exclusive. */
+                periodEnd: components["schemas"]["Date"];
                 premium: number;
                 tax: number;
                 fee: number;
@@ -5836,8 +5783,7 @@ export interface components {
             total: number;
             /** @description Who ran the invoicing: 'scheduler' or a person. */
             createdBy: string;
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
             /** @description Taken off by credit notes. */
             credited: number;
             /** @description Paid by payments, never more than total minus credited. */
@@ -5857,19 +5803,14 @@ export interface components {
         DunningStep: {
             /** @enum {string} */
             step: "reminded" | "cancellation-noticed" | "cancellation-voided" | "cancellation-void-failed";
-            /** Format: date */
-            on: string;
-            /** Format: date-time */
-            at: string;
+            on: components["schemas"]["Date"];
+            at: components["schemas"]["DateTime"];
             by: string;
             cancellations?: {
                 policyId: string;
                 transactionId: string;
-                /**
-                 * Format: date
-                 * @description It takes effect this day, unless the invoice is paid before.
-                 */
-                effectiveDate: string;
+                /** @description It takes effect this day, unless the invoice is paid before. */
+                effectiveDate: components["schemas"]["Date"];
             }[];
             skipped?: {
                 policyId: string;
@@ -5889,13 +5830,11 @@ export interface components {
             /** @description The payment in GET /v1/payments. */
             paymentId: string;
             market: components["schemas"]["Market"];
-            currency: string;
+            currency: components["schemas"]["Currency"];
             amount: number;
             reference: string | null;
-            /** Format: date */
-            bookedOn: string;
-            /** Format: date-time */
-            receivedAt: string;
+            bookedOn: components["schemas"]["Date"];
+            receivedAt: components["schemas"]["DateTime"];
             sourceEventId: string;
             /** @enum {string} */
             status: "matched" | "unmatched";
@@ -5907,8 +5846,7 @@ export interface components {
                 /** @enum {string} */
                 how: "reference" | "manual";
                 matchedBy: string;
-                /** Format: date-time */
-                matchedAt: string;
+                matchedAt: components["schemas"]["DateTime"];
                 note?: string;
             };
             allocations: {
@@ -5943,9 +5881,8 @@ export interface components {
             accountId: string;
             partyId: string;
             market: components["schemas"]["Market"];
-            currency: string;
-            /** Format: date */
-            issueDate: string;
+            currency: components["schemas"]["Currency"];
+            issueDate: components["schemas"]["Date"];
             lines: {
                 planId: string;
                 policyId: string;
@@ -5958,8 +5895,7 @@ export interface components {
                 eventId: string;
                 eventType: string;
             };
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
         };
         /** @description The premium plan for one term of a policy (ADR 0040). Never changes. */
         PremiumPlanRecord: {
@@ -5973,27 +5909,21 @@ export interface components {
             source: {
                 eventId: string;
                 eventType: string;
-                /** Format: date-time */
-                occurredAt: string;
+                occurredAt: components["schemas"]["DateTime"];
             };
             /** @description What the plan was computed from, so it can be computed again (ADR 0018). */
             input: {
-                currency: string;
-                /** Format: date */
-                termStart: string;
-                /**
-                 * Format: date
-                 * @description Exclusive.
-                 */
-                termEnd: string;
+                currency: components["schemas"]["Currency"];
+                termStart: components["schemas"]["Date"];
+                /** @description Exclusive. */
+                termEnd: components["schemas"]["Date"];
                 termPremium: number;
                 interval: components["schemas"]["PaymentInterval"];
                 installmentFee?: number;
                 premiumTaxBp?: number;
                 /** @description The first premium of a new policy: due payWithinDays after the notice, never before the term starts (SE: FAL 5 kap. 1 §). */
                 firstPremium?: {
-                    /** Format: date */
-                    noticeSentOn: string;
+                    noticeSentOn: components["schemas"]["Date"];
                     payWithinDays: number;
                 };
             };
@@ -6006,14 +5936,12 @@ export interface components {
                 /** @enum {string} */
                 kind: "change" | "cancellation" | "reinstatement" | "transfer-from" | "transfer-to";
                 transactionId: string;
-                /** Format: date */
-                from: string;
+                from: components["schemas"]["Date"];
                 /** @description The premium added (positive) or taken off (negative) for the term. */
                 premium: number;
                 tax: number;
             };
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["DateTime"];
         };
         PremiumPlan: {
             /**
@@ -6021,14 +5949,10 @@ export interface components {
              * @enum {string}
              */
             model: "premium-plan.v1";
-            currency: string;
-            /** Format: date */
-            termStart: string;
-            /**
-             * Format: date
-             * @description Exclusive.
-             */
-            termEnd: string;
+            currency: components["schemas"]["Currency"];
+            termStart: components["schemas"]["Date"];
+            /** @description Exclusive. */
+            termEnd: components["schemas"]["Date"];
             interval: components["schemas"]["PaymentInterval"];
             termPremium: number;
             premiumTaxBp: number;
@@ -6040,15 +5964,10 @@ export interface components {
             /** @description Empty in a plan that replaces another when nothing is left to invoice, e.g. after a cancellation. */
             installments: {
                 seq: number;
-                /** Format: date */
-                periodStart: string;
-                /**
-                 * Format: date
-                 * @description Exclusive.
-                 */
-                periodEnd: string;
-                /** Format: date */
-                dueDate: string;
+                periodStart: components["schemas"]["Date"];
+                /** @description Exclusive. */
+                periodEnd: components["schemas"]["Date"];
+                dueDate: components["schemas"]["Date"];
                 premium: number;
                 tax: number;
                 fee: number;
@@ -7397,7 +7316,7 @@ export interface operations {
     assessClaim: {
         parameters: {
             query?: {
-                knownAt?: string;
+                knownAt?: components["schemas"]["DateTime"];
             };
             header?: never;
             path: {
@@ -10811,8 +10730,8 @@ export interface operations {
     getPolicySnapshot: {
         parameters: {
             query: {
-                date: string;
-                knownAt?: string;
+                date: components["schemas"]["Date"];
+                knownAt?: components["schemas"]["DateTime"];
             };
             header?: never;
             path: {
@@ -11949,9 +11868,9 @@ export interface operations {
             query?: {
                 market?: components["schemas"]["Market"];
                 /** @description Booking date */
-                from?: string;
+                from?: components["schemas"]["Date"];
                 /** @description Booking date */
-                to?: string;
+                to?: components["schemas"]["Date"];
                 /** @description The invoice, credit note, payment, payout, refund or claim. */
                 objectId?: string;
                 /** @description Items per page, 1-200. Default 50. */
@@ -12012,8 +11931,8 @@ export interface operations {
         parameters: {
             query?: {
                 market?: components["schemas"]["Market"];
-                from?: string;
-                to?: string;
+                from?: components["schemas"]["Date"];
+                to?: components["schemas"]["Date"];
                 /** @description Items per page, 1-200. Default 50. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
@@ -12049,7 +11968,7 @@ export interface operations {
             header?: never;
             path: {
                 market: components["schemas"]["Market"];
-                day: string;
+                day: components["schemas"]["Date"];
             };
             cookie?: never;
         };
@@ -12157,8 +12076,8 @@ export interface operations {
         parameters: {
             query: {
                 market: components["schemas"]["Market"];
-                from?: string;
-                to?: string;
+                from?: components["schemas"]["Date"];
+                to?: components["schemas"]["Date"];
             };
             header?: never;
             path?: never;

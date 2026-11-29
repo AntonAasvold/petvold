@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-11-30 | [Gemensamma kontraktsdelar](2026-11-30-kontraktsdelar.md) | #NN |
 | 2026-11-30 | [Fyra ögon för rollinställningen](2026-11-30-fyra-ogon-roller.md) | #189 |
 | 2026-11-30 | [Demotjänsten, fas 4: guide för bolag](2026-11-30-demotjanst-guide.md) | #188 |
 | 2026-11-30 | [Demotjänsten, fas 3: kontrollerna för pengarna](2026-11-30-demotjanst-pengarna.md) | #187 |

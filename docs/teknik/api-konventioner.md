@@ -22,6 +22,7 @@ Reglerna för `modules/api/openapi.yaml` (ADR 0034). `npm run lint:openapi` kont
 
 - **Inställningar ligger under `/v1/settings/{namn}`** **(CI):** `/v1/settings/roles`, `/v1/settings/retention` och `/v1/settings/notices`.
 - **`GET` ger versionen som gäller, och `.../versions` ger alla.** En ändring är `POST .../versions` med `basedOnVersion` och `reason`, och svaret är `409` om någon annan hann före.
+- **En inställning med fyra ögon** ändras med förslag i stället: `POST .../changes` med samma fält, och `.../changes/{id}/approvals` och `.../rejections`. Rollinställningen är en sådan (ADR 0020).
 
 ## Parametrar och fält
 
@@ -34,6 +35,12 @@ Reglerna för `modules/api/openapi.yaml` (ADR 0034). `npm run lint:openapi` kont
 - **Datum som `YYYY-MM-DD`**, i marknadens kalender. Tidpunkter enligt RFC 3339 i UTC.
 - **Belopp som heltal i minsta enhet**, med valutan en gång per objekt (ADR 0014).
 - **Marknaden är alltid uttalad** på det som hör till en marknad.
+- **Värdetyperna är delade scheman** **(CI)**, i båda kontrakten:
+  - `Date` och `DateTime` för datum och tidpunkter.
+  - `Market` för en marknad, och `Country` för ett land som inte är en marknad, till exempel landet som utfärdat ett nummer.
+  - `Currency` för en valuta.
+  - Ett fält skriver `{ $ref: '#/components/schemas/Date', description: … }` och aldrig sitt eget mönster.
+  - `asyncapi.yaml` har samma definitioner som `openapi.yaml`, och `lint:openapi` jämför dem.
 
 ## Id
 
@@ -76,9 +83,15 @@ Ett nytt prefix har två till fyra bokstäver och läggs till i tabellen. En kli
 
 En produktversion och en version av en regeluppsättning skrivs `{namn}@{version}`.
 
+## Referenser
+
+- **En referens till ett annat objekt är dess id**, med prefixet som visar typen: `policyId: pol_…`. Det finns inget `Ref`-objekt med typ och länk runt id:t, eftersom prefixet redan säger typen och adressen följer av samlingen.
+- **När typen varierar** står den bredvid: `objectType` och `objectId`, som verifikationens källa (`invoice`, `payment`, `claim` …).
+
 ## Fel
 
 - **`application/problem+json`** (RFC 9457), med `title` och, om det behövs, `detail` och `errors` per fält.
+- **Varje felsvar är ett av de delade svaren** i `components/responses` **(CI)**: `Unauthenticated`, `Forbidden`, `NotFound`, `Conflict`, `Unprocessable`, `Gone` och `Unavailable`. Alla har `application/problem+json` med schemat `Problem`.
 - **Statuskoder:**
   - `401` utan giltig token
   - `403` utan rättigheten
@@ -88,7 +101,7 @@ En produktversion och en version av en regeluppsättning skrivs `{namn}@{version
 
 ## Listor
 
-- **Varje lista svarar med `{ items, nextCursor? }`** och tar `limit` (1–200, förval 50) och `cursor` (ADR 0002).
+- **Varje lista svarar med `{ items, nextCursor? }`** och tar de delade parametrarna `Limit` (1–200, förval 50) och `Cursor` (ADR 0002) **(CI)**. `items` krävs, och `nextCursor` saknas på sista sidan.
 - **Äldst först**, om inget annat står i operationens beskrivning.
 
 ## Övrigt

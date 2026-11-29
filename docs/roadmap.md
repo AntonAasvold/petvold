@@ -8,7 +8,7 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
 - [x] Skademotorn med kontrakt, tester och Postgres-schema
 - [x] Arbetssätt, roadmap, ADR och CI
 - [x] Gemensam kärna i kod: `Money`, `Market`, `DateRange` (`modules/common`)
-- [ ] Gemensamma kontraktsdelar: `Money`, `Ref`, problem+json, sidindelning
+- [x] Gemensamma kontraktsdelar: `Money`, `Ref`, problem+json, sidindelning
 - [x] Lokal miljö med Postgres (docker compose), dbmate och databastester i CI
 
 **M1 – Skademotorn på riktig lagring**

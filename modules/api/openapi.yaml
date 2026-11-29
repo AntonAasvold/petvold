@@ -194,7 +194,7 @@ paths:
         - name: knownAt
           in: query
           required: false
-          schema: { type: string, format: date-time }
+          schema: { $ref: '#/components/schemas/DateTime' }
       responses:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -3348,8 +3348,8 @@ paths:
         vet care terms and policy year. `404` if no version applies.
       parameters:
         - $ref: '#/components/parameters/PolicyIdPath'
-        - { name: date, in: query, required: true, schema: { type: string, format: date } }
-        - { name: knownAt, in: query, schema: { type: string, format: date-time } }
+        - { name: date, in: query, required: true, schema: { $ref: '#/components/schemas/Date' } }
+        - { name: knownAt, in: query, schema: { $ref: '#/components/schemas/DateTime' } }
       responses:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4380,8 +4380,8 @@ paths:
         caller's markets.
       parameters:
         - { name: market, in: query, schema: { $ref: '#/components/schemas/Market' } }
-        - { name: from, in: query, schema: { type: string, format: date }, description: Booking date, inclusive. }
-        - { name: to, in: query, schema: { type: string, format: date }, description: Booking date, inclusive. }
+        - { name: from, in: query, schema: { $ref: '#/components/schemas/Date' }, description: Booking date, inclusive. }
+        - { name: to, in: query, schema: { $ref: '#/components/schemas/Date' }, description: Booking date, inclusive. }
         - { name: objectId, in: query, schema: { type: string }, description: 'The invoice, credit note, payment, payout, refund or claim.' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -4433,8 +4433,8 @@ paths:
         caller's markets.
       parameters:
         - { name: market, in: query, schema: { $ref: '#/components/schemas/Market' } }
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: from, in: query, schema: { $ref: '#/components/schemas/Date' } }
+        - { name: to, in: query, schema: { $ref: '#/components/schemas/Date' } }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4468,7 +4468,7 @@ paths:
         which `x-content-sha256` repeats.
       parameters:
         - { name: market, in: path, required: true, schema: { $ref: '#/components/schemas/Market' } }
-        - { name: day, in: path, required: true, schema: { type: string, format: date } }
+        - { name: day, in: path, required: true, schema: { $ref: '#/components/schemas/Date' } }
       responses:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4557,8 +4557,8 @@ paths:
       description: Requires the permission `accounting:read` (ADR 0040). The sums of the verifications in the market, between the booking dates if given.
       parameters:
         - { name: market, in: query, required: true, schema: { $ref: '#/components/schemas/Market' } }
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: from, in: query, schema: { $ref: '#/components/schemas/Date' } }
+        - { name: to, in: query, schema: { $ref: '#/components/schemas/Date' } }
       responses:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -6213,6 +6213,10 @@ components:
       type: string
       pattern: '^[A-Z]{3}$'
       description: ISO 4217, e.g. SEK, NOK, DKK, EUR.
+    Country:
+      type: string
+      pattern: '^[A-Z]{2}$'
+      description: 'ISO 3166-1 alpha-2, e.g. SE. A country, such as the one that issued a number; not a market.'
     Date:
       type: string
       pattern: '^\d{4}-\d{2}-\d{2}$'
@@ -7375,7 +7379,7 @@ components:
       required: [type, country, value]
       properties:
         type: { type: string, enum: [personal-number, organization-number] }
-        country: { type: string, pattern: '^[A-Z]{2}$', description: The country that issued the number. }
+        country: { $ref: '#/components/schemas/Country', description: The country that issued the number. }
         value: { type: string, minLength: 1, maxLength: 40 }
 
     PartySearchRequest:
@@ -7427,7 +7431,7 @@ components:
         street: { type: string, minLength: 1, maxLength: 200 }
         postalCode: { type: string, minLength: 1, maxLength: 12 }
         city: { type: string, minLength: 1, maxLength: 100 }
-        country: { type: string, pattern: '^[A-Z]{2}$' }
+        country: { $ref: '#/components/schemas/Country' }
 
     PartyDetails:
       type: object
@@ -7677,9 +7681,9 @@ components:
         id: { type: string, pattern: '^bac_[A-Za-z0-9]+$' }
         partyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         paymentMethod: { type: string, enum: [invoice], description: 'How the payer pays. Autogiro, direct debit, Swish and card come with the payments module.' }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
         balance:
           type: object
           additionalProperties: false
@@ -7714,13 +7718,13 @@ components:
         decisionId: { type: string }
         policyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         amount: { type: integer, minimum: 1 }
         partyId: { type: string, description: 'The payee when it is the policyholder, on the day of the order.' }
         clinicId: { type: string, description: The payee when it is a clinic with an agreement. }
         provider: { type: string }
         sourceEventId: { type: string }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
         status: { $ref: '#/components/schemas/PayoutStatus' }
         steps:
           type: array
@@ -7733,7 +7737,7 @@ components:
       required: [status, at, by]
       properties:
         status: { $ref: '#/components/schemas/PayoutStatus' }
-        at: { type: string, format: date-time }
+        at: { $ref: '#/components/schemas/DateTime' }
         by: { type: string, description: "'payments', the adapter, or the person who released it." }
         payeeAccountId: { type: string }
         providerRef: { type: string, description: "The adapter's id for the payment." }
@@ -7761,10 +7765,10 @@ components:
         partyId: { type: string, description: The policyholder when the payout was lowered. }
         accountId: { type: string, description: "The payer's account, where an offset goes. Omitted if the customer has none." }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         amount: { type: integer, minimum: 1 }
         sourceEventId: { type: string }
-        proposedAt: { type: string, format: date-time }
+        proposedAt: { $ref: '#/components/schemas/DateTime' }
         status: { type: string, enum: [proposed, recovered, offset, written-off] }
         decision:
           type: object
@@ -7773,7 +7777,7 @@ components:
           properties:
             outcome: { type: string, enum: [recover, offset, write-off] }
             decidedBy: { type: string }
-            decidedAt: { type: string, format: date-time }
+            decidedAt: { $ref: '#/components/schemas/DateTime' }
             note: { type: string }
 
     RecoveryDecisionRequest:
@@ -7794,15 +7798,15 @@ components:
         invoiceId: { type: string }
         accountId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         kind: { type: string, enum: [credit, write-off] }
         amount: { type: integer, minimum: 1 }
         reason: { type: string }
         proposedBy: { type: string }
-        proposedAt: { type: string, format: date-time }
+        proposedAt: { $ref: '#/components/schemas/DateTime' }
         status: { type: string, enum: [proposed, approved, returned] }
         decidedBy: { type: string }
-        decidedAt: { type: string, format: date-time }
+        decidedAt: { $ref: '#/components/schemas/DateTime' }
         creditNoteId: { type: string, description: The credit note an approval made. }
         returnReason: { type: string }
 
@@ -7827,8 +7831,8 @@ components:
         id: { type: string, pattern: '^ver_[A-Za-z0-9]+$' }
         number: { type: string, description: 'From the market''s unbroken series per year, e.g. V-SE-2026-000001.' }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
-        bookingDate: { type: string, format: date }
+        currency: { $ref: '#/components/schemas/Currency' }
+        bookingDate: { $ref: '#/components/schemas/Date' }
         text: { type: string }
         source:
           type: object
@@ -7859,9 +7863,9 @@ components:
                 required: [from, to]
                 description: The period a premium line pays for, end exclusive, for periodization.
                 properties:
-                  from: { type: string, format: date }
-                  to: { type: string, format: date }
-        createdAt: { type: string, format: date-time }
+                  from: { $ref: '#/components/schemas/Date' }
+                  to: { $ref: '#/components/schemas/Date' }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
 
     DayClose:
       type: object
@@ -7870,8 +7874,8 @@ components:
       description: "A day of verifications closed and handed to the insurer's system (ADR 0040). Never changes; a verification for it that comes later is booked on the first open day."
       properties:
         market: { $ref: '#/components/schemas/Market' }
-        day: { type: string, format: date }
-        closedAt: { type: string, format: date-time }
+        day: { $ref: '#/components/schemas/Date' }
+        closedAt: { $ref: '#/components/schemas/DateTime' }
         closedBy: { type: string }
         verificationCount: { type: integer, minimum: 0 }
         totals:
@@ -7881,7 +7885,7 @@ components:
             additionalProperties: false
             required: [currency, debit, credit]
             properties:
-              currency: { type: string, pattern: '^[A-Z]{3}$' }
+              currency: { $ref: '#/components/schemas/Currency' }
               debit: { type: integer, minimum: 0 }
               credit: { type: integer, minimum: 0 }
         chartVersion: { type: integer, minimum: 0, description: 'The chart of accounts the file uses. 0: none yet.' }
@@ -7900,7 +7904,7 @@ components:
           propertyNames: { pattern: '^[A-Z]{2}$' }
           additionalProperties: { $ref: '#/components/schemas/ChartAccounts' }
         changedBy: { type: string }
-        changedAt: { type: string, format: date-time }
+        changedAt: { $ref: '#/components/schemas/DateTime' }
         reason: { type: string }
 
     ChartAccounts:
@@ -7941,7 +7945,7 @@ components:
             required: [account, currency, debit, credit, balance]
             properties:
               account: { $ref: '#/components/schemas/AccountKind' }
-              currency: { type: string, pattern: '^[A-Z]{3}$' }
+              currency: { $ref: '#/components/schemas/Currency' }
               debit: { type: integer, minimum: 0 }
               credit: { type: integer, minimum: 0 }
               balance: { type: integer, description: Debit minus credit. }
@@ -7956,11 +7960,11 @@ components:
         accountId: { type: string }
         partyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         amount: { type: integer, minimum: 1 }
         reason: { type: string, enum: [requested, nothing-more-to-bill], description: 'requested: the payer asked. nothing-more-to-bill: the account has nothing left to invoice, so the credit run paid it back.' }
         note: { type: string }
-        at: { type: string, format: date-time }
+        at: { $ref: '#/components/schemas/DateTime' }
         by: { type: string }
 
     RefundRequest:
@@ -7989,7 +7993,7 @@ components:
             account: { type: string }
             iban: { type: string }
             bic: { type: string }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
         createdBy: { type: string }
         current: { type: boolean, description: The newest in its market, the one payouts go to. }
 
@@ -8019,18 +8023,18 @@ components:
         id: { type: string, pattern: '^cag_[A-Za-z0-9]+$' }
         clinicId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        validFrom: { type: string, format: date }
-        validTo: { type: string, format: date, description: Exclusive. Omitted until ended. }
+        validFrom: { $ref: '#/components/schemas/Date' }
+        validTo: { $ref: '#/components/schemas/Date', description: Exclusive. Omitted until ended. }
         createdBy: { type: string }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
         ended:
           type: object
           additionalProperties: false
           required: [validTo, by, at, reason]
           properties:
-            validTo: { type: string, format: date, description: 'Exclusive: payout orders from this day go to the policyholder.' }
+            validTo: { $ref: '#/components/schemas/Date', description: 'Exclusive: payout orders from this day go to the policyholder.' }
             by: { type: string }
-            at: { type: string, format: date-time }
+            at: { $ref: '#/components/schemas/DateTime' }
             reason: { type: string }
 
     ClinicAgreementInput:
@@ -8040,15 +8044,15 @@ components:
       properties:
         clinicId: { type: string, minLength: 1, maxLength: 100 }
         market: { $ref: '#/components/schemas/Market' }
-        validFrom: { type: string, format: date }
-        validTo: { type: string, format: date, description: Exclusive. }
+        validFrom: { $ref: '#/components/schemas/Date' }
+        validTo: { $ref: '#/components/schemas/Date', description: Exclusive. }
 
     EndClinicAgreementRequest:
       type: object
       additionalProperties: false
       required: [validTo, reason]
       properties:
-        validTo: { type: string, format: date, description: Exclusive. }
+        validTo: { $ref: '#/components/schemas/Date', description: Exclusive. }
         reason: { type: string, minLength: 1, maxLength: 2000 }
 
     ReleasePayoutRequest:
@@ -8075,17 +8079,17 @@ components:
         provider: { type: string }
         id: { type: string, description: "The service's id for the page, e.g. cs_test_…." }
         url: { type: string, description: The page to send the customer to. }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { $ref: '#/components/schemas/DateTime' }
         invoiceId: { type: string }
         amount: { type: integer, minimum: 1, description: What is left to pay, in minor units. }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
 
     RelayStatus:
       type: object
       additionalProperties: false
       required: [checkedAt, sources]
       properties:
-        checkedAt: { type: string, format: date-time }
+        checkedAt: { $ref: '#/components/schemas/DateTime' }
         sources:
           type: array
           items:
@@ -8096,7 +8100,7 @@ components:
               name: { type: string, description: "The module, e.g. claims or billing." }
               pending: { type: integer, minimum: 0, description: Events waiting, at most 1,000. }
               more: { type: boolean, description: More than 1,000 wait. }
-              oldestAt: { type: string, format: date-time, description: When the oldest waiting event was written. Omitted when none waits. }
+              oldestAt: { $ref: '#/components/schemas/DateTime', description: When the oldest waiting event was written. Omitted when none waits. }
               deadLetters: { type: integer, minimum: 0, description: 'Events set aside after too many attempts (GET /v1/relay-dead-letters).' }
 
     PayoutFileRequest:
@@ -8106,8 +8110,8 @@ components:
       properties:
         provider: { type: string, default: bank-file }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
-        executionDate: { type: string, format: date, description: 'The day the bank pays. Omitted: today in the market.' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        executionDate: { $ref: '#/components/schemas/Date', description: 'The day the bank pays. Omitted: today in the market.' }
 
     PayoutFile:
       type: object
@@ -8118,13 +8122,13 @@ components:
         id: { type: string, pattern: '^pof_[A-Za-z0-9]+$' }
         provider: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
-        executionDate: { type: string, format: date }
+        currency: { $ref: '#/components/schemas/Currency' }
+        executionDate: { $ref: '#/components/schemas/Date' }
         payoutIds: { type: array, minItems: 1, items: { type: string } }
         total: { type: integer, minimum: 1, description: Minor units. }
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         createdBy: { type: string }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
         erased: { type: boolean, description: The file's content is erased with a payee in it; the record stays. }
 
     PaymentFileUpload:
@@ -8145,7 +8149,7 @@ components:
         sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: The file's checksum. The same file read again has the same. }
         size: { type: integer, minimum: 1 }
         importedBy: { type: string }
-        importedAt: { type: string, format: date-time }
+        importedAt: { $ref: '#/components/schemas/DateTime' }
         received: { type: integer, minimum: 0, description: Payments the file added. }
         duplicates: { type: integer, minimum: 0, description: Payments Petvold had already. }
         paymentIds: { type: array, items: { type: string }, description: 'The payments it added, read with GET /v1/payments/{paymentId}.' }
@@ -8162,11 +8166,11 @@ components:
         provider: { type: string, description: 'The adapter that reported it, e.g. fake.' }
         providerRef: { type: string, description: "The payment service's id for the payment." }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         amount: { type: integer, minimum: 1, description: In minor units of currency. }
         reference: { type: [string, 'null'], description: The payment reference the payer gave (OCR or RF), or null when there was none. }
-        bookedOn: { type: string, format: date, description: The day the money reached the account. }
-        receivedAt: { type: string, format: date-time }
+        bookedOn: { $ref: '#/components/schemas/Date', description: The day the money reached the account. }
+        receivedAt: { $ref: '#/components/schemas/DateTime' }
     Invoice:
       type: object
       additionalProperties: false
@@ -8178,9 +8182,9 @@ components:
         accountId: { type: string }
         partyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
-        issueDate: { type: string, format: date }
-        dueDate: { type: string, format: date, description: "The earliest line's due date, but never before any line may be due by law: a new policy's first premium fourteen days after the invoice, a later premium a month after (SE: FAL 5 kap. 1 §)." }
+        currency: { $ref: '#/components/schemas/Currency' }
+        issueDate: { $ref: '#/components/schemas/Date' }
+        dueDate: { $ref: '#/components/schemas/Date', description: "The earliest line's due date, but never before any line may be due by law: a new policy's first premium fourteen days after the invoice, a later premium a month after (SE: FAL 5 kap. 1 §)." }
         reference:
           type: object
           additionalProperties: false
@@ -8200,15 +8204,15 @@ components:
               policyId: { type: string }
               termNo: { type: integer, minimum: 1 }
               seq: { type: integer, minimum: 1, description: "The installment's seq in the plan." }
-              periodStart: { type: string, format: date }
-              periodEnd: { type: string, format: date, description: Exclusive. }
+              periodStart: { $ref: '#/components/schemas/Date' }
+              periodEnd: { $ref: '#/components/schemas/Date', description: Exclusive. }
               premium: { type: integer, minimum: 0 }
               tax: { type: integer, minimum: 0 }
               fee: { type: integer, minimum: 0 }
               amount: { type: integer, minimum: 0 }
         total: { type: integer, minimum: 0 }
         createdBy: { type: string, description: "Who ran the invoicing: 'scheduler' or a person." }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
         credited: { type: integer, minimum: 0, description: Taken off by credit notes. }
         paid: { type: integer, minimum: 0, description: 'Paid by payments, never more than total minus credited.' }
         open: { type: integer, minimum: 0, description: Still to pay. }
@@ -8228,8 +8232,8 @@ components:
       required: [step, on, at, by]
       properties:
         step: { type: string, enum: [reminded, cancellation-noticed, cancellation-voided, cancellation-void-failed] }
-        'on': { type: string, format: date }
-        at: { type: string, format: date-time }
+        'on': { $ref: '#/components/schemas/Date' }
+        at: { $ref: '#/components/schemas/DateTime' }
         by: { type: string }
         cancellations:
           type: array
@@ -8240,7 +8244,7 @@ components:
             properties:
               policyId: { type: string }
               transactionId: { type: string }
-              effectiveDate: { type: string, format: date, description: 'It takes effect this day, unless the invoice is paid before.' }
+              effectiveDate: { $ref: '#/components/schemas/Date', description: 'It takes effect this day, unless the invoice is paid before.' }
         skipped:
           type: array
           items:
@@ -8266,11 +8270,11 @@ components:
       properties:
         paymentId: { type: string, pattern: '^pay_[A-Za-z0-9]+$', description: The payment in GET /v1/payments. }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency: { $ref: '#/components/schemas/Currency' }
         amount: { type: integer, minimum: 1 }
         reference: { type: [string, 'null'] }
-        bookedOn: { type: string, format: date }
-        receivedAt: { type: string, format: date-time }
+        bookedOn: { $ref: '#/components/schemas/Date' }
+        receivedAt: { $ref: '#/components/schemas/DateTime' }
         sourceEventId: { type: string }
         status: { type: string, enum: [matched, unmatched] }
         match:
@@ -8283,7 +8287,7 @@ components:
             invoiceId: { type: string, description: The invoice it went to first. }
             how: { type: string, enum: [reference, manual] }
             matchedBy: { type: string }
-            matchedAt: { type: string, format: date-time }
+            matchedAt: { $ref: '#/components/schemas/DateTime' }
             note: { type: string }
         allocations:
           type: array
@@ -8319,8 +8323,8 @@ components:
         accountId: { type: string }
         partyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
-        issueDate: { type: string, format: date }
+        currency: { $ref: '#/components/schemas/Currency' }
+        issueDate: { $ref: '#/components/schemas/Date' }
         lines:
           type: array
           minItems: 1
@@ -8341,7 +8345,7 @@ components:
           properties:
             eventId: { type: string }
             eventType: { type: string }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
 
     PremiumPlanRecord:
       type: object
@@ -8363,16 +8367,16 @@ components:
           properties:
             eventId: { type: string }
             eventType: { type: string }
-            occurredAt: { type: string, format: date-time }
+            occurredAt: { $ref: '#/components/schemas/DateTime' }
         input:
           type: object
           additionalProperties: false
           required: [currency, termStart, termEnd, termPremium, interval]
           description: What the plan was computed from, so it can be computed again (ADR 0018).
           properties:
-            currency: { type: string, pattern: '^[A-Z]{3}$' }
-            termStart: { type: string, format: date }
-            termEnd: { type: string, format: date, description: Exclusive. }
+            currency: { $ref: '#/components/schemas/Currency' }
+            termStart: { $ref: '#/components/schemas/Date' }
+            termEnd: { $ref: '#/components/schemas/Date', description: Exclusive. }
             termPremium: { type: integer, minimum: 0 }
             interval: { $ref: '#/components/schemas/PaymentInterval' }
             installmentFee: { type: integer, minimum: 0 }
@@ -8383,7 +8387,7 @@ components:
               required: [noticeSentOn, payWithinDays]
               description: 'The first premium of a new policy: due payWithinDays after the notice, never before the term starts (SE: FAL 5 kap. 1 §).'
               properties:
-                noticeSentOn: { type: string, format: date }
+                noticeSentOn: { $ref: '#/components/schemas/Date' }
                 payWithinDays: { type: integer, minimum: 0 }
         plan: { $ref: '#/components/schemas/PremiumPlan' }
         invoiceLeadDays: { type: integer, minimum: 1, maximum: 60, description: "The product's lead time when the plan was made. Omitted: 31." }
@@ -8395,10 +8399,10 @@ components:
           properties:
             kind: { type: string, enum: [change, cancellation, reinstatement, transfer-from, transfer-to] }
             transactionId: { type: string }
-            from: { type: string, format: date }
+            from: { $ref: '#/components/schemas/Date' }
             premium: { type: integer, description: The premium added (positive) or taken off (negative) for the term. }
             tax: { type: integer }
-        createdAt: { type: string, format: date-time }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
 
     PremiumPlan:
       type: object
@@ -8406,9 +8410,9 @@ components:
       required: [model, currency, termStart, termEnd, interval, termPremium, premiumTaxBp, tax, fees, total, installments, inputHash]
       properties:
         model: { type: string, enum: [premium-plan.v1], description: 'The calculation model. A change in the result is a new model.' }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
-        termStart: { type: string, format: date }
-        termEnd: { type: string, format: date, description: Exclusive. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        termStart: { $ref: '#/components/schemas/Date' }
+        termEnd: { $ref: '#/components/schemas/Date', description: Exclusive. }
         interval: { $ref: '#/components/schemas/PaymentInterval' }
         termPremium: { type: integer, minimum: 0 }
         premiumTaxBp: { type: integer, minimum: 0 }
@@ -8424,9 +8428,9 @@ components:
             required: [seq, periodStart, periodEnd, dueDate, premium, tax, fee, amount]
             properties:
               seq: { type: integer, minimum: 1 }
-              periodStart: { type: string, format: date }
-              periodEnd: { type: string, format: date, description: Exclusive. }
-              dueDate: { type: string, format: date }
+              periodStart: { $ref: '#/components/schemas/Date' }
+              periodEnd: { $ref: '#/components/schemas/Date', description: Exclusive. }
+              dueDate: { $ref: '#/components/schemas/Date' }
               premium: { type: integer, minimum: 0 }
               tax: { type: integer, minimum: 0 }
               fee: { type: integer, minimum: 0 }
