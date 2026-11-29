@@ -2,7 +2,8 @@
  * <pv-settings>: the installation's versioned settings (ADR 0020, 0028, 0032):
  * roles and limits, retention, and the insurer's notice texts. Each change is
  * a new version based on the one in force, with a reason; a 409 means someone
- * else changed it first.
+ * else changed it first. A change of the roles is proposed and in force only
+ * when another administrator approves it (four eyes).
  */
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -29,14 +30,15 @@ import { IdempotencyKeys } from '../decide.ts';
 import { formatDateTime, formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
 import { can, type Me } from '../permissions.ts';
-import { noticeMarketSettings, noticeSettingsProblems, retentionProblems, toMinorUnits, withLimit, type NoticeMarketForm, type RoleDefinitions } from '../settings-logic.ts';
+import { changedRoles, noticeMarketSettings, noticeSettingsProblems, retentionProblems, toMinorUnits, withLimit, type NoticeMarketForm, type RoleDefinitions } from '../settings-logic.ts';
 import { noticeTypeLabel, problemLabel } from './labels.ts';
 
 type RoleConfig = components['schemas']['RoleConfig'];
+type RoleChange = components['schemas']['RoleChange'];
 type Retention = components['schemas']['RetentionSettings'];
 type NoticeSettings = components['schemas']['NoticeSettings'];
 type Tab = 'roles' | 'retention' | 'notices';
-type Version = { version: number; changedBy: string; changedAt: string; reason: string };
+type Version = { version: number; changedBy: string; changedAt: string; reason: string; approvedBy?: string };
 const CURRENCIES = ['SEK', 'EUR', 'NOK', 'DKK'];
 const OPTIONAL_NOTICES = ['cancellation-confirmation', 'transfer-offer', 'claim-information-expired'] as const;
 
@@ -59,6 +61,9 @@ export class SettingsView extends LitElement {
   @state() private limitKind: 'decisionLimits' | 'approvalLimits' | 'creditLimits' = 'decisionLimits';
   @state() private limitCurrency = 'SEK';
   @state() private limitAmount = '';
+  /** Roles: the changes, newest first; at most one waits. */
+  @state() private changes: RoleChange[] = [];
+  @state() private rejectReason = '';
   /** Retention: rows being edited. */
   @state() private rows: { market: string; years: string }[] = [];
   /** Notices: the market and its form. */
@@ -116,8 +121,14 @@ export class SettingsView extends LitElement {
     this.reason = '';
     try {
       if (this.tab === 'roles') {
-        const [cur, all] = await Promise.all([unwrap(this.api.GET('/v1/settings/roles')), unwrap(this.api.GET('/v1/settings/roles/versions', { params: { query: { limit: 200 } } }))]);
+        const [cur, all, changes] = await Promise.all([
+          unwrap(this.api.GET('/v1/settings/roles')),
+          unwrap(this.api.GET('/v1/settings/roles/versions', { params: { query: { limit: 200 } } })),
+          unwrap(this.api.GET('/v1/settings/roles/changes', { params: { query: { limit: 20 } } })),
+        ]);
         this.roles = cur;
+        this.changes = changes.items;
+        this.rejectReason = '';
         this.draftRoles = structuredClone(cur.roles) as RoleDefinitions;
         this.limitRole ||= Object.keys(cur.roles).find((r) => cur.roles[r]?.decisionLimits) ?? Object.keys(cur.roles)[0] ?? '';
         this.versions = all.items;
@@ -191,9 +202,11 @@ export class SettingsView extends LitElement {
       { key: 'credit', header: msg('Credits up to', { id: 'settings.creditLimits' }), value: ([, d]) => (d.permissions.includes('billing:credit') ? limits(d.creditLimits) : '–') },
       { key: 'permissions', header: msg('Permissions', { id: 'settings.permissions' }), value: ([, d]) => d.permissions.join(', ') },
     ];
+    const pending = this.changes.find((c) => c.status === 'pending');
     return html`
       <pv-data-grid .columns=${columns} .rows=${roles} label=${msg('Roles and limits', { id: 'settings.roles' })}></pv-data-grid>
-      ${can(this.me, 'access:manage')
+      ${pending ? this.pendingCard(pending, columns) : nothing}
+      ${can(this.me, 'access:manage') && !pending
         ? html`<wa-card>
             <h3 slot="header">${msg('Change a limit', { id: 'settings.changeLimit' })}</h3>
             <form @submit=${this.saveRoles}>
@@ -217,11 +230,55 @@ export class SettingsView extends LitElement {
                 ></wa-input>
               </div>
               ${this.reasonField()} ${this.problems()}
-              <wa-button type="submit" variant="brand" ?loading=${this.busy}>${msg('Save a new version', { id: 'settings.save' })}</wa-button>
+              <p class="meta">${msg('Another administrator approves the change before it applies.', { id: 'settings.fourEyes' })}</p>
+              <wa-button type="submit" variant="brand" ?loading=${this.busy}>${msg('Propose the change', { id: 'settings.propose' })}</wa-button>
             </form>
           </wa-card>`
         : nothing}
     `;
+  }
+
+  /** The change waiting for a second administrator: what it changes, and approve or reject. */
+  private pendingCard(c: RoleChange, columns: Column<[string, RoleDefinitions[string]]>[]) {
+    const lang = getLocale();
+    const diff = changedRoles(this.roles!.roles as RoleDefinitions, c.roles as RoleDefinitions);
+    const mine = this.me?.subject === c.proposedBy;
+    const manage = can(this.me, 'access:manage');
+    const label = (k: 'added' | 'removed' | 'changed') =>
+      k === 'added' ? msg('Added', { id: 'settings.roleAdded' }) : k === 'removed' ? msg('Removed', { id: 'settings.roleRemoved' }) : msg('Changed', { id: 'settings.roleChanged' });
+    const proposed = diff.filter((d) => d.change !== 'removed').map((d) => [d.role, (c.roles as RoleDefinitions)[d.role]!] as [string, RoleDefinitions[string]]);
+    return html`<wa-card class="pending">
+      <h3 slot="header">${msg('Waiting for approval', { id: 'settings.pending' })}</h3>
+      <p>${c.reason}</p>
+      <p class="meta">${msg('Proposed by', { id: 'settings.proposedBy' })} ${c.proposedBy}, ${formatDateTime(c.proposedAt, lang)} · ${msg('Based on version', { id: 'settings.basedOn' })} ${c.basedOnVersion}</p>
+      <p>${diff.map((d, i) => html`${i ? ', ' : ''}<strong>${d.role}</strong> (${label(d.change)})`)}</p>
+      ${proposed.length ? html`<pv-data-grid .columns=${columns} .rows=${proposed} label=${msg('Proposed roles', { id: 'settings.proposedRoles' })}></pv-data-grid>` : nothing}
+      ${manage
+        ? html`<div class="row">
+            <wa-button variant="brand" ?disabled=${mine} ?loading=${this.busy} @click=${() => this.decide(c, 'approve')}>${msg('Approve', { id: 'settings.approve' })}</wa-button>
+            <wa-input label=${msg('Reason for rejecting', { id: 'settings.rejectReason' })} .value=${this.rejectReason} @input=${(e: Event) => (this.rejectReason = (e.target as HTMLInputElement).value)}></wa-input>
+            <wa-button appearance="outlined" ?loading=${this.busy} @click=${() => this.decide(c, 'reject')}>${mine ? msg('Withdraw', { id: 'settings.withdraw' }) : msg('Reject', { id: 'settings.reject' })}</wa-button>
+          </div>
+          ${mine ? html`<p class="meta">${msg('You proposed it: another administrator approves it.', { id: 'settings.notYours' })}</p>` : nothing}`
+        : nothing}
+    </wa-card>`;
+  }
+
+  private async decide(c: RoleChange, how: 'approve' | 'reject') {
+    if (how === 'reject' && !this.rejectReason.trim()) {
+      this.notice = { variant: 'danger', text: msg('Give a reason for rejecting.', { id: 'settings.needRejectReason' }) };
+      return;
+    }
+    const key = `${how}-${c.id}`;
+    const path = { changeId: c.id };
+    await this.save(
+      key,
+      () =>
+        how === 'approve'
+          ? this.api.POST('/v1/settings/roles/changes/{changeId}/approvals', { params: { path, header: { 'Idempotency-Key': this.keys.for(key) } } })
+          : this.api.POST('/v1/settings/roles/changes/{changeId}/rejections', { params: { path, header: { 'Idempotency-Key': this.keys.for(key) } }, body: { reason: this.rejectReason.trim() } }),
+      how === 'approve' ? msg('Approved: the change applies now.', { id: 'settings.approved' }) : msg('Rejected.', { id: 'settings.rejected' }),
+    );
   }
 
   private retentionTab() {
@@ -327,9 +384,9 @@ export class SettingsView extends LitElement {
     return this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((p) => html`<div>${problemLabel(p)}</div>`)}</wa-callout>` : nothing;
   }
 
-  private async save(key: string, call: () => Promise<{ response: Response; error?: unknown }>) {
+  private async save(key: string, call: () => Promise<{ response: Response; error?: unknown }>, done?: string) {
     this.busy = true;
-    const r = await act(call, () => ({ variant: 'success', text: msg('Saved as a new version.', { id: 'settings.saved' }) }));
+    const r = await act(call, () => ({ variant: 'success', text: done ?? msg('Saved as a new version.', { id: 'settings.saved' }) }));
     this.busy = false;
     this.notice = r.notice;
     if (r.ok) {
@@ -344,11 +401,14 @@ export class SettingsView extends LitElement {
     this.shown = [...(this.limitAmount.trim() && amount === null ? ['settings.badAmount'] : []), ...(this.reason.trim() ? [] : ['settings.needReason'])];
     if (this.shown.length) return;
     const roles = withLimit(this.draftRoles, this.limitRole, this.limitKind, this.limitCurrency, amount);
-    await this.save('roles', () =>
-      this.api.POST('/v1/settings/roles/versions', {
-        params: { header: { 'Idempotency-Key': this.keys.for('roles') } },
-        body: { basedOnVersion: this.roles!.version, roles: roles as never, reason: this.reason.trim() },
-      }),
+    await this.save(
+      'roles',
+      () =>
+        this.api.POST('/v1/settings/roles/changes', {
+          params: { header: { 'Idempotency-Key': this.keys.for('roles') } },
+          body: { basedOnVersion: this.roles!.version, roles: roles as never, reason: this.reason.trim() },
+        }),
+      msg('Proposed. Another administrator approves it before it applies.', { id: 'settings.proposed' }),
     );
     this.limitAmount = '';
   }
@@ -385,6 +445,7 @@ export class SettingsView extends LitElement {
       { key: 'by', header: msg('By', { id: 'policy.by' }), value: (v) => v.changedBy },
       { key: 'at', header: msg('When', { id: 'policy.when' }), value: (v) => formatDateTime(v.changedAt, lang) },
       { key: 'reason', header: msg('Reason', { id: 'claim.reason' }), value: (v) => v.reason },
+      ...(this.tab === 'roles' ? [{ key: 'approvedBy', header: msg('Approved by', { id: 'settings.approvedBy' }), value: (v: Version) => v.approvedBy ?? '–' }] : []),
     ];
   }
 }

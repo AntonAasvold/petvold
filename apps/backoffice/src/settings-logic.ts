@@ -29,6 +29,32 @@ export function withLimit(roles: RoleDefinitions, role: string, kind: 'decisionL
   return out;
 }
 
+/** JSON with sorted keys, so that key order never counts as a change. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v)
+      .sort()
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** The roles a proposed change adds, removes or changes, in name order: what the second person approves. */
+export function changedRoles(current: RoleDefinitions, proposed: RoleDefinitions): { role: string; change: 'added' | 'removed' | 'changed' }[] {
+  const names = [...new Set([...Object.keys(current), ...Object.keys(proposed)])].sort();
+  type Change = { role: string; change: 'added' | 'removed' | 'changed' };
+  return names.flatMap((role): Change[] => {
+    const a = current[role];
+    const b = proposed[role];
+    if (!a) return [{ role, change: 'added' }];
+    if (!b) return [{ role, change: 'removed' }];
+    return canonical(a) === canonical(b) ? [] : [{ role, change: 'changed' }];
+  });
+}
+
 /** What stops a change of the retention settings, as message ids. */
 export function retentionProblems(rows: { market: string; years: string }[], reason: string): string[] {
   const out: string[] = [];

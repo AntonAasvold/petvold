@@ -29,6 +29,7 @@ export const DEV_TOKENS = [
   'dev-operations-2',
   'dev-communications',
   'dev-admin',
+  'dev-admin-2',
   'dev-catalog',
   'dev-catalog-publisher',
   'dev-author',

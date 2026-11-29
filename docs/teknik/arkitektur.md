@@ -272,12 +272,17 @@ Varje beslut sparas med sitt underlag i `claims.decision_evidence` (ADR 0018), i
 - **Förnyelse (migration 0023):** `PolicyStore.endingBetween(från, till)` ger policyer vars aktiva version slutar i perioden utan att någon version följer. `PolicyService.renewalRun` tar produktens `renewalLeadDays` via `ProductPort.offer` och den version som säljs via `ProductPort.versionOnSale`. `planRenewal` kontrollerar och bygger nästa term, och `renew` sparar den med `PolicyStore.apply(…, terms)`.
 
 **Rollinställningen (ADR 0020):**
-- **Versioner.** Modulen `access` sparar hela rollinställningen som versioner i `access.role_config` (migration 0009). Den har en egen tjänsteroll, `access_service`, som bara får läsa och lägga till.
+- **Versioner.** Modulen `access` sparar hela rollinställningen som versioner i `access.role_config` (migration 0009). Den har en egen tjänsteroll, `access_service`, som bara får läsa och lägga till versioner.
+- **Fyra ögon (migration 0071).** Ett förslag sparas i `access.role_change`. Ett unikt delindex på `status = 'pending'` gör att högst ett väntar.
+  - `AccessService.propose`, `approve` och `reject` gör kontrollerna.
+  - `RoleConfigStore.approveChange` låser förslaget, lägger till versionen och märker förslaget godkänt i en transaktion.
+  - En check i tabellen stoppar ett godkännande av den som föreslog, och `role_config.approved_by` får inte vara samma som `changed_by`.
+  - Tjänsterollen får uppdatera `role_change`, men aldrig `role_config`.
 - **Läses vid varje anrop.** API-lagret läser gällande version vid varje anrop (`AccessService.current()`), så en ändring gäller direkt.
 - **Validering.** Modulen känner inte till rättigheterna. `api` skickar med sin validering (`assertRoleDefinitions`).
 - **Optimistisk låsning.** En ny version sparas bara om den är exakt nästa nummer. Två samtidiga ändringar ger en vinnare och en 409.
 - **Utan databas.** Utan `access` i `createApp` ligger inställningen i minnet, med `roles` som version 1.
-- **Uppgradering.** `syncWithDefaults(current)` i `permissions.ts` är ren och räknar ut vad som saknas jämfört med `DEFAULT_ROLES`. Skriptet `modules/api/scripts/sync-roles.ts` (`npm run roles:sync`) visar det och sparar med `--apply` via `AccessService.change`, så samma validering och versionskontroll gäller.
+- **Uppgradering.** `syncWithDefaults(current)` i `permissions.ts` är ren och räknar ut vad som saknas jämfört med `DEFAULT_ROLES`. Skriptet `modules/api/scripts/sync-roles.ts` (`npm run roles:sync`) visar det och sparar med `--apply` via `AccessService.change`, så samma validering och versionskontroll gäller. `change` är det enda som sparar utan fyra ögon, och API:t anropar den aldrig.
 
 ## Ledgern
 

@@ -7,8 +7,8 @@
  * `npm run dev:up`), else in memory. Documents' files in SeaweedFS when
  * PETVOLD_DOCUMENTS_BUCKET is set (ADR 0038), else in memory.
  *
- * Tokens: 'dev-handler' (claims handler), 'dev-approver' (approver), 'dev-admin'
- * (roles and limits), 'dev-author' and 'dev-publisher' (rule sets), 'dev-catalog' and 'dev-catalog-publisher' (reference data and products), 'dev-registrar' (animals and parties), 'dev-privacy' and 'dev-privacy-2' (erasure), 'dev-retention-job' (retention run), 'dev-seller' (policies), 'dev-underwriter' (manual prices), 'dev-documents' (the document system), 'dev-communications' (notice settings), 'dev-integration' (webhooks), 'dev-operations' and 'dev-operations-2' (runs, four eyes), 'dev-all' and 'dev-all-2' (every role in the back office, two people for four eyes), 'dev-renewal-job' (renewal run), 'dev-clinic'
+ * Tokens: 'dev-handler' (claims handler), 'dev-approver' (approver), 'dev-admin' and 'dev-admin-2'
+ * (roles and limits, four eyes), 'dev-author' and 'dev-publisher' (rule sets), 'dev-catalog' and 'dev-catalog-publisher' (reference data and products), 'dev-registrar' (animals and parties), 'dev-privacy' and 'dev-privacy-2' (erasure), 'dev-retention-job' (retention run), 'dev-seller' (policies), 'dev-underwriter' (manual prices), 'dev-documents' (the document system), 'dev-communications' (notice settings), 'dev-integration' (webhooks), 'dev-operations' and 'dev-operations-2' (runs, four eyes), 'dev-all' and 'dev-all-2' (every role in the back office, two people for four eyes), 'dev-renewal-job' (renewal run), 'dev-clinic'
  * (clinic), 'dev-job' (reassessment job), 'dev-customer' (customer channel), all in
  * demo-tokens.ts. Roles map to permissions with DEFAULT_ROLES (ADR 0016).
  * The API page is at /docs and example requests are in examples/claims.http.

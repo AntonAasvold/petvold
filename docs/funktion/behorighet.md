@@ -68,7 +68,7 @@ En roll som inte finns i inställningarna ger inga rättigheter. Det finns ingen
 | `jobs:operate` | Köra en körning nu, pausa och återuppta den, och skicka en död post igen. Gäller direkt, utan fyra ögon. | `POST /v1/jobs/{job}/runs`, `.../pauses`, `.../resumptions`, `POST /v1/relay-dead-letters/{deadLetter}/retries` |
 | `jobs:configure` | Föreslå, godkänna och avvisa ändringar av en körnings schema. Fyra ögon: den som föreslog kan inte godkänna. | `POST /v1/jobs/{job}/schedule-changes`, `.../{changeId}/approvals`, `.../rejections` |
 | `access:read` | Läsa rollinställningen och dess historik (ADR 0020) | `GET /v1/settings/roles`, `.../versions` |
-| `access:manage` | Ändra rollinställningen, utom roller man själv har | `POST /v1/settings/roles/versions` |
+| `access:manage` | Föreslå, godkänna och avslå ändringar av rollinställningen, utom av roller man själv har | `POST /v1/settings/roles/changes` och dess godkännanden och avslag |
 | `claims:approve` | Attestera eller skicka tillbaka en annan handläggares beslutsförslag (ADR 0019) | `POST /v1/claims/{id}/proposals/{p}/approvals`, `.../returns` |
 | `claims:request-review` | Begära mänsklig prövning av ett automatiskt beslut för kundens räkning (ADR 0018) | `POST /v1/claims/{id}/decisions/{seq}/review-requests` |
 | `documents:read` | Läsa dokument och öppna dem med en länk som gäller i 15 minuter. Dessutom krävs rätten till det dokumentet hör till (ADR 0038). | `GET /v1/documents`, `GET /v1/documents/{id}`, `GET` och `POST …/links` |
@@ -197,35 +197,40 @@ Inställningarna kontrolleras när Petvold startar. En okänd rättighet eller b
 
 ## Ändra roller och gränser via API
 
-Rollinställningen är konfiguration per installation. Den ändras via API:et, utan ny version av Petvold och utan omstart (ADR 0020). Ett administrativt gränssnitt kan bygga direkt på anropen.
+Rollinställningen är konfiguration per installation. Den ändras via API:et, utan ny version av Petvold och utan omstart (ADR 0020). En ändring föreslås av en administratör och gäller först när en annan har godkänt den (fyra ögon). Back office bygger på anropen under Inställningar.
 
 | Anrop | Rättighet | Gör |
 | --- | --- | --- |
 | `GET /v1/settings/roles` | `access:read` | Visar gällande version: roller, rättigheter, bindningar och gränser |
 | `GET /v1/settings/roles/versions` | `access:read` | Visar alla versioner, äldst först |
-| `POST /v1/settings/roles/versions` | `access:manage` | Sparar en ny version av hela inställningen. Gäller direkt. |
+| `GET /v1/settings/roles/changes` | `access:read` | Visar ändringarna som föreslagits, godkänts och avslagits, nyast först |
+| `POST /v1/settings/roles/changes` | `access:manage` | Föreslår en ny version av hela inställningen. Inget ändras ännu. |
+| `POST /v1/settings/roles/changes/{id}/approvals` | `access:manage` | Godkänner förslaget. Det blir nästa version och gäller direkt. |
+| `POST /v1/settings/roles/changes/{id}/rejections` | `access:manage` | Avslår förslaget med ett skäl. Den som föreslog kan dra tillbaka sitt eget så. |
 
-Så höjer en administratör handläggarnas gräns till 50 000 kr:
+Så höjer två administratörer handläggarnas gräns till 50 000 kr:
 
 1. Hämta gällande version med `GET /v1/settings/roles`. Anta att den är version 3.
 2. Ändra `handler.decisionLimits.SEK` till `5000000` i `roles`.
-3. Skicka `POST /v1/settings/roles/versions` med `{ "basedOnVersion": 3, "roles": { … }, "reason": "Nya gränser från 1 december" }`.
+3. Skicka `POST /v1/settings/roles/changes` med `{ "basedOnVersion": 3, "roles": { … }, "reason": "Nya gränser från 1 december" }`. Svaret är förslaget med `status: pending` och ett id (`rch_…`).
+4. En annan administratör skickar `POST /v1/settings/roles/changes/rch_…/approvals`. Version 4 gäller nu, med den som föreslog i `changedBy` och den som godkände i `approvedBy`.
 
 Spärrar:
 - **Historiken sparas.** Varje version har `changedBy`, `changedAt` och en motivering, och ingen version ändras i efterhand. Det går därför att se vilken gräns som gällde när ett visst beslut fattades.
 - **Ingen ändrar sina egna roller** (`403`). Den som ändrar får inte röra en roll den själv har. En administratör kan alltså inte ge sig själv attesträtt, och den sista administratören kan inte låsa ute sig själv.
-- **Ändringar krockar inte.** Har någon annan sparat en version sedan `basedOnVersion` svarar Petvold `409`, och inget skrivs över.
+- **Fyra ögon** (`403`). Den som föreslog kan inte godkänna. Den som godkänner får inte heller ha en roll som ändringen rör, av samma skäl som ovan.
+- **Ett förslag i taget** (`409`). Ett nytt förslag går att göra först när det förra är godkänt eller avslaget.
+- **Ändringar krockar inte.** Har någon annan sparat en version sedan `basedOnVersion` svarar Petvold `409`, och inget skrivs över. Ett förslag som byggde på en äldre version kan inte godkännas, bara avslås och föreslås igen.
 - **Samma validering som vid start** (`422`): okända rättigheter, bindningar eller valutor och negativa gränser stoppas. En motivering krävs.
 - **Standardrollen `admin`** har `access:read` och `access:manage`, men inga rättigheter i skadeärenden.
 
 Första gången Petvold startar skapas version 1 från standardrollerna. **Standardroller som tillkommer i en senare version av Petvold läggs inte till automatiskt** i en installation som redan har en sparad inställning. En administratör lägger till dem som en ny version. Det är medvetet: inställningen ändras bara av någon som tar ansvar för ändringen.
 
-**`npm run roles:sync`** gör det enklare efter en uppgradering. Det jämför den sparade inställningen med standardrollerna och visar vad som saknas: hela roller och rättigheter som en roll med samma namn saknar. Med `npm run roles:sync -- --apply` sparas ändringen som en ny version, med `roles-sync` som ändrare och en motivering som räknar upp tilläggen.
+**`npm run roles:sync`** gör det enklare efter en uppgradering. Det jämför den sparade inställningen med standardrollerna och visar vad som saknas: hela roller och rättigheter som en roll med samma namn saknar. Med `npm run roles:sync -- --apply` sparas ändringen som en ny version, med `roles-sync` som ändrare och en motivering som räknar upp tilläggen. Det är det enda som sparar en version utan fyra ögon: det lägger bara till Petvolds egna standardroller, och körs av den som kör migreringarna med databasens lösenord.
 - Inget tas bort, och bindningar och beloppsgränser är oförändrade.
 - **Läs listan innan du kör `--apply`.** En standardrättighet som installationen medvetet har tagit bort kommer tillbaka.
 - Skriptet använder `ACCESS_DATABASE_URL`.
 
-*Inte byggt än:* fyra ögon för ändringar av inställningen. I dag kan en administratör ändra andra rollers gränser ensam, men varje ändring spåras.
 
 ## Lokalt
 
@@ -236,7 +241,7 @@ Dev-servern har de här tokens:
 | `dev-handler` | handläggare, beslutar ensam upp till 25 000 kr | alla marknader |
 | `dev-all`, `dev-all-2` | alla roller som används i back office, för att prova allt lokalt. Två personer, så att fyra ögon går att prova. Jobben, kliniken och kundkanalen ingår inte, eftersom de binder anroparen till egna ärenden. Finns bara i dev-servern, aldrig i standardrollerna. | alla marknader |
 | `dev-approver` | attestant | alla marknader |
-| `dev-admin` | administratör för roller och gränser | inga ärenden |
+| `dev-admin`, `dev-admin-2` | två administratörer för roller och gränser, för fyra ögon | inga ärenden |
 | `dev-author` | skriver regelutkast | inga ärenden |
 | `dev-publisher` | publicerar regler | inga ärenden |
 | `dev-catalog` | underhåller referensdata och skriver produktutkast | inga ärenden |

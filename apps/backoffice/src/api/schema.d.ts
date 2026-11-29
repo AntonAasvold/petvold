@@ -748,7 +748,8 @@ export interface paths {
          * @description Requires the permission `access:read`.
          *
          *     Which permissions, binding and amount limits each role has in this
-         *     installation (ADR 0016, 0019, 0020). Changes apply at once.
+         *     installation (ADR 0016, 0019, 0020). A change is in force as soon as a
+         *     second person approves it.
          */
         get: operations["getRoles"];
         put?: never;
@@ -772,20 +773,87 @@ export interface paths {
          */
         get: operations["listRoleVersions"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/settings/roles/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Store a new version of the role settings
+         * Proposed, approved and rejected changes of the role settings, newest first
+         * @description Requires the permission `access:read`.
+         */
+        get: operations["listRoleChanges"];
+        put?: never;
+        /**
+         * Propose a new version of the role settings
          * @description Requires the permission `access:manage`.
          *
-         *     Replaces the whole role set with a new version (ADR 0020), e.g. to
-         *     raise a handler's decision limit. Refused when:
-         *     - `basedOnVersion` is not the current version: someone else changed
-         *       the settings in between (409)
+         *     Proposes the whole role set as a new version (ADR 0020), e.g. to raise
+         *     a handler's decision limit. Nothing changes until another person with
+         *     `access:manage` approves it (four eyes): the settings decide who may
+         *     decide and approve claims and credit notes. Refused when:
+         *     - another change is waiting, or `basedOnVersion` is not the current
+         *       version: someone else changed the settings in between (409)
          *     - the change touches a role the caller holds: nobody raises their own
          *       limits or removes their own access (403)
          *     - a permission, binding, currency or limit is invalid, or the reason
          *       is empty (422)
          */
-        post: operations["changeRoles"];
+        post: operations["proposeRoleChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/settings/roles/changes/{changeId}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a change of the role settings, by someone other than the proposer
+         * @description Requires the permission `access:manage`, that the caller did not
+         *     propose it, and that the change touches no role the caller holds
+         *     (`403`). The change becomes the next version at once, with the
+         *     proposer as `changedBy` and the caller as `approvedBy`. `409` if it is
+         *     not waiting, or if a version was stored since it was proposed: then
+         *     reject it and propose it again.
+         */
+        post: operations["approveRoleChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/settings/roles/changes/{changeId}/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a change of the role settings with a reason
+         * @description Requires the permission `access:manage`. The proposer may withdraw their own change this way. `409` if it is not waiting.
+         */
+        post: operations["rejectRoleChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4562,9 +4630,32 @@ export interface components {
             roles: {
                 [key: string]: components["schemas"]["RoleDefinition"];
             };
+            /** @description Who proposed the version. */
             changedBy: string;
+            /** @description When it came in force. */
             changedAt: components["schemas"]["DateTime"];
             reason: string;
+            /** @description Who approved it. Absent on version 1 and on versions roles:sync stored. */
+            approvedBy?: string;
+        };
+        /** @description A proposed version of the role settings, waiting for a second person (four eyes). */
+        RoleChange: {
+            id: string;
+            basedOnVersion: number;
+            roles: {
+                [key: string]: components["schemas"]["RoleDefinition"];
+            };
+            reason: string;
+            proposedBy: string;
+            proposedAt: components["schemas"]["DateTime"];
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected";
+            decidedBy?: string;
+            decidedAt?: components["schemas"]["DateTime"];
+            /** @description Why it was rejected. */
+            decisionReason?: string;
+            /** @description The version it became */
+            version?: number;
         };
         ChangeRolesRequest: {
             /** @description The version the change was made from. */
@@ -7172,6 +7263,7 @@ export interface components {
         };
     };
     parameters: {
+        RoleChangeId: string;
         ScheduleChangeId: string;
         /** @description The job's name, e.g. policies.renewal. */
         Job: string;
@@ -8340,7 +8432,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-    changeRoles: {
+    listRoleChanges: {
+        parameters: {
+            query?: {
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["RoleChange"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    proposeRoleChange: {
         parameters: {
             query?: never;
             header: {
@@ -8355,19 +8478,79 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new version, in force at once */
+            /** @description Waiting for approval */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoleConfig"];
+                    "application/json": components["schemas"]["RoleChange"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    approveRoleChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                changeId: components["parameters"]["RoleChangeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved, and in force */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleChange"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rejectRoleChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                changeId: components["parameters"]["RoleChangeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobControlRequest"];
+            };
+        };
+        responses: {
+            /** @description Rejected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleChange"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listRuleSetSeries: {

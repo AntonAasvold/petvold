@@ -1150,7 +1150,8 @@ paths:
         Requires the permission `access:read`.
 
         Which permissions, binding and amount limits each role has in this
-        installation (ADR 0016, 0019, 0020). Changes apply at once.
+        installation (ADR 0016, 0019, 0020). A change is in force as soon as a
+        second person approves it.
       responses:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1185,18 +1186,46 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/RoleConfig' }
                   nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+
+  /v1/settings/roles/changes:
+    get:
+      tags: [access]
+      operationId: listRoleChanges
+      x-permission: access:read
+      summary: Proposed, approved and rejected changes of the role settings, newest first
+      description: Requires the permission `access:read`.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RoleChange' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
     post:
       tags: [access]
-      operationId: changeRoles
+      operationId: proposeRoleChange
       x-permission: access:manage
-      summary: Store a new version of the role settings
+      summary: Propose a new version of the role settings
       description: |
         Requires the permission `access:manage`.
 
-        Replaces the whole role set with a new version (ADR 0020), e.g. to
-        raise a handler's decision limit. Refused when:
-        - `basedOnVersion` is not the current version: someone else changed
-          the settings in between (409)
+        Proposes the whole role set as a new version (ADR 0020), e.g. to raise
+        a handler's decision limit. Nothing changes until another person with
+        `access:manage` approves it (four eyes): the settings decide who may
+        decide and approve claims and credit notes. Refused when:
+        - another change is waiting, or `basedOnVersion` is not the current
+          version: someone else changed the settings in between (409)
         - the change touches a role the caller holds: nobody raises their own
           limits or removes their own access (403)
         - a permission, binding, currency or limit is invalid, or the reason
@@ -1212,12 +1241,65 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '201':
-          description: The new version, in force at once
+          description: Waiting for approval
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/RoleConfig' }
+              schema: { $ref: '#/components/schemas/RoleChange' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /v1/settings/roles/changes/{changeId}/approvals:
+    post:
+      tags: [access]
+      operationId: approveRoleChange
+      x-permission: access:manage
+      summary: Approve a change of the role settings, by someone other than the proposer
+      description: |
+        Requires the permission `access:manage`, that the caller did not
+        propose it, and that the change touches no role the caller holds
+        (`403`). The change becomes the next version at once, with the
+        proposer as `changedBy` and the caller as `approvedBy`. `409` if it is
+        not waiting, or if a version was stored since it was proposed: then
+        reject it and propose it again.
+      parameters:
+        - $ref: '#/components/parameters/RoleChangeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '201':
+          description: Approved, and in force
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/settings/roles/changes/{changeId}/rejections:
+    post:
+      tags: [access]
+      operationId: rejectRoleChange
+      x-permission: access:manage
+      summary: Reject a change of the role settings with a reason
+      description: Requires the permission `access:manage`. The proposer may withdraw their own change this way. `409` if it is not waiting.
+      parameters:
+        - $ref: '#/components/parameters/RoleChangeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobControlRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '201':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /v1/rule-sets:
     get:
@@ -5718,6 +5800,11 @@ components:
       bearerFormat: JWT
 
   parameters:
+    RoleChangeId:
+      name: changeId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^rch_[A-Za-z0-9]+$' }
     ScheduleChangeId:
       name: changeId
       in: path
@@ -6788,9 +6875,29 @@ components:
         roles:
           type: object
           additionalProperties: { $ref: '#/components/schemas/RoleDefinition' }
-        changedBy: { type: string }
-        changedAt: { $ref: '#/components/schemas/DateTime' }
+        changedBy: { type: string, description: Who proposed the version. }
+        changedAt: { $ref: '#/components/schemas/DateTime', description: When it came in force. }
         reason: { type: string }
+        approvedBy: { type: string, description: 'Who approved it. Absent on version 1 and on versions roles:sync stored.' }
+
+    RoleChange:
+      type: object
+      required: [id, basedOnVersion, roles, reason, proposedBy, proposedAt, status]
+      description: A proposed version of the role settings, waiting for a second person (four eyes).
+      properties:
+        id: { type: string, pattern: '^rch_[A-Za-z0-9]+$' }
+        basedOnVersion: { type: integer, minimum: 1 }
+        roles:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/RoleDefinition' }
+        reason: { type: string }
+        proposedBy: { type: string }
+        proposedAt: { $ref: '#/components/schemas/DateTime' }
+        status: { type: string, enum: [pending, approved, rejected] }
+        decidedBy: { type: string }
+        decidedAt: { $ref: '#/components/schemas/DateTime' }
+        decisionReason: { type: string, description: Why it was rejected. }
+        version: { type: integer, minimum: 2, description: The version it became, once approved. }
 
     ChangeRolesRequest:
       type: object
