@@ -611,6 +611,37 @@ test('a product with a tariff is priced at issue, change and renewal; a manual p
   assert.deepEqual([t2.pricing?.input.newPolicy, t2.pricing?.result.facts.ageYears], [false, 8]);
 });
 
+test('a renewal into an older age band gets the higher price, and the event carries it (ADR 0030)', async () => {
+  const { TARIFF } = await import('@petvold/pricing-core/fixtures');
+  let now = '2026-03-20T10:00:00.000Z';
+  let n = 0;
+  const priced = offer({ tariffSeries: 'SE-HUND-TARIFF', vetCareTermsFor: (c) => ({ ...vetCare, annualLimit: c.annualLimit ?? 6_000_000, deductibleOption: c.deductible ?? 'standard' }) });
+  const store = new InMemoryPolicyStore();
+  const s = new PolicyService({
+    store,
+    products: { offer: async () => priced, versionOnSale: async () => 'SE-HUND@1' },
+    // A labrador born in March 2017: 9 years old at the start, 10 at the renewal.
+    animals: { get: async () => ({ market: 'SE', species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2017-03-15' }) },
+    parties: { marketOf: async () => 'SE', postalCodeOf: async () => '111 22' },
+    tariffs: { tariffInForce: async (series) => ({ content: TARIFF, ref: { series, version: 1, checksum: 't' } }), priceTermsInForce: async () => null },
+    clock: { now: () => now },
+    ids: { next: (p) => `${p}_${++n}` },
+  });
+  const p = await s.issue({ market: 'SE', animalId: 'ani_rex', policyholderPartyId: 'pty_anna', productVersion: 'SE-HUND@1', startDate: '2026-04-01', acceptance: { channel: 'web', acceptedAt: now } }, by);
+  // 3 000 × 1.3 (7–9 years) × 1.1 (group B) × 1.15 (city) = 4 933.50 -> 4 934 kr.
+  assert.deepEqual([p.terms[0]!.premium, p.terms[0]!.pricing?.result.facts.ageYears], [493_400, 9]);
+
+  now = '2027-02-20T03:00:00.000Z';
+  const run = await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
+  // 3 000 × 1.6 (10 years and older) × 1.1 × 1.15 = 6 072 kr.
+  assert.equal(run.renewed.find((r) => r.policyId === p.id)?.premium, 607_200);
+  const t2 = (await s.get(p.id)).terms[1]!;
+  assert.deepEqual([t2.startDate, t2.premium, t2.pricing?.result.facts.ageYears, t2.pricing?.input.newPolicy], ['2027-04-01', 607_200, 10, false]);
+  const renewed = (await store.pendingEvents(100)).find((e) => e.type === 'policy.renewed');
+  assert.deepEqual(renewed?.data.premium, { amount: 607_200, currency: 'SEK' });
+  assert.match((await s.transactions(p.id)).at(-1)!.steps[1]!.note!, /Priced by SE-HUND-TARIFF@1/);
+});
+
 test("'today' is the market's date: at 00:30 in Stockholm a policy can start that day, though it is still yesterday in UTC", async () => {
   let n = 0;
   const now = '2026-11-14T23:30:00.000Z'; // 00:30 on 15 November in Stockholm
