@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-11-30 | [ADR 0042: planen för Autogiro, SEPA och Swish](2026-11-30-adr-0042.md) | #NN |
 | 2026-11-30 | [Gemensamma kontraktsdelar](2026-11-30-kontraktsdelar.md) | #190 |
 | 2026-11-30 | [Fyra ögon för rollinställningen](2026-11-30-fyra-ogon-roller.md) | #189 |
 | 2026-11-30 | [Demotjänsten, fas 4: guide för bolag](2026-11-30-demotjanst-guide.md) | #188 |
