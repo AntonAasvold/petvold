@@ -181,9 +181,9 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [x] `deploy/demo/` med Compose, Caddy och återställning
 - [x] Demon på en annan port, med certifikat från DuckDNS
 - [x] Demotjänsten, fas 1: ta emot och visa händelserna
-- [ ] Demotjänsten, fas 2: kontrollerna och vyerna för policy, skada och kund
+- [x] Demotjänsten, fas 2: kontrollerna och vyerna för policy, skada och kund
   - [x] Kontrollerna H1–M1, översikten och sidan Kontroller
-  - [ ] Vyerna för policy, skada och kund
+  - [x] Vyerna för policy, skada och kund
 - [ ] Demotjänsten, fas 3: låtsasbanken och kontrollerna för pengarna
 
 **M5 – Pengar**

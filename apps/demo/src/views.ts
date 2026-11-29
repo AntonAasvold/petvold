@@ -101,8 +101,15 @@ export function figures(c: Counts): Html {
 /** The events list, filtered. */
 export const eventsHref = (ctx: Ctx, f: UiFilter & { offset?: number } = {}) => `${ctx.base}events${query(f)}`;
 
-function idLink(ctx: Ctx, id: string): Html {
-  return html`<a class="pv-mono" href="${eventsHref(ctx, { subject: id })}">${id}</a>`;
+/** The demo's own page for a policy, claim or customer; the filtered list for anything else. */
+export function objectHref(ctx: Ctx, id: string): string {
+  const page: Record<string, string> = { pol: 'policies', clm: 'claims', pty: 'parties' };
+  const p = page[id.split('_')[0] ?? ''];
+  return p ? `${ctx.base}${p}/${encodeURIComponent(id)}` : eventsHref(ctx, { subject: id });
+}
+
+export function idLink(ctx: Ctx, id: string): Html {
+  return html`<a class="pv-mono" href="${objectHref(ctx, id)}">${id}</a>`;
 }
 
 export function eventRows(ctx: Ctx, items: StoredEvent[]): Html {
