@@ -16,5 +16,7 @@ Tjänsten använder bara Petvolds publika kontrakt: API:t och webhooks. Den har 
 | `src/signature.ts` | Kontrollerar signaturen enligt Standard Webhooks |
 | `src/app.ts` | Mottagaren på `/webhooks/petvold` och sidorna: översikten `/`, händelserna `/events`, kontrollerna `/checks` och avvisade `/rejected` |
 | `src/checks.ts` | Kontrollerna H1–M1, rena funktioner över de mottagna händelserna |
+| `src/objects.ts`, `src/object-views.ts` | En policy, en skada och en kund ur händelserna, och deras sidor `/policies/{id}`, `/claims/{id}` och `/parties/{id}` |
+| `src/petvold.ts` | Anropen till Petvolds API: prenumerationen och det sidorna läser |
 | `src/store.ts`, `src/postgres.ts` | Lagringen i minnet och i Postgres |
 | `src/views.ts`, `src/texts-sv.ts` | Sidorna och deras svenska texter |

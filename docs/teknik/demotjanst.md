@@ -2,7 +2,7 @@
 
 Specen för Petvold Demo: en fristående tjänst som spelar försäkringsbolagets andra system. Den tar emot Petvolds händelser, spelar bank och kund, och kontrollerar hela tiden att händelserna och pengarna stämmer. Den använder bara Petvolds publika kontrakt och körs aldrig i drift.
 
-**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. I fas 2 är kontrollerna H1–M1, översikten och sidan Kontroller byggda. Vyerna per policy, skada och kund (resten av fas 2) och fas 3 (låtsasbanken) återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
+**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand, och fas 3 (låtsasbanken) återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
 
 ## Syfte och avgränsning
 
@@ -78,7 +78,17 @@ Tjänsten pratar med Petvold på tre sätt, alla genom kontraktet:
 
 ### 3. Hämta detaljer
 
-Händelserna är tunna (ADR 0033): id:n, belopp, datum och koder, men inga namn och inga kontonummer. Tidslinjen hämtar resten när den visas, till exempel `GET /v1/policies/{id}`, `GET /v1/claims/{id}`, `GET /v1/invoices/{id}` och `GET /v1/payouts/{id}`. Svaren sparas inte, så att tjänsten inte samlar personuppgifter.
+Händelserna är tunna (ADR 0033): id:n, belopp, datum och koder, men inga namn och inga kontonummer. Sidorna för policy, skada och kund hämtar resten när de visas, med `DEMO_READ_TOKEN` (förval `dev-all`). Svaren sparas inte, så att tjänsten inte samlar personuppgifter.
+
+| Sida | Anrop |
+| --- | --- |
+| Policy | `GET /v1/policies/{id}`, djuret, försäkringstagaren, `GET /v1/premium-plans?policyId=`, `GET /v1/invoices?policyId=` och `GET /v1/claims?policyId=` |
+| Skada | `GET /v1/claims/{id}`, `GET /v1/payouts?claimId=`, och skadans status ur `GET /v1/claims?policyId=` |
+| Kund | `GET /v1/parties/{id}`, djuren på kundens policyer, `GET /v1/payer-accounts?partyId=` och kontots `GET /v1/invoices?accountId=` |
+
+- **Anropen görs samtidigt**, med en gräns på tio sekunder var.
+- **Ett anrop som misslyckas** visar varför på sin plats. Resten av sidan, som bygger på händelserna, visas ändå.
+- **Utan token** visar sidorna bara händelserna.
 
 | Token | Används till |
 | --- | --- |
@@ -108,9 +118,9 @@ Startsidan svarar på en fråga: stämmer allt just nu? Därunder kan man gå fr
 | --- | --- | --- |
 | **Översikt** | Antal händelser per typ senaste timmen, kontroller som inte stämmer, händelser med fel signatur och dubbletter. Ett stort "Allt stämmer" eller en lista över det som inte gör det. | Live, med server-sent events |
 | **Händelser** | Alla händelser, nyast först, med filter på typ, marknad, `subject` och tid. En rad visar tid, typ, subject och de viktigaste fälten ur `data` (belopp, datum, skäl). Klick visar hela CloudEvent och rubrikerna. | Live |
-| **Policy** | Policyns händelser i ordning, med premien per term, ändringar, avslut och premie tillbaka. Bredvid premieplanen, fakturorna med status och inbetalningarna. | Vid visning |
-| **Skada** | Från anmälan till utbetalning: registrerad, förslag, attest, beslut, utbetalningsorder och utbetald till kunden eller kliniken. Varje steg med tid och belopp. | Vid visning |
-| **Kund** | Kundens policyer, skador och meddelanden, och betalarkontot med det som är obetalt och tillgodohavandet. | Vid visning |
+| **Policy** (`/policies/{id}`) | Försäkringstagare, djur, produkt och läge. Kontrollernas fynd för policyn och dess skador. Terminerna ur händelserna, med premien, ändringarna och premie tillbaka vid avslut. Skadorna med status och ersättning. Premieplanerna och fakturorna från API:t. Sist alla händelser för policyn, dess skador och fakturor. | Vid visning |
+| **Skada** (`/claims/{id}`) | Skadenummer, policy, behandling, diagnos, fakturerat och status. Från anmälan till utbetalning: varje steg med tid och belopp, från `claim.registered` till `payout.paid`. Utbetalningarna med mottagare och status från API:t. | Vid visning |
+| **Kund** (`/parties/{id}`) | Namn och kontaktuppgifter från API:t. Kundens policyer, också de som överlåtits, med djur, läge och skador. Betalarkontot med det som är obetalt, tillgodohavandet och fakturorna. Meddelandena med utfall. Alla händelser under en rubrik som fälls ut. | Vid visning |
 | **Kontroller** | Varje kontroll med status, senaste körning och de objekt som inte stämmer, med länk till objektet. | Live, och minst varje halvminut |
 | **Banken** (fas 3) | Kundernas, klinikernas och bolagets konton i låtsasbanken, fakturor att betala, utbetalningar och knapparna för att spela kund. | Live |
 
@@ -281,6 +291,7 @@ Fas 1 och 2 kan byggas nu. Fas 3 kan börja med B1–B4 och B8, eftersom steg 3 
     - Klart när en händelse som Petvold skickar igen syns som dubblett, inte som en ny händelse. **Klart**, med knappen Tappa nästa svar. Back office skickar bara om leveranser som gett upp (`dead`), och de har aldrig kommit fram.
     - Klart när demon på servern visar hela historiken efter `reset.sh`. Prövas på servern.
 2. **Fas 2: visa och kontrollera.** Översikten, vyerna för policy, skada och kund, och kontrollerna H1–M1.
+    - Sidorna för policy, skada och kund. **Klart.**
     - Klart när alla fem scenarier i [End-to-end-scenarier](../end-to-end-scenario.md) kan köras i back office och ger "Allt stämmer" i demon. **Delvis:** testdatan för sex och tretton månader (3 200 och 8 400 händelser) ger "Allt stämmer", med förslag som väntar på attest och meddelanden från sista dagen som väntar. Scenarierna prövas för hand.
     - Klart när varje kontroll har ett test där den stämmer och ett där den inte gör det. **Klart** (`apps/demo/test/checks.test.ts`).
 3. **Fas 3: pengar.** Låtsasbanken och kontrollerna B1–B8, ett steg i taget när ADR 0040 levererar det.

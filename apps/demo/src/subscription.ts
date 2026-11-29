@@ -5,19 +5,14 @@
  * demo does not have it, which is the usual case after the test data made
  * it; and turn it on again if Petvold turned it off.
  */
-import { randomUUID } from 'node:crypto';
 import type { components } from './api/schema.d.ts';
+import { call, type PetvoldApi } from './petvold.ts';
 import type { Store } from './store.ts';
+
+export { PetvoldError, type PetvoldApi } from './petvold.ts';
 
 type Subscription = components['schemas']['WebhookSubscription'];
 type WithSecret = components['schemas']['WebhookSubscriptionWithSecret'];
-
-export interface PetvoldApi {
-  baseUrl: string;
-  /** A token with webhooks:read and webhooks:manage, e.g. dev-integration. */
-  token: string;
-  fetch?: typeof fetch;
-}
 
 export interface SavedSubscription {
   id: string;
@@ -27,35 +22,6 @@ export interface SavedSubscription {
 export type Outcome = 'kept' | 'created' | 'rotated';
 
 export const SETTING = 'subscription';
-
-export class PetvoldError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-async function call<T>(api: PetvoldApi, method: string, path: string, body?: unknown, idempotent = false): Promise<T> {
-  const res = await (api.fetch ?? fetch)(`${api.baseUrl.replace(/\/$/, '')}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${api.token}`,
-      accept: 'application/json',
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(idempotent ? { 'idempotency-key': `demo-${randomUUID()}` } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
-  const text = await res.text();
-  const data = text ? (JSON.parse(text) as unknown) : undefined;
-  if (!res.ok) {
-    const p = data as { title?: string; detail?: string } | undefined;
-    throw new PetvoldError(res.status, `${method} ${path}: ${res.status} ${p?.detail ?? p?.title ?? ''}`.trim());
-  }
-  return data as T;
-}
 
 async function findByUrl(api: PetvoldApi, url: string): Promise<Subscription | null> {
   let cursor: string | undefined;

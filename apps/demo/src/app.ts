@@ -8,9 +8,12 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { runChecks } from './checks.ts';
+import { policiesOfParty, policyStory } from './objects.ts';
 import { contentHash, parseCloudEvent, shortType } from './cloud-event.ts';
+import { claimPage, partyPage, policyPage } from './object-views.ts';
+import { got, read, type PetvoldApi } from './petvold.ts';
 import { verify } from './signature.ts';
-import type { EventFilter, Store } from './store.ts';
+import type { EventFilter, Store, StoredEvent } from './store.ts';
 import { checksLive, checksPage, eventPage, eventsPage, live, overviewLive, overviewPage, rejectedPage, type CheckRun, type Ctx, type SubscriptionStatus, type UiFilter } from './views.ts';
 
 export interface AppDeps {
@@ -25,6 +28,8 @@ export interface AppDeps {
   css: string;
   /** How long an object may wait for its next event before a check fails it. */
   waitMs?: number;
+  /** Petvold's API with a token that reads policies, claims, parties and money; without it the pages show the events only. */
+  readApi?: PetvoldApi;
 }
 
 export const RECEIVER_PATH = '/webhooks/petvold';
@@ -67,7 +72,7 @@ export function createApp(d: AppDeps) {
   // Answers to drop on purpose: the event is stored but Petvold gets 500, so it sends it again (a duplicate).
   let drop = 0;
   const waitMs = d.waitMs ?? 120_000;
-  let cached: { at: number; run: CheckRun } | null = null;
+  let cached: { at: number; run: CheckRun; events: StoredEvent[] } | null = null;
   const changed = () => {
     cached = null;
     listeners.forEach((l) => l());
@@ -75,8 +80,13 @@ export function createApp(d: AppDeps) {
 
   /** The checks over everything received, run again when something came or the run is old. */
   async function checks(): Promise<CheckRun> {
+    return (await received()).run;
+  }
+
+  /** Every event received, and the checks over them. */
+  async function received(): Promise<{ run: CheckRun; events: StoredEvent[] }> {
     const now = d.now();
-    if (cached && now.getTime() - cached.at < FRESH_MS) return cached.run;
+    if (cached && now.getTime() - cached.at < FRESH_MS) return cached;
     const seen = (await d.store.setting<number>(SEEN)) ?? 0;
     const [events, rejected] = await Promise.all([d.store.all(), d.store.rejected(1000, seen)]);
     const hour = new Map<string, number>();
@@ -91,8 +101,8 @@ export function createApp(d: AppDeps) {
       lastHour: [...hour].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
       events: events.length,
     };
-    cached = { at: now.getTime(), run };
-    return run;
+    cached = { at: now.getTime(), run, events };
+    return cached;
   }
 
   app.get('/health', (c) => c.json({ status: 'ok', subscription: d.status().state }));
@@ -151,6 +161,49 @@ export function createApp(d: AppDeps) {
 
   app.get('/checks', async (c) => c.html(checksPage(ctx, await checks(), Math.round(waitMs / 60_000))));
   app.get('/live/checks', async (c) => c.html(checksLive(ctx, await checks(), Math.round(waitMs / 60_000))));
+
+  // A policy, a claim and a customer: the events, the checks and what Petvold's API says now.
+  app.get('/policies/:id', async (c) => {
+    const id = c.req.param('id');
+    const { run, events } = await received();
+    const api = d.readApi;
+    if (!api) return c.html(policyPage(ctx, id, events, run.results, null));
+    const story = policyStory(events, id);
+    const [policy, animal, holder, plans, invoices, claims] = await Promise.all([
+      got(read.policy(api, id)),
+      story.animalId ? got(read.animal(api, story.animalId)) : null,
+      story.policyholder ? got(read.party(api, story.policyholder)) : null,
+      got(read.premiumPlans(api, id)),
+      got(read.invoicesOfPolicy(api, id)),
+      got(read.claimsOf(api, id)),
+    ]);
+    return c.html(policyPage(ctx, id, events, run.results, { policy, animal, holder, plans, invoices, claims }));
+  });
+
+  app.get('/claims/:id', async (c) => {
+    const id = c.req.param('id');
+    const { run, events } = await received();
+    const api = d.readApi;
+    if (!api) return c.html(claimPage(ctx, id, events, run.results, null));
+    const [claim, payouts] = await Promise.all([got(read.claim(api, id)), got(read.payoutsOfClaim(api, id))]);
+    const summaries = claim.ok ? await got(read.claimsOf(api, claim.value.policyId)) : null;
+    const summary = summaries?.ok ? (summaries.value.find((x) => x.id === id) ?? null) : null;
+    return c.html(claimPage(ctx, id, events, run.results, { claim, summary, payouts }));
+  });
+
+  app.get('/parties/:id', async (c) => {
+    const id = c.req.param('id');
+    const { run, events } = await received();
+    const api = d.readApi;
+    if (!api) return c.html(partyPage(ctx, id, events, run.results, null));
+    const animalIds = [...new Set(policiesOfParty(events, id).map((p) => policyStory(events, p).animalId).filter((a): a is string => !!a))];
+    const [party, accounts, found] = await Promise.all([got(read.party(api, id)), got(read.accountsOf(api, id)), Promise.all(animalIds.map((a) => got(read.animal(api, a))))]);
+    const animals = new Map(found.flatMap((g) => (g.ok ? [[g.value.id, g.value] as const] : [])));
+    const invoices = accounts.ok
+      ? await got(Promise.all(accounts.value.map((a) => read.invoicesOfAccount(api, a.id))).then((x) => x.flat()))
+      : ({ ok: false, status: accounts.status, message: accounts.message } as const);
+    return c.html(partyPage(ctx, id, events, run.results, { party, animals, accounts, invoices }));
+  });
 
   app.get('/events', async (c) => {
     const f = filtersOf((k) => c.req.query(k));

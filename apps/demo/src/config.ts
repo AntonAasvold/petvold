@@ -12,6 +12,8 @@ export interface Config {
   /** A Postgres URL, or 'memory'. */
   databaseUrl: string;
   integrationToken: string;
+  /** Reads policies, claims, parties and money for the pages (DEMO_READ_TOKEN). */
+  readToken: string;
   /** How long a check waits for an object's next event before it fails (DEMO_CHECK_WAIT_SECONDS). */
   checkWaitMs: number;
 }
@@ -31,6 +33,7 @@ export function configFromEnv(env: Record<string, string | undefined>): Config {
     basePath,
     databaseUrl: env.DEMO_DATABASE_URL?.trim() || 'postgres://petvold:petvold@127.0.0.1:5432/petvold_demo?sslmode=disable',
     integrationToken: env.DEMO_INTEGRATION_TOKEN?.trim() || 'dev-integration',
+    readToken: env.DEMO_READ_TOKEN?.trim() || 'dev-all',
     checkWaitMs: wait * 1000,
   };
 }
