@@ -7,10 +7,11 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
-import { parseCloudEvent } from './cloud-event.ts';
+import { runChecks } from './checks.ts';
+import { contentHash, parseCloudEvent, shortType } from './cloud-event.ts';
 import { verify } from './signature.ts';
 import type { EventFilter, Store } from './store.ts';
-import { eventPage, eventsPage, live, rejectedPage, type Ctx, type SubscriptionStatus, type UiFilter } from './views.ts';
+import { checksLive, checksPage, eventPage, eventsPage, live, overviewLive, overviewPage, rejectedPage, type CheckRun, type Ctx, type SubscriptionStatus, type UiFilter } from './views.ts';
 
 export interface AppDeps {
   store: Store;
@@ -22,6 +23,8 @@ export interface AppDeps {
   basePath: string;
   backofficeUrl: string;
   css: string;
+  /** How long an object may wait for its next event before a check fails it. */
+  waitMs?: number;
 }
 
 export const RECEIVER_PATH = '/webhooks/petvold';
@@ -29,6 +32,10 @@ const PAGE = 100;
 /** Headers kept with each call: the ones Petvold sets, never anything else. */
 const KEPT = ['webhook-id', 'webhook-timestamp', 'webhook-signature', 'content-type', 'user-agent'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The setting with the highest rejected call acknowledged (check H1). */
+const SEEN = 'rejectedSeen';
+/** A check run is reused for this long unless something was received. */
+const FRESH_MS = 30_000;
 
 /** Midnight in Stockholm at the start of a day, as a UTC time. */
 export function stockholmMidnight(day: string): string {
@@ -59,7 +66,34 @@ export function createApp(d: AppDeps) {
   const listeners = new Set<() => void>();
   // Answers to drop on purpose: the event is stored but Petvold gets 500, so it sends it again (a duplicate).
   let drop = 0;
-  const changed = () => listeners.forEach((l) => l());
+  const waitMs = d.waitMs ?? 120_000;
+  let cached: { at: number; run: CheckRun } | null = null;
+  const changed = () => {
+    cached = null;
+    listeners.forEach((l) => l());
+  };
+
+  /** The checks over everything received, run again when something came or the run is old. */
+  async function checks(): Promise<CheckRun> {
+    const now = d.now();
+    if (cached && now.getTime() - cached.at < FRESH_MS) return cached.run;
+    const seen = (await d.store.setting<number>(SEEN)) ?? 0;
+    const [events, rejected] = await Promise.all([d.store.all(), d.store.rejected(1000, seen)]);
+    const hour = new Map<string, number>();
+    for (const e of events) {
+      if (now.getTime() - Date.parse(e.receivedAt) > 3_600_000) continue;
+      const t = shortType(e.event.type);
+      hour.set(t, (hour.get(t) ?? 0) + 1);
+    }
+    const run: CheckRun = {
+      at: now.toISOString(),
+      results: runChecks({ events, rejected, now, waitMs }),
+      lastHour: [...hour].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+      events: events.length,
+    };
+    cached = { at: now.getTime(), run };
+    return run;
+  }
 
   app.get('/health', (c) => c.json({ status: 'ok', subscription: d.status().state }));
 
@@ -87,7 +121,7 @@ export function createApp(d: AppDeps) {
       changed();
       return c.json({ title: 'Not a CloudEvent', detail: event }, 400);
     }
-    await d.store.receive(event, { webhookId: webhookId!, receivedAt, headers });
+    await d.store.receive(event, { webhookId: webhookId!, receivedAt, headers, bodySha256: contentHash(event) });
     if (drop > 0) {
       drop--;
       changed();
@@ -100,18 +134,31 @@ export function createApp(d: AppDeps) {
   app.post('/drop-answer', (c) => {
     drop++;
     changed();
-    return c.redirect(base, 303);
+    return c.redirect(`${base}events`, 303);
   });
 
   app.get('/assets/demo.css', (c) => c.body(d.css, 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' }));
 
   app.get('/', async (c) => {
+    const [counts, run] = await Promise.all([d.store.counts(), checks()]);
+    return c.html(overviewPage(ctx, d.status(), counts, run));
+  });
+
+  app.get('/live/overview', async (c) => {
+    const [counts, run] = await Promise.all([d.store.counts(), checks()]);
+    return c.html(overviewLive(ctx, d.status(), counts, run));
+  });
+
+  app.get('/checks', async (c) => c.html(checksPage(ctx, await checks(), Math.round(waitMs / 60_000))));
+  app.get('/live/checks', async (c) => c.html(checksLive(ctx, await checks(), Math.round(waitMs / 60_000))));
+
+  app.get('/events', async (c) => {
     const f = filtersOf((k) => c.req.query(k));
     const [counts, items] = await Promise.all([d.store.counts(), d.store.events(f.store, PAGE, f.offset)]);
     return c.html(eventsPage(ctx, d.status(), counts, f.ui, items, f.offset, PAGE, drop));
   });
 
-  app.get('/live', async (c) => {
+  app.get('/live/events', async (c) => {
     const f = filtersOf((k) => c.req.query(k));
     const [counts, items] = await Promise.all([d.store.counts(), d.store.events(f.store, PAGE, f.offset)]);
     return c.html(live(ctx, d.status(), counts, f.ui, items, f.offset, PAGE, drop));
@@ -122,7 +169,18 @@ export function createApp(d: AppDeps) {
     return c.html(eventPage(ctx, found), found ? 200 : 404);
   });
 
-  app.get('/rejected', async (c) => c.html(rejectedPage(ctx, await d.store.rejected(200))));
+  app.get('/rejected', async (c) => {
+    const [items, seen] = await Promise.all([d.store.rejected(200), d.store.setting<number>(SEEN)]);
+    return c.html(rejectedPage(ctx, items, seen ?? 0));
+  });
+
+  // Acknowledge every rejected call so far: H1 no longer counts them, the list keeps them.
+  app.post('/rejected/acknowledge', async (c) => {
+    const [newest] = await d.store.rejected(1);
+    if (newest) await d.store.setSetting(SEEN, newest.id, d.now().toISOString());
+    changed();
+    return c.redirect(`${base}rejected`, 303);
+  });
 
   // Server-sent events: 'changed' when something was received, so an open page reloads its list.
   app.get('/stream', (c) =>

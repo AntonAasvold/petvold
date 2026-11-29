@@ -2,7 +2,7 @@
 
 Specen för Petvold Demo: en fristående tjänst som spelar försäkringsbolagets andra system. Den tar emot Petvolds händelser, spelar bank och kund, och kontrollerar hela tiden att händelserna och pengarna stämmer. Den använder bara Petvolds publika kontrakt och körs aldrig i drift.
 
-**Läge 2026-11-28:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 (kontrollerna och vyerna per policy, skada och kund) och fas 3 (låtsasbanken) återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
+**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. I fas 2 är kontrollerna H1–M1, översikten och sidan Kontroller byggda. Vyerna per policy, skada och kund (resten av fas 2) och fas 3 (låtsasbanken) återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
 
 ## Syfte och avgränsning
 
@@ -111,7 +111,7 @@ Startsidan svarar på en fråga: stämmer allt just nu? Därunder kan man gå fr
 | **Policy** | Policyns händelser i ordning, med premien per term, ändringar, avslut och premie tillbaka. Bredvid premieplanen, fakturorna med status och inbetalningarna. | Vid visning |
 | **Skada** | Från anmälan till utbetalning: registrerad, förslag, attest, beslut, utbetalningsorder och utbetald till kunden eller kliniken. Varje steg med tid och belopp. | Vid visning |
 | **Kund** | Kundens policyer, skador och meddelanden, och betalarkontot med det som är obetalt och tillgodohavandet. | Vid visning |
-| **Kontroller** | Varje kontroll med status, senaste körning och de objekt som inte stämmer, med länk till objektet. | Efter varje händelse och var femte minut |
+| **Kontroller** | Varje kontroll med status, senaste körning och de objekt som inte stämmer, med länk till objektet. | Live, och minst varje halvminut |
 | **Banken** (fas 3) | Kundernas, klinikernas och bolagets konton i låtsasbanken, fakturor att betala, utbetalningar och knapparna för att spela kund. | Live |
 
 - **Ordning:** händelser från samma källa sorteras på `sequence`, och mellan källor på `time` och sedan på mottagningsordning. Petvold lovar ingen ordning (ADR 0033), så en händelse som kommer före sin orsak visas med en markering i stället för att gömmas.
@@ -128,7 +128,15 @@ En kontroll är en regel över de mottagna händelserna, och i fas 3 låtsasbank
 - väntar: nästa händelse har inte kommit, men tidsgränsen har inte gått ut
 - stämmer inte, med skälet i klartext
 
-Tidsgränsen är en inställning med förvalet 2 minuter, så att en långsam reläkörning inte ger falsklarm.
+Tidsgränsen är en inställning med förvalet 2 minuter (`DEMO_CHECK_WAIT_SECONDS`), så att en långsam reläkörning inte ger falsklarm.
+
+**Så körs de:**
+- **Var:** `apps/demo/src/checks.ts`, en ren funktion från de mottagna händelserna, de avvisade anropen och tiden till ett utfall per kontroll. Resultatet sparas inte. Det räknas om när en sida visas, och återanvänds i högst 30 sekunder om inget nytt har kommit. Över 8 400 händelser tar en körning omkring 20 ms.
+- **Ordning:** händelserna läggs i den ordning Petvold gjorde dem: efter `time`, efter `sequence` inom samma källa, och sist efter mottagning. En händelse som kommer före sin orsak ger därför inget fel så länge orsaken kommer.
+- **Tidsgränsen** räknas från när demon tog emot händelsen som ska följas upp, inte från dess `time`. Historiken från testdatan kommer månader efter att den hände, och skulle annars stämma inte direkt.
+- **Två undantag** har ingen tidsgräns: ett beslutsförslag väntar på attest så länge det tar (S2), och ett meddelande väntar till sin sista dag (`dueBy`) och stämmer inte först dagen efter (M1).
+- **H1:** ett avvisat anrop stämmer inte tills någon trycker **Kvittera alla** på sidan Avvisade. Listan finns kvar, och nya anrop efter kvitteringen räknas igen.
+- **H2:** varje mottaget anrop sparar en SHA-256 av händelsen med sorterade nycklar. En upprepning har samma, och samma id med en annan händelse stämmer inte. Dubbletter visas som antal.
 
 **Fas 2, mot det som finns i Petvold:**
 
@@ -144,8 +152,8 @@ Tidsgränsen är en inställning med förvalet 2 minuter, så att en långsam re
 | P5 | `policy.transferred`: `fromPartyId` är policyns försäkringstagare enligt tidigare händelser. | `policy.issued`, `policy.transferred` |
 | S1 | Varje händelse om en skada kommer efter `claim.registered` för samma skada (efter `time`). | Skador |
 | S2 | Ett beslutsförslag (`claim.decision_proposed`) följs av `claim.decided` eller `claim.proposal_returned`. | Skador |
-| S3 | **Utbetalningsordrarna summerar rätt:** för varje beslut som höjer ersättningen finns exakt en `claim.payout_ordered` med ökningen. Summan av en skadas ordrar är summan av alla höjningar mellan besluten i ordning (`seq`). Sänkningar ger inga återkrav (ADR 0019), så summan kan bli större än den sista ersättningen. | `claim.decided`, `claim.payout_ordered` |
-| M1 | `notice.created` följs av `notice.delivered` eller `notice.failed`. Med `documentMaker: petvold` kommer `notice.document_made` före leveransen. | Meddelanden |
+| S3 | **Utbetalningsordrarna summerar rätt:** för varje beslut som höjer ersättningen finns exakt en `claim.payout_ordered` med ökningen, och för varje beslut som sänker den exakt en `claim.payout_reduced` med sänkningen (ADR 0040, punkt 8). Ett beslut som inte ändrar ersättningen har ingen. Summan av en skadas ordrar är då summan av alla höjningar mellan besluten i ordning (`seq`), och kan bli större än den sista ersättningen. | `claim.decided`, `claim.payout_ordered`, `claim.payout_reduced` |
+| M1 | `notice.created` följs av `notice.delivered` eller `notice.failed` senast `dueBy`. Med `documentMaker: petvold` kommer `notice.document_made` före leveransen. | Meddelanden |
 
 **Fas 3, med stegen i ADR 0040:**
 
@@ -220,9 +228,8 @@ Samma stack som Petvold, så att den är lätt att läsa för den som känner k�
 | Tabell | Innehåll |
 | --- | --- |
 | `event` | En rad per händelse (CloudEvent `id`): typ, subject, marknad, `time`, `sequence`, `data` som JSON, första mottagning |
-| `delivery` | En rad per godkänt anrop: `webhook-id`, tid och Petvolds rubriker. Fler än en per händelse är en dubblett. |
+| `delivery` | En rad per godkänt anrop: `webhook-id`, tid, Petvolds rubriker och händelsens SHA-256. Fler än en per händelse är en dubblett. |
 | `rejected` | Anrop med fel signatur eller för gammal tidsstämpel, med skälet |
-| `check_result` | Senaste utfall per kontroll och objekt, med skäl och tid |
 | `bank_account`, `bank_movement` | Låtsasbankens konton och rörelser |
 | `setting` | Prenumerationens id och hemlighet, och inställningar som ändrats i gränssnittet |
 
@@ -238,7 +245,7 @@ Samma stack som Petvold, så att den är lätt att läsa för den som känner k�
 | `DEMO_DATABASE_URL` | `petvold_demo` i dev-containern | `petvold_demo` i demons Postgres, med rollen `demo_service` |
 | `DEMO_INTEGRATION_TOKEN`, `DEMO_READ_TOKEN` | `dev-integration`, `dev-all` | Samma |
 | `DEMO_BANK_SECRET` | Dev-serverns hemlighet för låtsasbanken | `PETVOLD_FAKE_BANK_SECRET` ur `.env` |
-| `DEMO_CHECK_TIMEOUT_SECONDS` | `120` | `120` |
+| `DEMO_CHECK_WAIT_SECONDS` | `120` | `120` |
 | `DEMO_START_BALANCE` | `1000000` (10 000 kr i öre) | Samma |
 
 **Lokalt:** `npm run dev -w @petvold/demo` kör migreringarna och startar tjänsten på `http://localhost:8790`. Den kräver att Petvolds dev-server kör (`npm run dev`) och att `npm run dev:up` har körts. `DEMO_DATABASE_URL=memory` håller allt i minnet. En knapp "Börja om", som tömmer demons databas och skapar prenumerationen igen, kommer i fas 2.
@@ -274,8 +281,8 @@ Fas 1 och 2 kan byggas nu. Fas 3 kan börja med B1–B4 och B8, eftersom steg 3 
     - Klart när en händelse som Petvold skickar igen syns som dubblett, inte som en ny händelse. **Klart**, med knappen Tappa nästa svar. Back office skickar bara om leveranser som gett upp (`dead`), och de har aldrig kommit fram.
     - Klart när demon på servern visar hela historiken efter `reset.sh`. Prövas på servern.
 2. **Fas 2: visa och kontrollera.** Översikten, vyerna för policy, skada och kund, och kontrollerna H1–M1.
-    - Klart när alla fem scenarier i [End-to-end-scenarier](../end-to-end-scenario.md) kan köras i back office och ger "Allt stämmer" i demon.
-    - Klart när varje kontroll har ett test där den stämmer och ett där den inte gör det.
+    - Klart när alla fem scenarier i [End-to-end-scenarier](../end-to-end-scenario.md) kan köras i back office och ger "Allt stämmer" i demon. **Delvis:** testdatan för sex och tretton månader (3 200 och 8 400 händelser) ger "Allt stämmer", med förslag som väntar på attest och meddelanden från sista dagen som väntar. Scenarierna prövas för hand.
+    - Klart när varje kontroll har ett test där den stämmer och ett där den inte gör det. **Klart** (`apps/demo/test/checks.test.ts`).
 3. **Fas 3: pengar.** Låtsasbanken och kontrollerna B1–B8, ett steg i taget när ADR 0040 levererar det.
     - Klart när en hel kundresa med teckning, faktura, betalning i banken, skada, utbetalning till banken och avslut med premie tillbaka ger "Allt stämmer", och kundens saldo i banken stämmer med Petvold.
     - Klart när varje kundhandling i banken ger det utfall som tabellen säger.

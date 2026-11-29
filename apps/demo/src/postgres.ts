@@ -7,9 +7,14 @@ import type { CloudEvent } from './cloud-event.ts';
 import { typePattern } from './cloud-event.ts';
 import type { Counts, Delivery, EventFilter, Rejected, Store, StoredEvent } from './store.ts';
 
-type EventRow = { id: string; seq: string; body: CloudEvent; received_at: Date; deliveries: string };
+type EventRow = { id: string; seq: string; body: CloudEvent; received_at: Date; deliveries: string; variants: string };
 
-const toStored = (r: EventRow): StoredEvent => ({ id: r.id, seq: Number(r.seq), event: r.body, receivedAt: r.received_at.toISOString(), deliveries: Number(r.deliveries) });
+/** An event with how many calls brought it, and how many different contents they had. */
+const COLUMNS = `e.id, e.seq, e.body, e.received_at,
+  (select count(*) from delivery d where d.event_id = e.id) as deliveries,
+  (select count(distinct d.body_sha256) from delivery d where d.event_id = e.id) as variants`;
+
+const toStored = (r: EventRow): StoredEvent => ({ id: r.id, seq: Number(r.seq), event: r.body, receivedAt: r.received_at.toISOString(), deliveries: Number(r.deliveries), variants: Math.max(1, Number(r.variants)) });
 
 export class PostgresStore implements Store {
   private readonly pool: pg.Pool;
@@ -27,7 +32,13 @@ export class PostgresStore implements Store {
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing`,
         [event.id, event.type, event.source, event.subject, event.market, event.time, event.sequence ?? null, JSON.stringify(event), delivery.receivedAt],
       );
-      await client.query('insert into delivery (webhook_id, event_id, received_at, headers) values ($1, $2, $3, $4)', [delivery.webhookId, event.id, delivery.receivedAt, JSON.stringify(delivery.headers)]);
+      await client.query('insert into delivery (webhook_id, event_id, received_at, headers, body_sha256) values ($1, $2, $3, $4, $5)', [
+        delivery.webhookId,
+        event.id,
+        delivery.receivedAt,
+        JSON.stringify(delivery.headers),
+        delivery.bodySha256 ?? null,
+      ]);
       await client.query('commit');
       return { duplicate: inserted.rowCount === 0 };
     } catch (err) {
@@ -56,7 +67,7 @@ export class PostgresStore implements Store {
     if (f.to) add('e.occurred_at < ?', f.to);
     args.push(limit, offset);
     const { rows } = await this.pool.query<EventRow>(
-      `select e.id, e.seq, e.body, e.received_at, (select count(*) from delivery d where d.event_id = e.id) as deliveries
+      `select ${COLUMNS}
        from event e ${where.length ? `where ${where.join(' and ')}` : ''}
        order by e.occurred_at desc, e.seq desc limit $${args.length - 1} offset $${args.length}`,
       args,
@@ -66,18 +77,29 @@ export class PostgresStore implements Store {
 
   async event(id: string) {
     const { rows } = await this.pool.query<EventRow>(
-      'select e.id, e.seq, e.body, e.received_at, (select count(*) from delivery d where d.event_id = e.id) as deliveries from event e where e.id = $1',
+      `select ${COLUMNS} from event e where e.id = $1`,
       [id],
     );
     if (!rows[0]) return null;
-    const d = await this.pool.query<{ webhook_id: string; received_at: Date; headers: Record<string, string> }>('select webhook_id, received_at, headers from delivery where event_id = $1 order by id', [id]);
-    return { stored: toStored(rows[0]), deliveries: d.rows.map((r) => ({ webhookId: r.webhook_id, receivedAt: r.received_at.toISOString(), headers: r.headers })) };
+    const d = await this.pool.query<{ webhook_id: string; received_at: Date; headers: Record<string, string>; body_sha256: string | null }>(
+      'select webhook_id, received_at, headers, body_sha256 from delivery where event_id = $1 order by id',
+      [id],
+    );
+    return {
+      stored: toStored(rows[0]),
+      deliveries: d.rows.map((r) => ({ webhookId: r.webhook_id, receivedAt: r.received_at.toISOString(), headers: r.headers, ...(r.body_sha256 ? { bodySha256: r.body_sha256 } : {}) })),
+    };
   }
 
-  async rejected(limit: number) {
+  async all() {
+    const { rows } = await this.pool.query<EventRow>(`select ${COLUMNS} from event e order by e.seq`);
+    return rows.map(toStored);
+  }
+
+  async rejected(limit: number, afterId = 0) {
     const { rows } = await this.pool.query<{ id: string; webhook_id: string | null; received_at: Date; reason: string; headers: Record<string, string>; body: string }>(
-      'select id, webhook_id, received_at, reason, headers, body from rejected order by id desc limit $1',
-      [limit],
+      'select id, webhook_id, received_at, reason, headers, body from rejected where id > $2 order by id desc limit $1',
+      [limit, afterId],
     );
     return rows.map((r) => ({ id: Number(r.id), webhookId: r.webhook_id, receivedAt: r.received_at.toISOString(), reason: r.reason, headers: r.headers, body: r.body }));
   }

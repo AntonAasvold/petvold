@@ -9,6 +9,7 @@
  * the same data.
  */
 import { signNotification, FAKE_NOTIFICATION_SCHEMA } from '@petvold/payments';
+import { createHash } from 'node:crypto';
 import { addDays } from '@petvold/common';
 import type { Installation } from './composition.ts';
 import { seedInstallation, seedSampleData } from './seed.ts';
@@ -53,6 +54,8 @@ export interface DemoSummary {
   payments: number;
   payouts: number;
   writeOffs: number;
+  /** Notices the insurer's document system reported sent. */
+  notices: number;
 }
 
 /** A mutable clock for the installation, set by the demo day by day. */
@@ -175,7 +178,7 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
   const chance = (p: number) => rnd() < p;
   const between = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
   const log = o.log ?? (() => {});
-  const sum: DemoSummary = { days: 0, customers: 0, dogs: 0, policies: 0, applications: 0, claims: 0, decisions: 0, approvals: 0, changes: 0, cancellations: 0, payments: 0, payouts: 0, writeOffs: 0 };
+  const sum: DemoSummary = { days: 0, customers: 0, dogs: 0, policies: 0, applications: 0, claims: 0, decisions: 0, approvals: 0, changes: 0, cancellations: 0, payments: 0, payouts: 0, writeOffs: 0, notices: 0 };
 
   const app = createApp({ ...inst.deps, auth: demoAuthenticator() });
   let key = 0;
@@ -477,6 +480,24 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
     sum.payouts = (await all('/v1/payouts?status=paid', 'dev-billing')).length;
     await drain();
 
+    // The insurer's document system (dev-documents) sends the notices waiting, as its own does (ADR 0032):
+    // each the day after it was made, or the same day when that is its last. Without the reports every
+    // notice would stay unsent, and the demo service would show them as late.
+    at(16);
+    for (const n of await all('/v1/notices?status=pending&market=SE', 'dev-documents')) {
+      if (n.dueBy > day && n.createdAt.slice(0, 10) === day) continue;
+      const own = n.documentMaker === 'petvold';
+      const r = await call('POST', `/v1/notices/${n.id}/deliveries`, 'dev-documents', {
+        outcome: 'sent',
+        channel: 'digital-mailbox',
+        sentAt: clock.now(),
+        ...(own ? {} : { documentId: `archive-${n.id}`, sha256: createHash('sha256').update(n.id).digest('hex') }),
+      });
+      if (r.status >= 300) throw new Error(`The delivery of ${n.id} gave ${r.status}: ${JSON.stringify(r.body)}`);
+      sum.notices++;
+    }
+    await drain();
+
     // The bank: customers pay their invoices, most on time, some late and a few never. Late ones get a
     // reminder, and after three weeks notice of cancellation, which paying within it reverses (ADR 0040, punkt 7).
     at(15);
@@ -517,7 +538,7 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
   }
 
   // Bella and the others, for the tokens and the guides that name them.
-  clock.set(`${o.to}T16:00:00.000Z`);
+  clock.set(`${o.to}T17:00:00.000Z`);
   await seedSampleData(inst, clock);
   await drain();
   return sum;

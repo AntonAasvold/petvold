@@ -27,6 +27,19 @@ test('stores an event once and every call, also when calls come at the same time
   assert.deepEqual(found?.stored.event, e);
   assert.equal(found?.stored.deliveries, 2);
   assert.equal(found?.deliveries.length, 2);
+  assert.equal(found?.stored.variants, 1);
+});
+
+test('every event in the order received, and how many contents an id came with', async () => {
+  await store.receive(event({ id: 'evt_2', time: '2026-11-28T09:00:00Z' }), { ...delivery('2026-11-28T10:00:00Z', 'evt_2'), bodySha256: 'a' });
+  await store.receive(event({ id: 'evt_1', time: '2026-11-27T09:00:00Z' }), { ...delivery('2026-11-28T10:00:01Z', 'evt_1'), bodySha256: 'b' });
+  await store.receive(event({ id: 'evt_2' }), { ...delivery('2026-11-28T10:00:02Z', 'evt_2'), bodySha256: 'a' });
+  let all = await store.all();
+  assert.deepEqual(all.map((s) => [s.id, s.deliveries, s.variants]), [['evt_2', 2, 1], ['evt_1', 1, 1]]);
+  await store.receive(event({ id: 'evt_2' }), { ...delivery('2026-11-28T10:00:03Z', 'evt_2'), bodySha256: 'c' });
+  all = await store.all();
+  assert.deepEqual(all.map((s) => [s.id, s.deliveries, s.variants]), [['evt_2', 3, 2], ['evt_1', 1, 1]]);
+  assert.equal((await store.event('evt_2'))?.deliveries[2]?.bodySha256, 'c');
 });
 
 test('lists newest first with filters and paging', async () => {
@@ -47,6 +60,7 @@ test('rejected calls, newest first, and settings', async () => {
   await store.reject({ webhookId: 'evt_9', receivedAt: '2026-11-28T10:00:00Z', reason: 'no-match', headers: { 'webhook-id': 'evt_9' }, body: '{}' });
   await store.reject({ webhookId: null, receivedAt: '2026-11-28T10:01:00Z', reason: 'missing-headers', headers: {}, body: '' });
   assert.deepEqual((await store.rejected(10)).map((r) => r.reason), ['missing-headers', 'no-match']);
+  assert.deepEqual((await store.rejected(10, 1)).map((r) => r.reason), ['missing-headers']);
   assert.equal(await store.setting('subscription'), null);
   await store.setSetting('subscription', { id: 'whs_1', secret: 'whsec_a' }, '2026-11-28T10:00:00Z');
   await store.setSetting('subscription', { id: 'whs_1', secret: 'whsec_b' }, '2026-11-28T10:01:00Z');
