@@ -89,7 +89,7 @@ Signaturen följer Standard Webhooks. Det finns bibliotek för mottagaren i fler
 3. Jämför med värdet efter `v1,` i `webhook-signature`. Rubriken kan ha flera signaturer, separerade med mellanslag, och en räcker.
 4. Vägra en tidsstämpel som ligger mer än fem minuter fel. Det skyddar mot att någon spelar upp ett gammalt anrop.
 
-Ett exempel på en mottagare finns i [demotjänsten](../teknik/demotjanst.md): `apps/demo/src/signature.ts` kontrollerar signaturen och `apps/demo/src/app.ts` tar emot händelsen.
+Ett exempel på en mottagare finns i [demotjänsten](../teknik/demotjanst.md): `apps/demo/src/signature.ts` kontrollerar signaturen och `apps/demo/src/app.ts` tar emot händelsen. [Guiden i demotjänstens README](https://github.com/AntonAasvold/petvold/blob/main/apps/demo/README.md#guide-ta-emot-petvolds-händelser) går igenom en hel integration steg för steg, med demotjänstens kod som exempel.
 
 **Byta hemlighet:** `POST /v1/webhook-subscriptions/{id}/secret-rotations` ger en ny hemlighet. Den gamla signerar också i 24 timmar, så att mottagaren hinner byta utan att tappa händelser.
 

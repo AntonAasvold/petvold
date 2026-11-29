@@ -2,7 +2,7 @@
 
 Specen för Petvold Demo: en fristående tjänst som spelar försäkringsbolagets andra system. Den tar emot Petvolds händelser, spelar bank och kund, och kontrollerar hela tiden att händelserna och pengarna stämmer. Den använder bara Petvolds publika kontrakt och körs aldrig i drift.
 
-**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand. Fas 3 är byggd: låtsasbanken med kundens fem handlingar, kontona, det automatiska läget och knappar för Petvolds körningar, och kontrollerna B1–B8. Kvar är bankfilerna i låtsasbanken och fas 4. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
+**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand. Fas 3 är byggd: låtsasbanken med kundens fem handlingar, kontona, det automatiska läget och knappar för Petvolds körningar, och kontrollerna B1–B8. Fas 4, en guide för bolag i `apps/demo/README.md`, är skriven. Kvar är bankfilerna i låtsasbanken. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
 
 ## Syfte och avgränsning
 
@@ -331,7 +331,7 @@ Fas 1 och 2 kan byggas nu. Fas 3 kan börja med B1–B4 och B8, eftersom steg 3 
     - Banken med kundens handlingar och kontrollerna B3, B4 och B8. **Klart.** Prövat mot sex månaders testdata med Petvold i samma process. De fem handlingarna gav betald, delvis betald, betald, okopplad och betald, och B3, B4 och B8 stämde.
     - Klart när en hel kundresa med teckning, faktura, betalning i banken, skada, utbetalning till banken och avslut med premie tillbaka ger "Allt stämmer", och kundens saldo i banken stämmer med Petvold.
     - Klart när varje kundhandling i banken ger det utfall som tabellen säger.
-4. **Fas 4: exempel för bolag.** En kort guide i `apps/demo/README.md` om hur en integration tar emot händelser från Petvold, med demons kod som exempel.
+4. **Fas 4: exempel för bolag.** En kort guide i `apps/demo/README.md` om hur en integration tar emot händelser från Petvold, med demons kod som exempel. **Klart:** åtta steg från prenumeration till avstämning, och en checklista.
 
 ## Öppna frågor
 
