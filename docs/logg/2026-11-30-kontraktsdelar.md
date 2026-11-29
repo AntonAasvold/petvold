@@ -1,4 +1,4 @@
-# Gemensamma kontraktsdelar (PR #NN)
+# Gemensamma kontraktsdelar (PR #190)
 
 **Datum:** 2026-11-30 **ADR:** 0002, 0011 (tillägg), 0014, 0034 **Moduler:** `api` (kontrakten och kontrollen)
 
