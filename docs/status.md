@@ -8,7 +8,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Demotjänsten, fas 2: kontrollerna, PR #184: översikten säger "Allt stämmer" eller listar det som inte gör det, och sidan Kontroller visar H1–M1 med objekten som väntar eller inte stämmer. Kontrollerna är rena funktioner med ett test där de stämmer och ett där de inte gör det. Testdatan skickar nu meddelandena som bolagets dokumentsystem, och sex och tretton månader av den ger "Allt stämmer".
 - Demotjänsten, fas 2: policy, skada och kund, PR #185: en sida per objekt med händelserna, kontrollernas fynd och det Petvolds API säger när sidan visas (premieplaner, fakturor, utbetalningar och betalarkontot). Inget från API:t sparas.
 - Demotjänsten, fas 3: låtsasbanken, PR #186: på `/bank` betalar en kund en faktura, för lite, för mycket, utan referens eller två gånger, som `fake`-adapterns avisering. Utbetalningar kommer till kontona. B3, B4 och B8 kontrollerar att banken och Petvold är överens.
-- Demotjänsten, fas 3: kontrollerna för pengarna, PR #NN: B1, B2 och B5–B7, bankens automatiska läge och knappar för Petvolds körningar. Testdatan har nu en kontoplan. Med 13 månaders testdata stämmer B1–B8.
+- Demotjänsten, fas 3: kontrollerna för pengarna, PR #187: B1, B2 och B5–B7, bankens automatiska läge och knappar för Petvolds körningar. Testdatan har nu en kontoplan. Med 13 månaders testdata stämmer B1–B8.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.

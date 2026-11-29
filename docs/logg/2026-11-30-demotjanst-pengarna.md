@@ -1,4 +1,4 @@
-# Demotjänsten, fas 3: kontrollerna för pengarna (PR #NN)
+# Demotjänsten, fas 3: kontrollerna för pengarna (PR #187)
 
 **Datum:** 2026-11-30 **ADR:** 0037, 0040, 0041 **Moduler:** `apps/demo`, testdatan i `modules/api`
 
