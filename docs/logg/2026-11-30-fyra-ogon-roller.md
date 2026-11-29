@@ -1,4 +1,4 @@
-# Fyra ögon för rollinställningen (PR #NN)
+# Fyra ögon för rollinställningen (PR #189)
 
 **Datum:** 2026-11-30 **ADR:** 0020 (tillägg), 0019 **Moduler:** `access`, `api`, back office
 
