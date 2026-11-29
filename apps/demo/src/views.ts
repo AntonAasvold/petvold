@@ -53,7 +53,7 @@ export function query(f: UiFilter & { offset?: number }): string {
   return s ? `?${s}` : '';
 }
 
-type Page = 'overview' | 'events' | 'checks' | 'rejected';
+type Page = 'overview' | 'events' | 'checks' | 'bank' | 'rejected';
 
 export function layout(ctx: Ctx, current: Page, title: string, body: Html): Html {
   const nav = (key: Page, href: string, label: string) => html`<a class="pv-nav__item" href="${ctx.base}${href}" ${current === key ? raw('aria-current="page"') : ''}>${label}</a>`;
@@ -76,7 +76,7 @@ export function layout(ctx: Ctx, current: Page, title: string, body: Html): Html
             <span class="tagline">${T.tagline}</span>
           </div>
           <nav class="pv-nav pv-nav--row" aria-label="${T.title}">
-            ${nav('overview', '', T.navOverview)} ${nav('events', 'events', T.navEvents)} ${nav('checks', 'checks', T.navChecks)} ${nav('rejected', 'rejected', T.navRejected)}
+            ${nav('overview', '', T.navOverview)} ${nav('events', 'events', T.navEvents)} ${nav('checks', 'checks', T.navChecks)} ${nav('bank', 'bank', T.navBank)} ${nav('rejected', 'rejected', T.navRejected)}
             <a class="pv-nav__item" href="${ctx.backofficeUrl}">${T.backoffice}</a>
           </nav>
         </header>

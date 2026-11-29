@@ -79,7 +79,7 @@ Kommandot ändrar aldrig något som finns, och produkterna går genom granskning
 
 ### Demotjänsten
 
-[Demotjänsten](demotjanst.md) finns på `/demo/` bakom samma lösenord. Den tar emot alla Petvolds händelser på det interna nätet och visar dem. Efter `reset.sh` har den hela historiken från testdatan. En demo som uppdateras med datan kvar får en ny prenumeration och ser bara händelserna från och med uppdateringen.
+[Demotjänsten](demotjanst.md) finns på `/demo/` bakom samma lösenord. Den tar emot alla Petvolds händelser på det interna nätet och visar dem. Efter `reset.sh` har den hela historiken från testdatan. En demo som uppdateras med datan kvar får en ny prenumeration och ser bara händelserna från och med uppdateringen. Låtsasbanken på `/demo/bank` signerar sina inbetalningar med `PETVOLD_FAKE_BANK_SECRET`, som Compose ger tjänsten som `DEMO_BANK_SECRET`.
 
 ### Lokalt
 

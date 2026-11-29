@@ -5,6 +5,8 @@
  */
 import { html } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
+import type { BankAccount } from './bank.ts';
+import { bankAccountPart } from './bank-views.ts';
 import type { CheckResult, Finding } from './checks.ts';
 import { formatMoney, shortType, summary } from './cloud-event.ts';
 import { claimEvents, findingsOn, noticesOfParty, partyEvents, policiesOfParty, policyEvents, policyStory, stepAmount } from './objects.ts';
@@ -242,7 +244,7 @@ export interface PartyApi {
   invoices: Got<Invoice[]>;
 }
 
-export function partyPage(ctx: Ctx, id: string, events: StoredEvent[], results: CheckResult[], api: PartyApi | null): Html {
+export function partyPage(ctx: Ctx, id: string, events: StoredEvent[], results: CheckResult[], api: PartyApi | null, bank?: { account: BankAccount | undefined; startBalance: number }): Html {
   const policies = policiesOfParty(events, id);
   const stories = policies.map((p) => ({ id: p, story: policyStory(events, p) }));
   const claims = stories.flatMap((s) => s.story.claims);
@@ -300,6 +302,7 @@ export function partyPage(ctx: Ctx, id: string, events: StoredEvent[], results: 
           )}
           ${fromApi(api.invoices, (items) => invoicesTable(ctx, items))}`
         : ''}
+      ${bank ? bankAccountPart(bank.account, bank.startBalance) : ''}
       <h2>${T.noticesTitle}</h2>
       ${notices.length
         ? table(

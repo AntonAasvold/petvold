@@ -2,7 +2,7 @@
 
 Specen för Petvold Demo: en fristående tjänst som spelar försäkringsbolagets andra system. Den tar emot Petvolds händelser, spelar bank och kund, och kontrollerar hela tiden att händelserna och pengarna stämmer. Den använder bara Petvolds publika kontrakt och körs aldrig i drift.
 
-**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand, och fas 3 (låtsasbanken) återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
+**Läge 2026-11-29:** fas 1 är byggd i `apps/demo`. Tjänsten prenumererar, tar emot och kontrollerar signaturen, sparar och visar händelserna, och finns i demons Compose på `/demo/`. Fas 2 är byggd: kontrollerna H1–M1, översikten, sidan Kontroller och sidorna för policy, skada och kund. Scenarierna i back office återstår att pröva för hand. I fas 3 är låtsasbanken byggd med kundens fem handlingar, kontona och kontrollerna B3, B4 och B8. B1, B2 och B5–B7, det automatiska läget och knapparna för körningarna återstår. Petvold har det de behöver. Specen skrevs först som ett eget dokument (2026-11-21) och flyttades hit, där den hålls aktuell med koden. Demon den ska köras i beskrivs i [Demon](demo.md) och ADR 0041.
 
 ## Syfte och avgränsning
 
@@ -178,13 +178,21 @@ Tidsgränsen är en inställning med förvalet 2 minuter (`DEMO_CHECK_WAIT_SECON
 | B7 | Dagsavslutet balanserar: debet är lika med kredit per dag och valuta, och varje händelse med pengar finns i en verifikation (`GET /v1/verifications?objectId=…`). | Steg 6, finns |
 | B8 | **Banken och Petvold är överens:** för varje kund och klinik är summan av in- och utbetalningar i låtsasbanken lika med det Petvold har registrerat (`GET /v1/payments`, `GET /v1/payouts`). | Steg 3, finns |
 
+**B3, B4 och B8** finns i `src/bank-checks.ts`:
+- **Vad de jämför:** bankens inbetalningar, händelserna, och Petvolds inbetalningar (`GET /v1/payments`, där `providerRef` är bankens id), inbetalningarna i billing (`GET /v1/received-payments`) och utbetalningarna (`GET /v1/payouts`). Listorna läses samtidigt med kontrollerna, och högst var 30:e sekund.
+- **B4** jämför varje utbetalning med ordern och dess belopp. En order utan utbetalning väntar utan tidsgräns, eftersom den kan vänta på kundens betaluppgifter eller på någon som släpper den.
+- **B8** jämför varje inbetalning och utbetalning för sig, inte bara summorna.
+
 Nya kontroller läggs till som en funktion och en rad i tabellen. Varje kontroll har ett test med inspelade händelser där den stämmer och ett där den inte gör det.
 
 ## Låtsasbanken
 
 Låtsasbanken spelar både banken och kunden, så att pengarna i Petvold kan jämföras med pengar som faktiskt "flyttats".
 
-**Konton.** Banken har ett konto per kund (efter `partyId`), ett per klinik (efter `clinicId`) och ett för försäkringsbolaget. Varje kundkonto börjar med ett saldo som är en inställning (förval 10 000 kr). Belopp är heltal i minsta enhet med valuta, som i Petvold. Varje rörelse sparas med tid, belopp, motpart och referens, och ändras aldrig.
+**Konton.** Banken har ett konto per kund (efter `partyId`), ett per klinik (efter `clinicId`) och ett för försäkringsbolaget. Varje kundkonto börjar med ett saldo som är en inställning (`DEMO_START_BALANCE`, förval 10 000 kr). Belopp är heltal i minsta enhet med valuta, som i Petvold.
+- **Bankens egna inbetalningar** sparas i tabellen `bank_payment`, med Petvolds svar på aviseringen, och ändras aldrig.
+- **Saldot sparas inte.** Det räknas fram ur bankens inbetalningar och utbetalningarna i `payout.paid`: startsaldot, minus det Petvold tog emot, plus det Petvold betalat ut.
+- **Testdatans inbetalningar** gjordes av testdatans egen bank, innan demotjänsten fanns. Banken känner inte till dem, så bolagets saldo kan vara negativt efter `reset.sh`.
 
 **Inbetalningar till Petvold** skickas som `fake`-adapterns aviseringar till `POST /provider-notifications/fake`, signerade med `PETVOLD_FAKE_BANK_SECRET` på samma sätt som Petvolds webhooks. Formatet står i [Premier och betalningar](../funktion/premier.md#låtsasbanken-fake):
 
@@ -200,6 +208,15 @@ Låtsasbanken spelar både banken och kunden, så att pengarna i Petvold kan jä
 
 - `id` är bankens eget id för betalningen. Samma id två gånger är samma betalning.
 - Svaret är `200` med antal nya och redan mottagna, `401` vid fel signatur och `400` vid fel innehåll.
+
+**I demotjänsten** finns banken på `/bank` (`src/bank.ts`, `src/bank-views.ts`):
+- **Fakturor att betala:** obetalda och delvis betalda fakturor från API:t, de som förfaller först överst.
+- **Knappar per faktura:** fem knappar, en per handling i tabellen nedan.
+  - För lite är halva beloppet.
+  - För mycket är 100 kr extra.
+  - Två gånger är två inbetalningar i samma avisering.
+- **`bookedOn`** är dagen i Stockholm.
+- **Kundens sida** visar kontot i banken med saldo och rörelser.
 
 **Utbetalningar från Petvold** betalar `fake`-adaptern direkt. Banken ser dem i `payout.paid` (`partyId` eller `clinicId`, `amount` och `orderId`) och sätter in beloppet på mottagarens konto. Kontonumret finns aldrig i händelsen, och banken behöver det inte.
 
@@ -240,7 +257,7 @@ Samma stack som Petvold, så att den är lätt att läsa för den som känner k�
 | `event` | En rad per händelse (CloudEvent `id`): typ, subject, marknad, `time`, `sequence`, `data` som JSON, första mottagning |
 | `delivery` | En rad per godkänt anrop: `webhook-id`, tid, Petvolds rubriker och händelsens SHA-256. Fler än en per händelse är en dubblett. |
 | `rejected` | Anrop med fel signatur eller för gammal tidsstämpel, med skälet |
-| `bank_account`, `bank_movement` | Låtsasbankens konton och rörelser |
+| `bank_payment` | Låtsasbankens inbetalningar till Petvold, med kundens handling och Petvolds svar. Konton och saldon räknas fram. |
 | `setting` | Prenumerationens id och hemlighet, och inställningar som ändrats i gränssnittet |
 
 **Inställningar** (miljövariabler, förval för den lokala miljön):
@@ -295,6 +312,7 @@ Fas 1 och 2 kan byggas nu. Fas 3 kan börja med B1–B4 och B8, eftersom steg 3 
     - Klart när alla fem scenarier i [End-to-end-scenarier](../end-to-end-scenario.md) kan köras i back office och ger "Allt stämmer" i demon. **Delvis:** testdatan för sex och tretton månader (3 200 och 8 400 händelser) ger "Allt stämmer", med förslag som väntar på attest och meddelanden från sista dagen som väntar. Scenarierna prövas för hand.
     - Klart när varje kontroll har ett test där den stämmer och ett där den inte gör det. **Klart** (`apps/demo/test/checks.test.ts`).
 3. **Fas 3: pengar.** Låtsasbanken och kontrollerna B1–B8, ett steg i taget när ADR 0040 levererar det.
+    - Banken med kundens handlingar och kontrollerna B3, B4 och B8. **Klart.** Prövat mot sex månaders testdata med Petvold i samma process. De fem handlingarna gav betald, delvis betald, betald, okopplad och betald, och B3, B4 och B8 stämde.
     - Klart när en hel kundresa med teckning, faktura, betalning i banken, skada, utbetalning till banken och avslut med premie tillbaka ger "Allt stämmer", och kundens saldo i banken stämmer med Petvold.
     - Klart när varje kundhandling i banken ger det utfall som tabellen säger.
 4. **Fas 4: exempel för bolag.** En kort guide i `apps/demo/README.md` om hur en integration tar emot händelser från Petvold, med demons kod som exempel.

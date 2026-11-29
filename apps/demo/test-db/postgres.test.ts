@@ -9,7 +9,7 @@ const store = new PostgresStore(url);
 const admin = new pg.Pool({ connectionString: url, max: 1 });
 
 beforeEach(async () => {
-  await admin.query('truncate event, delivery, rejected, setting restart identity cascade');
+  await admin.query('truncate event, delivery, rejected, setting, bank_payment restart identity cascade');
 });
 after(async () => {
   await store.close();
@@ -65,4 +65,15 @@ test('rejected calls, newest first, and settings', async () => {
   await store.setSetting('subscription', { id: 'whs_1', secret: 'whsec_a' }, '2026-11-28T10:00:00Z');
   await store.setSetting('subscription', { id: 'whs_1', secret: 'whsec_b' }, '2026-11-28T10:01:00Z');
   assert.deepEqual(await store.setting('subscription'), { id: 'whs_1', secret: 'whsec_b' });
+});
+
+test("the bank keeps what it sent, and Petvold's answer", async () => {
+  const p = { id: 'fb_1', partyId: 'pty_1', invoiceId: 'inv_1', kind: 'twice' as const, market: 'SE', currency: 'SEK', amount: 41200, reference: '1234567897', bookedOn: '2026-11-30', sentAt: '2026-11-30T10:00:00.000Z', notificationId: 'fbn_1', answer: null };
+  await store.addBankPayments([p, { ...p, id: 'fb_2', reference: null }]);
+  await store.setBankAnswer('fbn_1', 200);
+  const kept = await store.bankPayments();
+  assert.deepEqual(kept, [
+    { ...p, answer: 200 },
+    { ...p, id: 'fb_2', reference: null, answer: 200 },
+  ]);
 });

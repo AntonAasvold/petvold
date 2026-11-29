@@ -2,16 +2,17 @@
 
 Läses i början och uppdateras i slutet av varje arbetspass. Här står bara det senaste passet, med nästa steg och det som är öppet. Äldre pass finns i [statusarkivet](status-arkiv.md), och detaljerna i [byggloggen](logg/README.md).
 
-## 2026-11-29 – (pass 29)
+## 2026-11-29 – 2026-11-30 (pass 29)
 
 **Gjort**
 - Demotjänsten, fas 2: kontrollerna, PR #184: översikten säger "Allt stämmer" eller listar det som inte gör det, och sidan Kontroller visar H1–M1 med objekten som väntar eller inte stämmer. Kontrollerna är rena funktioner med ett test där de stämmer och ett där de inte gör det. Testdatan skickar nu meddelandena som bolagets dokumentsystem, och sex och tretton månader av den ger "Allt stämmer".
-
 - Demotjänsten, fas 2: policy, skada och kund, PR #185: en sida per objekt med händelserna, kontrollernas fynd och det Petvolds API säger när sidan visas (premieplaner, fakturor, utbetalningar och betalarkontot). Inget från API:t sparas.
+- Demotjänsten, fas 3: låtsasbanken, PR #186: på `/bank` betalar en kund en faktura, för lite, för mycket, utan referens eller två gånger, som `fake`-adapterns avisering. Utbetalningar kommer till kontona. B3, B4 och B8 kontrollerar att banken och Petvold är överens.
 
 **Nästa steg**
-1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten. Sedan fas 3 av [demotjänsten](teknik/demotjanst.md), låtsasbanken.
-2. ADR 0040, steg 7: Autogiro via Bankgirot och SEPA-autogiro, och Swish direkt utan Stripe. Bankfiler och Stripe är byggda.
+1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
+2. Fas 3, resten: kontrollerna B1, B2 och B5–B7, bankens automatiska läge och knappar för körningarna.
+3. ADR 0040, steg 7: Autogiro via Bankgirot och SEPA-autogiro, och Swish direkt utan Stripe. Bankfiler och Stripe är byggda.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.
