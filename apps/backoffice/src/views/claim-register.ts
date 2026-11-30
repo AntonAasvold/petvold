@@ -17,10 +17,13 @@ import '@awesome.me/webawesome/dist/components/select/select.js';
 import '@awesome.me/webawesome/dist/components/option/option.js';
 import '@awesome.me/webawesome/dist/components/icon/icon.js';
 import '@awesome.me/webawesome/dist/components/textarea/textarea.js';
+import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js';
+import '@awesome.me/webawesome/dist/components/radio-group/radio-group.js';
+import '@awesome.me/webawesome/dist/components/radio/radio.js';
 import type { Api } from '../api/client.ts';
 import type { components } from '../api/schema';
 import { act, type Notice } from '../actions.ts';
-import { LINE_CATEGORIES, claimFormProblems, correctionBody, emptyLine, formFromClaim, linesTotal, newLineId, toClaimInput, type ClaimForm, type LineForm, type PolicyFacts } from '../claim-form.ts';
+import { LINE_CATEGORIES, claimFormProblems, correctionBody, emptyLife, emptyLine, formFromClaim, linesTotal, newLineId, toClaimInput, type ClaimForm, type LineForm, type PolicyFacts } from '../claim-form.ts';
 import { IdempotencyKeys } from '../decide.ts';
 import { formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
@@ -45,9 +48,11 @@ export class ClaimRegister extends LitElement {
   @state() private claimNo = '';
   @state() private revision = 0;
   @state() private reason = '';
-  @state() private policy: (PolicyFacts & { status?: string; animalName?: string; product?: string }) | null = null;
+  @state() private policy: (PolicyFacts & { status?: string; animalName?: string; product?: string; hasLife?: boolean }) | null = null;
   @state() private policyError = '';
   @state() private form: ClaimForm = {
+    kind: 'vet-care',
+    life: emptyLife(),
     channel: 'customer',
     treatmentFrom: '',
     treatmentTo: '',
@@ -215,6 +220,7 @@ export class ClaimRegister extends LitElement {
       status: versionOn(data.versions, today())?.status,
       animalName: animal?.name,
       product: term?.productVersion,
+      hasLife: data.terms.some((t) => t.life),
     };
   }
 
@@ -302,6 +308,7 @@ export class ClaimRegister extends LitElement {
     const currency = this.policy?.currency ?? 'SEK';
     const money = (m: number) => formatMoney(m, currency, lang);
     const total = linesTotal(this.form.lines, currency);
+    const life = this.form.kind === 'life';
     const correcting = !!this.claimId;
     const title = correcting ? `${msg('Correct claim', { id: 'correct.title' })} ${this.claimNo}` : msg('Register a claim', { id: 'register.title' });
     return html`
@@ -346,13 +353,26 @@ export class ClaimRegister extends LitElement {
           <section class="pv-card" aria-labelledby="treatment">
             <div class="pv-card__head"><h2 class="pv-card__title" id="treatment">${msg('Treatment', { id: 'register.treatment' })}</h2></div>
             <div class="pv-card__body">
+              ${this.policy?.hasLife && !correcting
+                ? html`<wa-radio-group
+                    label=${msg('The claim is for', { id: 'register.kind' })}
+                    orientation="horizontal"
+                    value=${this.form.kind}
+                    @change=${(e: Event) => this.set('kind', (e.target as HTMLInputElement).value as ClaimForm['kind'])}
+                  >
+                    <wa-radio value="vet-care">${msg('Vet care', { id: 'register.kindVetCare' })}</wa-radio>
+                    <wa-radio value="life">${msg('Life cover: the animal died or was put down', { id: 'register.kindLife' })}</wa-radio>
+                  </wa-radio-group>`
+                : nothing}
               <div class="row">
                 <wa-select label=${msg('Channel', { id: 'claims.col.channel' })} value=${this.form.channel} @change=${(e: Event) => this.set('channel', (e.target as HTMLSelectElement).value as ClaimForm['channel'])}>
                   <wa-option value="customer">${channelLabel('customer')}</wa-option>
                   <wa-option value="clinic_direct">${channelLabel('clinic_direct')}</wa-option>
                 </wa-select>
-                <wa-input type="date" label=${msg('First day of treatment', { id: 'register.from' })} .value=${this.form.treatmentFrom} @input=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></wa-input>
-                <wa-input type="date" label=${msg('Last day of treatment', { id: 'register.to' })} .value=${this.form.treatmentTo} @input=${(e: Event) => this.set('treatmentTo', (e.target as HTMLInputElement).value)}></wa-input>
+                ${life
+                  ? html`<wa-input type="date" label=${msg('The day the animal died', { id: 'register.deathDate' })} .value=${this.form.treatmentFrom} @input=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></wa-input>`
+                  : html`<wa-input type="date" label=${msg('First day of treatment', { id: 'register.from' })} .value=${this.form.treatmentFrom} @input=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></wa-input>
+                      <wa-input type="date" label=${msg('Last day of treatment', { id: 'register.to' })} .value=${this.form.treatmentTo} @input=${(e: Event) => this.set('treatmentTo', (e.target as HTMLInputElement).value)}></wa-input>`}
                 <wa-input
                   label=${msg('Diagnosis', { id: 'claims.col.diagnosis' })}
                   hint=${msg('Code, e.g. ORT-KORSBAND-V', { id: 'register.diagnosisHint' })}
@@ -360,10 +380,38 @@ export class ClaimRegister extends LitElement {
                   @input=${(e: Event) => this.set('diagnosisCode', (e.target as HTMLInputElement).value)}
                 ></wa-input>
               </div>
+              ${life
+                ? html`<div class="row">
+                    <wa-select
+                      label=${msg('Cause', { id: 'register.cause' })}
+                      value=${this.form.life.cause}
+                      ?disabled=${correcting}
+                      @change=${(e: Event) => this.set('life', { ...this.form.life, cause: (e.target as HTMLSelectElement).value as 'illness' | 'accident' })}
+                    >
+                      <wa-option value="illness">${msg('Illness', { id: 'register.causeIllness' })}</wa-option>
+                      <wa-option value="accident">${msg('Accident', { id: 'register.causeAccident' })}</wa-option>
+                    </wa-select>
+                    <wa-checkbox
+                      ?checked=${this.form.life.euthanized}
+                      ?disabled=${correcting}
+                      @change=${(e: Event) => this.set('life', { ...this.form.life, euthanized: (e.target as HTMLInputElement).checked })}
+                      >${msg('It was put down', { id: 'register.euthanized' })}</wa-checkbox
+                    >
+                    ${this.form.life.euthanized
+                      ? html`<wa-checkbox
+                          ?checked=${this.form.life.vetStatement}
+                          ?disabled=${correcting}
+                          hint=${msg('Attach it to the claim. Without it, a claims handler decides.', { id: 'register.vetStatementHint' })}
+                          @change=${(e: Event) => this.set('life', { ...this.form.life, vetStatement: (e.target as HTMLInputElement).checked })}
+                          >${msg("The vet's assessment is attached", { id: 'register.vetStatement' })}</wa-checkbox
+                        >`
+                      : nothing}
+                  </div>`
+                : nothing}
             </div>
           </section>
 
-          <section class="pv-card" aria-labelledby="lines">
+          ${life ? nothing : html`<section class="pv-card" aria-labelledby="lines">
             <div class="pv-card__head">
               <h2 class="pv-card__title" id="lines">${msg('Invoice', { id: 'register.invoice' })}</h2>
               <span class="pv-card__meta">${msg('Amounts including VAT', { id: 'register.inclVat' })}</span>
@@ -395,7 +443,7 @@ export class ClaimRegister extends LitElement {
               </div>
               <div class="total"><span>${msg('Billed', { id: 'calc.billed' })}</span><span>${money(total)}</span></div>
             </div>
-          </section>
+          </section>`}
         </div>
 
         <div class="side">

@@ -89,7 +89,7 @@ Exempeltariffen får `lifeRates` för hund. Testprodukterna utan liv i namnet f�
 | --- | --- |
 | **F4a** | Katalogen (`life` med kontroller), tariffen (`lifeRates` i `pricing-core`), policyn (val vid tecknande och förnyelse, `coverTo`), kontrakten och händelserna, exempelprodukten och exempeltariffen |
 | **F4b** | Livskadan: `kind`, `assessLife`, registrering och beslut i API:t, och skadebeskedet |
-| **F4c** | Back office: livet i produktformuläret, i tecknandet och på policyns sida, och livskadan i registreringen. Testdatan för demon och demotjänstens kontroller. |
+| **F4c** | Back office: livet i produktformuläret, i tecknandet och på policyns sida, och livskadan i registreringen. Testdatan för demon. En kontroll i demotjänsten väntar. |
 | **F4d** | Ändring av livet under termen: ta bort, sänka, lägga till och höja, med egen karens |
 
 ## Konsekvenser

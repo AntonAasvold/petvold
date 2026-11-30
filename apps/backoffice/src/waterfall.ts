@@ -17,9 +17,11 @@ export interface CalculationLike {
   remainingBefore: number;
   payout: number;
   cappedByLimit: boolean;
+  /** A life claim (ADR 0043): the sum, the age and the share paid. */
+  life?: { sum: number; ageYears: number; valueBp: number };
 }
 
-export type StepKey = 'billed' | 'nonReimbursable' | 'vatExcluded' | 'deductibleFixed' | 'deductibleVariable' | 'limit' | 'payout';
+export type StepKey = 'lifeSum' | 'lifeValue' | 'billed' | 'nonReimbursable' | 'vatExcluded' | 'deductibleFixed' | 'deductibleVariable' | 'limit' | 'payout';
 
 export interface Step {
   key: StepKey;
@@ -36,6 +38,14 @@ const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / who
 
 /** The steps of a calculation, leaving out deductions that are zero. */
 export function waterfallSteps(c: CalculationLike): Step[] {
+  if (c.life) {
+    // The life sum, less the share the age takes away, is the payout.
+    const { sum, ageYears, valueBp } = c.life;
+    const out: Step[] = [{ key: 'lifeSum', kind: 'total', amount: sum, from: 0, to: sum > 0 ? 100 : 0, params: {} }];
+    if (sum - c.payout > 0) out.push({ key: 'lifeValue', kind: 'minus', amount: sum - c.payout, from: pct(c.payout, sum), to: 100, params: { ageYears, percent: valueBp / 100 } });
+    out.push({ key: 'payout', kind: 'result', amount: c.payout, from: 0, to: pct(c.payout, sum), params: {} });
+    return out;
+  }
   const steps: Step[] = [{ key: 'billed', kind: 'total', amount: c.billed, from: 0, to: c.billed > 0 ? 100 : 0, params: {} }];
   let left = c.billed;
   const minus = (key: StepKey, amount: number, params: Step['params'] = {}) => {

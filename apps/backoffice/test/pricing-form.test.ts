@@ -57,3 +57,12 @@ test('the price terms form says what is wrong; a campaign may run without an end
   assert.deepEqual(priceTermsFormProblems({ ...f, campaigns: 'A1; 2026-02-01; 2026-01-01; 20; new' }), ['terms.badCampaigns']);
   assert.deepEqual(priceTermsFormProblems({ ...f, maxTotalDiscount: '120' }), ['terms.badMax']);
 });
+
+test('life rates in the tariff: per species from 0 years, in per cent, and left out when empty (ADR 0043)', async () => {
+  const { tariffFormFrom, tariffFormProblems, tariffContentFrom } = await import('../src/pricing-form.ts');
+  const f = tariffFormFrom({ market: 'SE', currency: 'SEK', lifeRates: [{ species: 'dog', fromYears: 0, bp: 300 }, { species: 'dog', fromYears: 6, bp: 450 }] });
+  assert.equal(f.lifeRates, 'dog; 0; 3\ndog; 6; 4.5');
+  assert.deepEqual(tariffContentFrom(f, { lifeRates: [] }).lifeRates, [{ species: 'dog', fromYears: 0, bp: 300 }, { species: 'dog', fromYears: 6, bp: 450 }]);
+  assert.equal('lifeRates' in tariffContentFrom({ ...f, lifeRates: '' }, { lifeRates: [{ species: 'dog', fromYears: 0, bp: 300 }] }), false);
+  assert.ok(tariffFormProblems({ ...f, lifeRates: 'dog; 2; 3' }).includes('tariff.badLifeRates'));
+});

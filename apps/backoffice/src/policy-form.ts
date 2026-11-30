@@ -18,6 +18,8 @@ export interface ProductLike {
     documents?: { type: 'terms' | 'pre-contract' | 'ipid'; language: string; sha256: string }[];
     policy?: { maxStartAheadDays?: number };
     billing?: { paymentIntervals?: string[]; defaultPaymentInterval?: string };
+    /** Life cover the customer may add (ADR 0043). */
+    life?: { sums: number[]; maxEntryAgeYears: number };
   };
 }
 
@@ -32,6 +34,8 @@ export interface IssueForm {
   campaignCode: string;
   /** How often the customer pays (ADR 0040). Empty: the product's default. */
   paymentInterval: string;
+  /** The life sum chosen, or null for none (ADR 0043). */
+  lifeSum: number | null;
   /** In major units as typed, only for a product without a tariff. */
   premium: string;
   channel: string;
@@ -54,6 +58,7 @@ export const emptyIssue = (today: string, now: string, o: { animalId?: string; h
   deductible: '',
   campaignCode: '',
   paymentInterval: '',
+  lifeSum: null,
   premium: '',
   channel: 'phone',
   reference: '',
@@ -70,6 +75,7 @@ export function withProductDefaults(f: IssueForm, p: ProductLike): IssueForm {
     annualLimit: v.defaultAnnualLimit ?? v.annualLimits[0] ?? null,
     deductible: v.defaultDeductible ?? v.deductibles[0]?.code ?? '',
     paymentInterval: p.content.billing?.defaultPaymentInterval ?? 'year',
+    lifeSum: null,
     documents: [],
   };
 }
@@ -80,7 +86,38 @@ export const paymentIntervalsOf = (p: ProductLike): string[] => p.content.billin
 /** Whether the product needs an application with health questions instead of issuing directly. */
 export const needsApplication = (p: ProductLike | null): boolean => !!p?.content.underwritingSeries;
 
-/** What issuing is missing, as message ids. */
+/** The animal's age in whole years on a day. */
+export function ageOn(birthDate: string, day: string): number {
+  const years = Number(day.slice(0, 4)) - Number(birthDate.slice(0, 4));
+  return day.slice(5) < birthDate.slice(5) ? years - 1 : years;
+}
+
+/**
+ * Whether life cover may be added (ADR 0043): the product has it, and the
+ * animal is not older than maxEntryAgeYears on the start day. Without the
+ * birth date the API decides.
+ */
+export function lifeOpen(p: ProductLike | null, birthDate: string | undefined, startDate: string): boolean {
+  if (!p?.content.life) return false;
+  return !birthDate || !startDate || ageOn(birthDate, startDate) <= p.content.life.maxEntryAgeYears;
+}
+
+/** The share of the life sum paid by age, e.g. "100 % from 0, 75 % from 6" with the word for "from". */
+export const lifeSharesText = (valueByAge: { fromYears: number; bp: number }[], from: string): string =>
+  valueByAge.map((v) => `${v.bp / 100} % ${from} ${v.fromYears}`).join(', ');
+
+/**
+ * The life cover's yearly premium in a price's breakdown (ADR 0043). Each
+ * step holds the amount after it, so it is the life step less the step before.
+ */
+export function lifePremiumOf(breakdown: { code: string; amount: number }[] | undefined): number | null {
+  const i = (breakdown ?? []).findIndex((b) => b.code === 'life');
+  return i > 0 ? breakdown![i]!.amount - breakdown![i - 1]!.amount : null;
+}
+
+/** The life choice as the API takes it, when one is made. */
+const lifePart = (f: IssueForm) => (f.lifeSum !== null ? { life: { sum: f.lifeSum } } : {});
+
 /** The last day a new policy of the product may start: the product's maxStartAheadDays after today, 90 by default. */
 export function latestStart(p: ProductLike, today: string): string {
   const d = new Date(`${today}T00:00:00Z`);
@@ -88,7 +125,8 @@ export function latestStart(p: ProductLike, today: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function issueProblems(f: IssueForm, p: ProductLike | null, today: string, now: string): string[] {
+/** What issuing is missing, as message ids. With the birth date, a life sum is checked against the entry age. */
+export function issueProblems(f: IssueForm, p: ProductLike | null, today: string, now: string, birthDate?: string): string[] {
   const out: string[] = [];
   if (!/^ani_[A-Za-z0-9]+$/.test(f.animalId.trim())) out.push('policy.needAnimal');
   if (!/^pty_[A-Za-z0-9]{1,64}$/.test(f.policyholderPartyId.trim())) out.push('policy.needHolder');
@@ -97,6 +135,7 @@ export function issueProblems(f: IssueForm, p: ProductLike | null, today: string
   else if (f.startDate < today) out.push('application.startInPast');
   else if (p && f.startDate > latestStart(p, today)) out.push('policy.startTooFar');
   if (p && !p.content.tariffSeries && toMinorUnits(f.premium, p.content.currency) === null) out.push('policy.needPremium');
+  if (f.lifeSum !== null && !lifeOpen(p, birthDate, f.startDate)) out.push('policy.lifeTooOld');
   if (!f.channel.trim()) out.push('policy.needChannel');
   if (!f.acceptedAt || f.acceptedAt > now) out.push('policy.badAcceptedAt');
   const docs = p?.content.documents ?? [];
@@ -116,6 +155,7 @@ export function quoteBody(f: IssueForm, p: ProductLike) {
     animalId: f.animalId.trim(),
     policyholderPartyId: f.policyholderPartyId.trim(),
     vetCare: { ...(f.annualLimit !== null ? { annualLimit: f.annualLimit } : {}), ...(f.deductible ? { deductible: f.deductible } : {}) },
+    ...lifePart(f),
     ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
   };
 }
@@ -131,6 +171,7 @@ export function issueBody(f: IssueForm, p: ProductLike) {
     productVersion: p.id,
     startDate: f.startDate,
     vetCare: { ...(f.annualLimit !== null ? { annualLimit: f.annualLimit } : {}), ...(f.deductible ? { deductible: f.deductible } : {}) },
+    ...lifePart(f),
     ...(premium !== null ? { premium: { amount: premium, currency: p.content.currency } } : {}),
     ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
     ...(f.paymentInterval ? { paymentInterval: f.paymentInterval as 'year' | 'half-year' | 'quarter' | 'month' } : {}),

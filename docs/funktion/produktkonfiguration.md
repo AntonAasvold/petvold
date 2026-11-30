@@ -230,4 +230,6 @@ Livförsäkringen är ett valfritt moment (ADR 0043). Den ger en engångsersätt
 
 Livskadan bedöms enligt [Skadereglering](skadereglering.md#livskada).
 
-*Inte byggt än:* livet i back office (ADR 0043, steg F4c), och ändring av livet under termen (F4d).
+Livet ställs in i back office i produktformuläret och tariffens formulär, se [Back office](backoffice.md#produkter-och-regler).
+
+*Inte byggt än:* ändring av livet under termen (ADR 0043, steg F4d).

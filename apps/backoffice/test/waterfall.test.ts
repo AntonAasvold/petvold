@@ -79,3 +79,8 @@ test('a closure is the latest event in the history', () => {
   });
   assert.deepEqual(events.map((e) => e.type), ['claim.dismissed', 'claim.received']);
 });
+
+test('a life claim: the sum, the share the age takes away, and the payout (ADR 0043)', () => {
+  const steps = waterfallSteps({ billed: 0, nonReimbursable: 0, vatExcluded: 0, deductibleFixed: 0, deductibleVariable: 0, deductibleVariableBp: 0, opensDeductiblePeriod: false, payableBeforeLimit: 750_000, remainingBefore: 0, payout: 750_000, cappedByLimit: false, life: { sum: 1_000_000, ageYears: 7, valueBp: 7_500 } });
+  assert.deepEqual(steps.map((s) => [s.key, s.amount, s.from, s.to]), [['lifeSum', 1_000_000, 0, 100], ['lifeValue', 250_000, 75, 100], ['payout', 750_000, 0, 75]]);
+});

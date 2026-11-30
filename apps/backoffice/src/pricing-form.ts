@@ -31,6 +31,8 @@ export interface TariffForm {
   zoneFactors: string;
   minimumAnnual: string;
   roundTo: string;
+  /** species; from age in years; per cent of the life sum a year, per line (ADR 0043). Empty: no life cover. */
+  lifeRates: string;
 }
 
 export interface PriceTermsForm {
@@ -123,6 +125,18 @@ function ageBandsOf(text: string) {
   return out;
 }
 
+function lifeRatesOf(text: string) {
+  const out: { species: string; fromYears: number; bp: number }[] = [];
+  for (const [species, from, pct, ...rest] of rows(text)) {
+    const fromYears = intOf(from ?? '');
+    const bp = percentOf(pct ?? '');
+    if (!species || fromYears === null || !bp || rest.length) return null;
+    out.push({ species, fromYears, bp });
+  }
+  // Each species starts at 0 years.
+  return out.every((r) => out.some((x) => x.species === r.species && x.fromYears === 0)) ? out : null;
+}
+
 export function tariffFormFrom(c: Content): TariffForm {
   const cur = c.currency ?? '';
   const money = (m: number | undefined) => (m === undefined || !cur ? '' : toMajorText(m, cur));
@@ -140,6 +154,7 @@ export function tariffFormFrom(c: Content): TariffForm {
     zoneFactors: pairsText(c.zoneFactors, factorText),
     minimumAnnual: money(c.minimumAnnual),
     roundTo: money(c.roundTo),
+    lifeRates: (c.lifeRates ?? []).map((r: Content) => `${r.species}; ${r.fromYears}; ${percentText(r.bp)}`).join('\n'),
   };
 }
 
@@ -165,13 +180,15 @@ export function tariffFormProblems(f: TariffForm): string[] {
   if (toMinorUnits(f.minimumAnnual, cur) === null) out.push('tariff.badMinimum');
   const r = toMinorUnits(f.roundTo, cur);
   if (r === null || r < 1) out.push('tariff.badRoundTo');
+  if (lifeRatesOf(f.lifeRates) === null) out.push('tariff.badLifeRates');
   return out;
 }
 
 export function tariffContentFrom(f: TariffForm, base: Content = {}): Content {
   const cur = f.currency.trim();
+  const { lifeRates: _kept, ...rest } = base;
   return {
-    ...base,
+    ...rest,
     market: f.market.trim(),
     currency: cur,
     basePremiums: basePremiumsOf(f.basePremiums, cur),
@@ -185,6 +202,7 @@ export function tariffContentFrom(f: TariffForm, base: Content = {}): Content {
     zoneFactors: factorsOf(f.zoneFactors),
     minimumAnnual: toMinorUnits(f.minimumAnnual, cur),
     roundTo: toMinorUnits(f.roundTo, cur),
+    ...(lifeRatesOf(f.lifeRates)!.length ? { lifeRates: lifeRatesOf(f.lifeRates) } : {}),
   };
 }
 

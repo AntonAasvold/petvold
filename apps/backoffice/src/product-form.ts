@@ -41,7 +41,24 @@ export interface ProductForm {
   waitingPeriodDays: string;
   /** Policy settings; empty means the default. */
   policy: Record<PolicySetting, string> & { midTermCancellation: '' | 'term-end' | 'immediate' };
+  life: LifeForm;
 }
+
+/** Life cover as fields (ADR 0043). Off: the product has none. */
+export interface LifeForm {
+  enabled: boolean;
+  /** In major units, separated by semicolons, e.g. "10 000; 20 000". */
+  sums: string;
+  maxEntryAgeYears: string;
+  endsAtAgeYears: string;
+  /** Other ages for some breeds, e.g. "dog-great-dane: 8". */
+  endsAtAgeByBreed: string;
+  /** The share paid by age, e.g. "0: 100; 6: 75; 8: 50" (age in years: per cent). */
+  valueByAge: string;
+  waitingPeriodDays: string;
+}
+
+export const emptyLifeForm = (): LifeForm => ({ enabled: false, sums: '', maxEntryAgeYears: '', endsAtAgeYears: '', endsAtAgeByBreed: '', valueByAge: '0: 100', waitingPeriodDays: '30' });
 
 export const POLICY_SETTINGS = ['termMonths', 'renewalLeadDays', 'transferAcceptanceDays', 'applicationExpiryDays', 'maxStartAheadDays'] as const;
 export type PolicySetting = (typeof POLICY_SETTINGS)[number];
@@ -99,7 +116,59 @@ export function productFormFrom(c: Content): ProductForm {
       midTermCancellation: p.midTermCancellation ?? '',
       ...(Object.fromEntries(POLICY_SETTINGS.map((k) => [k, p[k] !== undefined ? String(p[k]) : ''])) as Record<PolicySetting, string>),
     },
+    life: c.life
+      ? {
+          enabled: true,
+          sums: (c.life.sums ?? []).map((m: number) => toMajorText(m, currency)).join('; '),
+          maxEntryAgeYears: String(c.life.maxEntryAgeYears ?? ''),
+          endsAtAgeYears: String(c.life.endsAtAgeYears ?? ''),
+          endsAtAgeByBreed: Object.entries(c.life.endsAtAgeByBreed ?? {})
+            .map(([breed, age]) => `${breed}: ${age}`)
+            .join('; '),
+          valueByAge: (c.life.valueByAge ?? []).map((v: { fromYears: number; bp: number }) => `${v.fromYears}: ${percent(v.bp)}`).join('; '),
+          waitingPeriodDays: String(c.life.waitingPeriodDays ?? ''),
+        }
+      : emptyLifeForm(),
   };
+}
+
+/** "0: 100; 6: 75" as shares by age: starting at 0, ages rising, shares above 0 and never rising. null: wrong. */
+export function lifeValueOf(text: string): { fromYears: number; bp: number }[] | null {
+  const out: { fromYears: number; bp: number }[] = [];
+  for (const part of text.split(';').map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(\d+)\s*:\s*(\d+(?:[.,]\d{1,2})?)$/.exec(part);
+    const bp = m ? bpOf(m[2]!) : null;
+    if (!m || !bp) return null;
+    const prev = out.at(-1);
+    if (prev && (Number(m[1]) <= prev.fromYears || bp > prev.bp)) return null;
+    out.push({ fromYears: Number(m[1]), bp });
+  }
+  return out[0]?.fromYears === 0 ? out : null;
+}
+
+/** "dog-great-dane: 8; dog-irish-wolfhound: 7" as ages by breed code. null: wrong. */
+export function breedAgesOf(text: string): Record<string, number> | null {
+  const out: Record<string, number> = {};
+  for (const part of text.split(';').map((x) => x.trim()).filter(Boolean)) {
+    const m = /^([a-z0-9][a-z0-9-]*)\s*:\s*(\d+)$/.exec(part);
+    if (!m || out[m[1]!] !== undefined || Number(m[2]) < 1) return null;
+    out[m[1]!] = Number(m[2]);
+  }
+  return out;
+}
+
+function lifeProblems(l: LifeForm, currency: string): string[] {
+  if (!l.enabled) return [];
+  const out: string[] = [];
+  const sums = amounts(l.sums, currency);
+  if (!sums.length || sums.some((x) => !x)) out.push('product.badLifeSums');
+  const entry = intOf(l.maxEntryAgeYears);
+  const ends = intOf(l.endsAtAgeYears);
+  if (entry === null || ends === null || ends <= entry) out.push('product.badLifeAges');
+  if (breedAgesOf(l.endsAtAgeByBreed) === null) out.push('product.badLifeBreeds');
+  if (lifeValueOf(l.valueByAge) === null) out.push('product.badLifeValue');
+  if (intOf(l.waitingPeriodDays) === null) out.push('product.badWaiting');
+  return out;
 }
 
 export const emptyDeductible = (): DeductibleForm => ({ code: '', labels: {}, fixed: '', fixedPer: 'period', periodDays: '', periodEndsAtRenewal: false, variable: '', byAge: '' });
@@ -139,6 +208,7 @@ export function productFormProblems(f: ProductForm): string[] {
   if (f.deductibles.length && !codes.includes(f.defaultDeductible)) out.add('product.badDefaultDeductible');
   if (intOf(f.waitingPeriodDays) === null) out.add('product.badWaiting');
   for (const k of POLICY_SETTINGS) if (f.policy[k].trim() && intOf(f.policy[k]) === null) out.add('product.badSetting');
+  for (const p of lifeProblems(f.life, f.currency)) out.add(p);
   return [...out];
 }
 
@@ -190,6 +260,17 @@ export function productContentFrom(f: ProductForm, base: Content = {}): Content 
   series('underwritingSeries', out);
   if (Object.keys(policy).length) out.policy = policy;
   else delete out.policy;
+  if (f.life.enabled) {
+    const breeds = breedAgesOf(f.life.endsAtAgeByBreed)!;
+    out.life = {
+      sums: amounts(f.life.sums, f.currency) as number[],
+      maxEntryAgeYears: intOf(f.life.maxEntryAgeYears),
+      endsAtAgeYears: intOf(f.life.endsAtAgeYears),
+      ...(Object.keys(breeds).length ? { endsAtAgeByBreed: breeds } : {}),
+      valueByAge: lifeValueOf(f.life.valueByAge),
+      waitingPeriodDays: intOf(f.life.waitingPeriodDays),
+    };
+  } else delete out.life;
   return out;
 }
 

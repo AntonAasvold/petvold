@@ -107,16 +107,18 @@ Med `DEMO_WEBHOOK_URL` prenumererar programmet först på demotjänstens adress,
 2. **Nya kunder** registreras med en till tre hundar.
    - De flesta tecknar `SE-HUND-BAS` direkt, med år, kvartal eller månad.
    - Var femte ansöker om `SE-HUND-PLUS` med hälsofrågor.
+   - Ungefär var fjärde hund som är högst sex år på startdagen tecknar i stället `SE-HUND-VV-LIV` med livförsäkring på 10 000, 20 000 eller 30 000 kr (ADR 0043). Produkten har ingen tariff, så premien anges för hand. Hundar i en hushållsgrupp tecknar inte den.
    - Hushåll med flera hundar får ofta en hushållsgrupp.
 3. **En försäkringshandläggare** prövar ansökningarna som gick till manuell prövning, några dagar senare.
 4. **Skador** anmäls ungefär en gång per hund och år, efter karenstiden, av kliniken eller kunden.
    - Ett öra, en mage eller ett korsband, med belopp som varierar.
    - Små skador regleras automatiskt.
    - En handläggare beslutar om de andra, och en attestant attesterar dem över handläggarens gräns.
-5. **Ibland** ändrar en kund självrisken, ångrar sig inom fjorton dagar eller avslutar för att hunden dött.
-6. **Låtsasbanken** betalar fakturorna. De flesta betalas i tid, var tionde upp till 30 dagar för sent och var tjugonde inte alls. De sena får en påminnelse och ibland en uppsägning, som återkallas när de betalar. De som aldrig betalar sägs upp, och 20 dagar efter uppsägningen skriver `dev-billing` av det som är kvar. Över gränsen attesterar `dev-billing-manager`. Tre av hundra betalningar saknar OCR och hamnar bland de okopplade inbetalningarna.
-7. **Utbetalningar:** fyra av fem kunder ger betaluppgifter när de tecknar. De andra ger dem några dagar efter att en ersättning väntar. Demon spärrar nya uppgifter i två dagar (`PETVOLD_NEW_PAYEE_HOLD_DAYS=2`), och `dev-billing` släpper dem dagen efter. Klinik 001, som `dev-clinic` är, har avtal om direktreglering, så dess skador betalas till kliniken.
-8. **Bolagets dokumentsystem** (`dev-documents`) skickar meddelandena som väntar: vart och ett dagen efter att det gjordes, eller samma dag om det är dess sista dag. Det rapporterar utskicket med kanalen `digital-mailbox` och ett påhittat dokument-id i bolagets arkiv. När Petvold gör PDF:en räcker kanalen. Utan rapporterna skulle varje meddelande stå som inte skickat, och demotjänstens kontroll M1 skulle visa dem som sena.
+5. **Livskador:** någon gång dör en hund med livförsäkring av sjukdom, efter karensen. Oftast avlivas den med veterinärens bedömning bifogad, och annars beslutar en handläggare. Ersättningen över 10 000 kr går till handläggare och attest som andra skador. Policyn avslutas från dagen efter.
+6. **Ibland** ändrar en kund självrisken, ångrar sig inom fjorton dagar eller avslutar för att hunden dött.
+7. **Låtsasbanken** betalar fakturorna. De flesta betalas i tid, var tionde upp till 30 dagar för sent och var tjugonde inte alls. De sena får en påminnelse och ibland en uppsägning, som återkallas när de betalar. De som aldrig betalar sägs upp, och 20 dagar efter uppsägningen skriver `dev-billing` av det som är kvar. Över gränsen attesterar `dev-billing-manager`. Tre av hundra betalningar saknar OCR och hamnar bland de okopplade inbetalningarna.
+8. **Utbetalningar:** fyra av fem kunder ger betaluppgifter när de tecknar. De andra ger dem några dagar efter att en ersättning väntar. Demon spärrar nya uppgifter i två dagar (`PETVOLD_NEW_PAYEE_HOLD_DAYS=2`), och `dev-billing` släpper dem dagen efter. Klinik 001, som `dev-clinic` är, har avtal om direktreglering, så dess skador betalas till kliniken.
+9. **Bolagets dokumentsystem** (`dev-documents`) skickar meddelandena som väntar: vart och ett dagen efter att det gjordes, eller samma dag om det är dess sista dag. Det rapporterar utskicket med kanalen `digital-mailbox` och ett påhittat dokument-id i bolagets arkiv. När Petvold gör PDF:en räcker kanalen. Utan rapporterna skulle varje meddelande stå som inte skickat, och demotjänstens kontroll M1 skulle visa dem som sena.
 
 Sist, klockan 17 sista dagen, läggs exempeldatan från dev-servern in: Bella, Doris, hushållet i Malmö och ansökningarna i Uppsala. Då fungerar tokenen och guiderna som nämner dem, till exempel `dev-customer`.
 

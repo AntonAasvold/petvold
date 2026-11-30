@@ -21,13 +21,25 @@ export interface LineForm {
   vat: string;
 }
 
+/** A life claim's facts (ADR 0043): the cause, whether it was put down, and whether the vet's assessment is attached. */
+export interface LifeForm {
+  cause: 'illness' | 'accident';
+  euthanized: boolean;
+  vetStatement: boolean;
+}
+
 export interface ClaimForm {
+  /** Vet care, or the life cover when the animal died (ADR 0043). */
+  kind: 'vet-care' | 'life';
   channel: 'customer' | 'clinic_direct';
   treatmentFrom: string;
   treatmentTo: string;
   diagnosisCode: string;
   lines: LineForm[];
+  life: LifeForm;
 }
+
+export const emptyLife = (): LifeForm => ({ cause: 'illness', euthanized: false, vetStatement: false });
 
 export interface PolicyFacts {
   id: string;
@@ -42,6 +54,13 @@ export const emptyLine = (): LineForm => ({ description: '', category: 'examinat
 export function claimFormProblems(f: ClaimForm, policy: PolicyFacts | null, today: string): string[] {
   const out: string[] = [];
   if (!policy) out.push('register.needPolicy');
+  if (f.kind === 'life') {
+    // One day, the day the animal died, and no invoice.
+    if (!f.treatmentFrom) out.push('register.needDeathDate');
+    else if (f.treatmentFrom > today) out.push('register.future');
+    if (!f.diagnosisCode.trim()) out.push('register.needDiagnosis');
+    return out;
+  }
   if (!f.treatmentFrom || !f.treatmentTo) out.push('register.needDates');
   else if (f.treatmentTo < f.treatmentFrom) out.push('register.datesOrder');
   else if (f.treatmentFrom > today) out.push('register.future');
@@ -64,6 +83,21 @@ export function claimFormProblems(f: ClaimForm, policy: PolicyFacts | null, toda
  * (ADR 0036).
  */
 export function toClaimInput(f: ClaimForm, policy: PolicyFacts) {
+  if (f.kind === 'life') {
+    return {
+      policyId: policy.id,
+      animalId: policy.animalId,
+      market: policy.market,
+      currency: policy.currency,
+      channel: f.channel,
+      treatmentFrom: f.treatmentFrom,
+      treatmentTo: f.treatmentFrom,
+      diagnosisCode: f.diagnosisCode.trim().toUpperCase(),
+      lines: [],
+      kind: 'life' as const,
+      life: { ...f.life, vetStatement: f.life.euthanized && f.life.vetStatement },
+    };
+  }
   return {
     policyId: policy.id,
     animalId: policy.animalId,
@@ -96,6 +130,8 @@ export function toMajorText(minor: number, currency: string): string {
 }
 
 interface StoredClaim {
+  kind?: 'life';
+  life?: LifeForm;
   channel: 'customer' | 'clinic_direct';
   treatmentFrom: string;
   treatmentTo: string;
@@ -107,6 +143,8 @@ interface StoredClaim {
 /** The form filled in from a stored claim, to correct it (ADR 0036). */
 export function formFromClaim(c: StoredClaim): ClaimForm {
   return {
+    kind: c.kind ?? 'vet-care',
+    life: c.life ?? emptyLife(),
     channel: c.channel,
     treatmentFrom: c.treatmentFrom,
     treatmentTo: c.treatmentTo,
@@ -129,10 +167,14 @@ export function newLineId(lines: LineForm[]): string {
   return `l${n}`;
 }
 
-/** The body for POST /v1/claims/{id}/corrections: every correctable field; the server works out what changed. */
+/**
+ * The body for POST /v1/claims/{id}/corrections: every correctable field; the
+ * server works out what changed. A life claim has no lines to correct, and its
+ * facts are not correctable: it is dismissed and registered anew.
+ */
 export function correctionBody(f: ClaimForm, policy: PolicyFacts, reason: string, expectedRevision: number) {
   const { channel, treatmentFrom, treatmentTo, diagnosisCode, lines } = toClaimInput(f, policy);
-  return { channel, treatmentFrom, treatmentTo, diagnosisCode, lines, reason: reason.trim(), expectedRevision };
+  return { channel, treatmentFrom, treatmentTo, diagnosisCode, ...(f.kind === 'life' ? {} : { lines }), reason: reason.trim(), expectedRevision };
 }
 
 /** The sum of the lines in minor units, for the form's total; lines that are not amounts count as 0. */
