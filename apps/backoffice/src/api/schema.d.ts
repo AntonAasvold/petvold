@@ -4173,8 +4173,24 @@ export interface components {
             channel: "clinic_direct" | "customer";
             treatmentFrom: components["schemas"]["Date"];
             treatmentTo: components["schemas"]["Date"];
+            /** @description The main diagnosis; for a life claim, the cause of death. */
             diagnosisCode: string;
+            /** @description The invoice lines: at least one for vet care, none for a life claim (422 otherwise). */
             lines: components["schemas"]["ClaimLine"][];
+            /**
+             * @description life: the animal died or was put down, and the life cover is claimed (ADR 0043). treatmentFrom and treatmentTo are then both the day it died. Omitted: vet care.
+             * @enum {string}
+             */
+            kind?: "life";
+            /** @description For a life claim only. */
+            life?: {
+                /** @enum {string} */
+                cause: "illness" | "accident";
+                /** @description The animal was put down. */
+                euthanized: boolean;
+                /** @description A vet's assessment that it had to be put down is attached. Without it, euthanasia goes to a claims handler. */
+                vetStatement: boolean;
+            };
         };
         /** @description What the client sends. receivedAt is set by the server. */
         ClaimInput: components["schemas"]["ClaimFields"];
@@ -4205,7 +4221,7 @@ export interface components {
         };
         RuleResult: {
             /** @enum {string} */
-            code: "POLICY_FOUND" | "POLICY_ACTIVE" | "ANIMAL_MATCHES" | "MARKET_CURRENCY" | "WAITING_PERIOD" | "COVERAGE" | "RIDER" | "DIAGNOSIS_KNOWN" | "LIMIT";
+            code: "POLICY_FOUND" | "POLICY_ACTIVE" | "ANIMAL_MATCHES" | "MARKET_CURRENCY" | "WAITING_PERIOD" | "COVERAGE" | "RIDER" | "DIAGNOSIS_KNOWN" | "LIMIT" | "VET_STATEMENT";
             /** @enum {string} */
             status: "pass" | "fail" | "review" | "info";
             /** @description Stable key, e.g. rider.possible. Use it for logic and your own translations. */
@@ -4235,6 +4251,12 @@ export interface components {
             payout: components["schemas"]["Money"];
             customerShare: components["schemas"]["Money"];
             cappedByLimit: boolean;
+            /** @description For a life claim (ADR 0043): the sum, the animal's age on the day it died, and the share of the sum paid. The vet care fields are then zero, except payout. */
+            life?: {
+                sum: components["schemas"]["Money"];
+                ageYears: number;
+                valueBp: number;
+            };
         };
         AssessmentWithRouting: components["schemas"]["Assessment"] & {
             routing: components["schemas"]["ClaimRouting"];
@@ -6761,6 +6783,17 @@ export interface components {
             policyYearStart: components["schemas"]["Date"];
             policyYearEnd: components["schemas"]["Date"];
             vetCare?: components["schemas"]["VetCareTerms"];
+            /** @description Life cover in the term (ADR 0043), with the terms the term was made with. */
+            life?: {
+                sum: number;
+                coverFrom: components["schemas"]["Date"];
+                coverTo: components["schemas"]["Date"];
+                waitingPeriodDays: number;
+                valueByAge: {
+                    fromYears: number;
+                    bp: number;
+                }[];
+            };
             riders: components["schemas"]["Rider"][];
         };
         RetentionSettings: {
@@ -7059,7 +7092,7 @@ export interface components {
         };
         ExplanationStep: components["schemas"]["Reason"] & {
             /** @enum {string} */
-            step: "billed" | "non_reimbursable" | "vat_excluded" | "deductible_fixed" | "deductible_fixed_in_period" | "deductible_variable" | "limit_capped" | "payout";
+            step: "billed" | "non_reimbursable" | "vat_excluded" | "deductible_fixed" | "deductible_fixed_in_period" | "deductible_variable" | "limit_capped" | "life_sum" | "life_value" | "payout";
             /** @description In the smallest currency unit. Reductions are negative, so the steps add up to the payout. */
             amount: number;
         };

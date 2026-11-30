@@ -32,11 +32,23 @@ import { docsPage, SCALAR_VERSION } from '../src/docs.ts';
 
 const { bellaPolicy, cruciateClaim, otitisClaim, eurPolicy, eurClaim, RULES_SE_DOG, RULES_EUR_EXAMPLE, PRODUCT, PRODUCT_EUR } = fixtures;
 
-function setup(opts: { roles?: RoleDefinitions; corsOrigins?: string[] } = {}) {
+/** Life cover on Bella's policy (ADR 0043). */
+const BELLA_LIFE = {
+  sum: 1_000_000,
+  coverFrom: '2026-04-01',
+  coverTo: '2027-04-01',
+  waitingPeriodDays: 30,
+  valueByAge: [
+    { fromYears: 0, bp: 10_000 },
+    { fromYears: 6, bp: 7_500 },
+  ],
+};
+
+function setup(opts: { roles?: RoleDefinitions; corsOrigins?: string[]; life?: boolean } = {}) {
   const clock = new FixedClock('2026-11-13T14:00:00Z');
   const service = new ClaimsService({
     policies: new InMemoryPolicyPort([
-      { snapshot: bellaPolicy(), sysFrom: '2026-03-03T00:00:00Z' },
+      { snapshot: bellaPolicy(opts.life ? { life: BELLA_LIFE } : {}), sysFrom: '2026-03-03T00:00:00Z' },
       { snapshot: eurPolicy(), sysFrom: '2025-12-01T00:00:00Z' },
     ]),
     rules: new StaticRulesPort({ [PRODUCT]: RULES_SE_DOG, [PRODUCT_EUR]: RULES_EUR_EXAMPLE }, RULES_SE_DOG),
@@ -940,4 +952,29 @@ test('attachments are added as references and listed; the clinic may add one to 
   assertSchema('ClaimAttachment', added);
   const list = (await (await call('GET', `/v1/claims/${id}/attachments`)).json()) as any;
   assert.deepEqual(list.items.map((a: any) => a.id), [added.id]);
+});
+
+test('a life claim through the API: registered, settled by the share for the age, and explained (ADR 0043)', async () => {
+  const { call } = setup({ life: true });
+  const life = { ...input(cruciateClaim()), id: 'clm_life_1', claimNo: 'S-2026-900001', channel: 'customer', treatmentFrom: '2026-11-10', treatmentTo: '2026-11-10', diagnosisCode: 'GI-ENTERIT', lines: [], kind: 'life', life: { cause: 'illness', euthanized: false, vetStatement: false } };
+  const res = await call('POST', '/v1/claims', { key: 'key-00009001', body: life });
+  assert.equal(res.status, 201, await res.clone().text());
+  const body = (await res.json()) as any;
+  assertSchema('Claim', body.claim);
+  assert.deepEqual([body.claim.kind, body.decision.payout], ['life', 750_000]);
+  const explanation = (await (await call('GET', '/v1/claims/clm_life_1/decisions/1/explanation', { lang: 'en' })).json()) as any;
+  assertSchema('DecisionExplanation', explanation);
+  assert.deepEqual(
+    explanation.steps.map((s: { step: string; message: string }) => [s.step, s.message]),
+    [
+      ['life_sum', 'The life cover sum'],
+      ['life_value', 'Share by age, 7 years: 75 %'],
+      ['payout', 'Payout'],
+    ],
+  );
+  // Vet care facts on a life claim, or no life facts on one, break the contract or the engine's rules.
+  const bad = await call('POST', '/v1/claims', { key: 'key-00009002', body: { ...life, id: 'clm_life_2', claimNo: 'S-2026-900002', life: undefined } });
+  assert.equal(bad.status, 422);
+  const lines = await call('POST', '/v1/claims', { key: 'key-00009003', body: { ...life, id: 'clm_life_3', claimNo: 'S-2026-900003', lines: input(cruciateClaim()).lines } });
+  assert.equal(lines.status, 422);
 });

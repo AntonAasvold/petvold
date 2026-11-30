@@ -23,7 +23,7 @@ export type SubjectField = 'policyId' | 'applicationId' | 'claimId' | 'animalId'
 const INFORMATION_FIELDS = ['requestId', 'recipient', 'items', 'dueDate', 'status'];
 
 export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectField; fields: string[] }> = {
-  'claim.registered': { source: 'claims', subject: 'claimId', fields: ['claimNo', 'policyId', 'animalId', 'channel', 'clinicId', 'treatmentFrom', 'treatmentTo', 'diagnosisCode', 'currency'] },
+  'claim.registered': { source: 'claims', subject: 'claimId', fields: ['claimNo', 'policyId', 'animalId', 'channel', 'clinicId', 'treatmentFrom', 'treatmentTo', 'diagnosisCode', 'currency', 'kind'] },
   'claim.decision_proposed': { source: 'claims', subject: 'claimId', fields: ['proposalId', 'action', 'outcome', 'payout', 'currency', 'deviatesFromProposal', 'reasonCode'] },
   'claim.proposal_returned': { source: 'claims', subject: 'claimId', fields: ['proposalId'] },
   'claim.decided': { source: 'claims', subject: 'claimId', fields: ['decisionId', 'seq', 'outcome', 'payout', 'currency', 'automated', 'deviatesFromProposal', 'reasonCode', 'reviewRequestId'] },

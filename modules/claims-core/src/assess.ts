@@ -28,6 +28,17 @@ export function validateClaim(claim: Claim): void {
   if (claim.treatmentTo < claim.treatmentFrom) throw new Error('treatmentTo is before treatmentFrom');
   if (!/^[A-Z]{2}$/.test(claim.market)) throw new Error(`market: invalid market code '${claim.market}'`);
   if (!/^[A-Z]{3}$/.test(claim.currency)) throw new Error(`currency: invalid currency code '${claim.currency}'`);
+  if (claim.kind === 'life') {
+    // A life claim (ADR 0043): the day it died, why, and no invoice lines.
+    const l = claim.life;
+    if (!l || !['illness', 'accident'].includes(l.cause) || typeof l.euthanized !== 'boolean' || typeof l.vetStatement !== 'boolean') {
+      throw new Error('A life claim needs life with cause (illness or accident), euthanized and vetStatement');
+    }
+    if (claim.treatmentFrom !== claim.treatmentTo) throw new Error('A life claim has one date, the day the animal died: treatmentFrom and treatmentTo must be the same');
+    if (claim.lines.length > 0) throw new Error('A life claim has no invoice lines');
+    return;
+  }
+  if (claim.life !== undefined) throw new Error('life is only for a life claim (kind: life)');
   if (claim.lines.length === 0) throw new Error('The claim has no invoice lines');
   for (const l of claim.lines) {
     assertMinorUnits(l.amount, `lines[${l.id}].amount`);
@@ -55,6 +66,8 @@ export function deductibleScope(
   policy: PolicySnapshot,
   diagnosisGroup: string | null,
 ): { diagnosisGroup: string; validFrom: ISODate; validTo: ISODate } | null {
+  // A life claim has no deductible (ADR 0043).
+  if (claim.kind === 'life') return null;
   const d = policy.vetCare?.deductible;
   if (!d) return null;
   switch (d.fixedPer) {
@@ -82,6 +95,7 @@ export function deductibleScope(
 export function assess(input: AssessmentInput): Assessment {
   const { claim, policy, rules } = input;
   validateClaim(claim);
+  if (claim.kind === 'life') return assessLife(input);
 
   const out: RuleResult[] = [];
   const rule = (code: RuleResult['code'], status: RuleResult['status'], reason: string, params: RuleResult['params'] = {}) =>
@@ -246,4 +260,103 @@ function proposeOutcome(rules: RuleResult[], calc: Calculation): Outcome {
   if (calc.payout === 0) return 'rejected';
   if (calc.cappedByLimit || calc.nonReimbursable > 0 || calc.vatExcluded > 0) return 'partial';
   return 'approved';
+}
+
+/** The share of a life sum paid at an age (ADR 0043): the highest fromYears not above it. Pure. */
+export function lifeValueBp(valueByAge: { fromYears: number; bp: number }[], ageYears: number): number {
+  return [...valueByAge].filter((x) => x.fromYears <= ageYears).sort((a, b) => b.fromYears - a.fromYears)[0]?.bp ?? 0;
+}
+
+/**
+ * Assesses a life claim (ADR 0043): the animal died or was put down because of
+ * illness or an accident. The policy must have life cover on the day it died,
+ * an illness must come after the waiting period, and euthanasia needs a vet's
+ * statement. The payout is the sum times the share for the animal's age, rounded
+ * once half up. No deductible, and nothing of the vet care annual limit is used.
+ */
+function assessLife(input: AssessmentInput): Assessment {
+  const { claim, policy, rules } = input;
+  const life = claim.life!;
+  const day = claim.treatmentFrom;
+  const out: RuleResult[] = [];
+  const rule = (code: RuleResult['code'], status: RuleResult['status'], reason: string, params: RuleResult['params'] = {}) => out.push({ code, status, reason, params });
+  const diagnosisGroup = rules.diagnosisGroups[claim.diagnosisCode] ?? null;
+  const base = {
+    claimId: claim.id,
+    market: claim.market,
+    currency: claim.currency,
+    policyVersionId: policy?.policyVersionId ?? null,
+    productVersion: policy?.productVersion ?? null,
+    rulesVersion: rules.rulesVersion,
+    diagnosisGroup,
+    inputHash: sha256(input),
+  };
+  const stop = (): Assessment => ({ ...base, rules: out, calculation: null, proposedOutcome: 'rejected', mode: 'manual' });
+
+  if (!policy) {
+    rule('POLICY_FOUND', 'fail', 'policy.not_found', { date: day });
+    return stop();
+  }
+  rule('POLICY_FOUND', 'pass', 'policy.found', { version: policy.policyVersionId, date: day });
+  if (claim.market !== policy.market || claim.market !== rules.market) {
+    rule('MARKET_CURRENCY', 'fail', 'market.mismatch', { claimMarket: claim.market, policyMarket: policy.market });
+    return stop();
+  }
+  if (claim.currency !== policy.currency) {
+    rule('MARKET_CURRENCY', 'fail', 'currency.mismatch', { claimCurrency: claim.currency, policyCurrency: policy.currency });
+    return stop();
+  }
+  rule('MARKET_CURRENCY', 'pass', 'market.ok', { market: claim.market, currency: claim.currency });
+  if (policy.animalId !== claim.animalId) rule('ANIMAL_MATCHES', 'fail', 'animal.mismatch');
+  rule('POLICY_ACTIVE', policy.status === 'active' ? 'pass' : 'fail', policy.status === 'active' ? 'policy.active' : 'policy.inactive');
+
+  // Cover on the day it died: the cover starts with coverFrom and ends at coverTo, for instance when the animal reached the age.
+  const cover = policy.life;
+  if (!cover) {
+    rule('COVERAGE', 'fail', 'coverage.life_missing', { coverage: 'life' });
+    return stop();
+  }
+  if (dateLt(day, cover.coverFrom) || !dateLt(day, cover.coverTo)) {
+    rule('COVERAGE', 'fail', 'coverage.life_ended', { coverage: 'life', coverFrom: cover.coverFrom, coverTo: cover.coverTo });
+    return stop();
+  }
+  rule('COVERAGE', 'pass', 'coverage.life_ok', { coverage: 'life', sum: cover.sum, currency: claim.currency });
+
+  // An illness only after the waiting period; an accident at once.
+  const waitingEnds = addDays(cover.coverFrom, cover.waitingPeriodDays);
+  if (life.cause === 'illness' && dateLt(day, waitingEnds)) rule('WAITING_PERIOD', 'fail', 'waiting.within', { endsOn: waitingEnds });
+  else rule('WAITING_PERIOD', 'pass', life.cause === 'accident' ? 'waiting.accident' : 'waiting.passed');
+
+  if (!diagnosisGroup) rule('DIAGNOSIS_KNOWN', 'review', 'diagnosis.unknown', { diagnosisCode: claim.diagnosisCode });
+  else rule('DIAGNOSIS_KNOWN', 'pass', 'diagnosis.known', { diagnosisGroup });
+  // An excluded condition is excluded for life cover too.
+  out.push(...riderRules(claim, policy, rules, diagnosisGroup));
+  if (life.euthanized) rule('VET_STATEMENT', life.vetStatement ? 'pass' : 'review', life.vetStatement ? 'vet_statement.attached' : 'vet_statement.missing');
+
+  const ageYears = ageInYears(policy.animalBirthDate, day);
+  const valueBp = lifeValueBp(cover.valueByAge, ageYears);
+  const payout = applyBp(cover.sum, valueBp);
+  const calculation: Calculation = {
+    currency: claim.currency,
+    billed: 0,
+    nonReimbursable: 0,
+    vatExcluded: 0,
+    base: 0,
+    opensDeductiblePeriod: false,
+    deductibleVariableBp: 0,
+    deductibleFixed: 0,
+    deductibleVariable: 0,
+    payableBeforeLimit: payout,
+    annualLimit: cover.sum,
+    consumedBefore: 0,
+    remainingBefore: cover.sum,
+    payout,
+    customerShare: 0,
+    cappedByLimit: false,
+    life: { sum: cover.sum, ageYears, valueBp },
+  };
+  const proposedOutcome: Outcome = out.some((r) => r.status === 'fail') || payout === 0 ? 'rejected' : valueBp < 10_000 ? 'partial' : 'approved';
+  const allClear = out.every((r) => r.status === 'pass' || r.status === 'info');
+  const mode = allClear && proposedOutcome !== 'rejected' && payout <= rules.autoSettleMax ? 'auto' : 'manual';
+  return { ...base, rules: out, calculation, proposedOutcome, mode };
 }

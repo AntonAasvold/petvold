@@ -275,6 +275,7 @@ Varje beslut sparas med sitt underlag i `claims.decision_evidence` (ADR 0018), i
 - **Katalogen:** produktens `life` kontrolleras i `validateLife` i `catalog`. `lifeEndsAtAge` och `lifeValueBp` är rena funktioner.
 - **Tariffen:** `price` i `pricing-core` tar `input.life` och lägger livets årspremie (`lifeRates`) till före prisvillkoren. Ett skydd som upphör under termen betalas för sina dagar.
 - **Policyn:** `lifeTermsFor` i `policies` ger termens liv, med `coverTo` vid den ålder skyddet upphör. Livet sparas som jsonb i `policies.term.life` (migration 0072), med villkoren kopierade från produkten.
+- **Livskadan:** en skada med `kind: life` bedöms av `assessLife` i `claims-core`, i samma flöde som veterinärvården. Beräkningen har samma form, med `life` och nollor för veterinärvårdens fält. Journalen för ett beslut rör inte försäkringsbeloppets konton. Sorten och uppgifterna sparas i `claims.claim.kind` och `life` (migration 0073).
 
 **Rollinställningen (ADR 0020):**
 - **Versioner.** Modulen `access` sparar hela rollinställningen som versioner i `access.role_config` (migration 0009). Den har en egen tjänsteroll, `access_service`, som bara får läsa och lägga till versioner.

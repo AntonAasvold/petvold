@@ -104,7 +104,7 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
 - [x] Affärsprocesser för teckning, policyns livscykel, skadereglering, meddelanden och personuppgifter i `docs/processer`
 - [ ] Livförsäkring som moment (F4, ADR 0043):
   - [x] F4a: katalogen, tariffen, tecknande och förnyelse med livbelopp, kontrakten och händelserna
-  - [ ] F4b: livskadan, med bedömning av dödsfall och avlivning
+  - [x] F4b: livskadan, med bedömning av dödsfall och avlivning
   - [ ] F4c: livet i back office och i demons testdata
   - [ ] F4d: ändring av livet under termen
 

@@ -6266,11 +6266,24 @@ components:
         channel: { type: string, enum: [clinic_direct, customer] }
         treatmentFrom: { $ref: '#/components/schemas/Date' }
         treatmentTo: { $ref: '#/components/schemas/Date' }
-        diagnosisCode: { type: string, minLength: 1 }
+        diagnosisCode: { type: string, minLength: 1, description: 'The main diagnosis; for a life claim, the cause of death.' }
         lines:
           type: array
-          minItems: 1
+          description: 'The invoice lines: at least one for vet care, none for a life claim (422 otherwise).'
           items: { $ref: '#/components/schemas/ClaimLine' }
+        kind:
+          type: string
+          enum: [life]
+          description: 'life: the animal died or was put down, and the life cover is claimed (ADR 0043). treatmentFrom and treatmentTo are then both the day it died. Omitted: vet care.'
+        life:
+          type: object
+          additionalProperties: false
+          required: [cause, euthanized, vetStatement]
+          description: For a life claim only.
+          properties:
+            cause: { type: string, enum: [illness, accident] }
+            euthanized: { type: boolean, description: The animal was put down. }
+            vetStatement: { type: boolean, description: 'A vet''s assessment that it had to be put down is attached. Without it, euthanasia goes to a claims handler.' }
 
     ClaimInput:
       description: What the client sends. receivedAt is set by the server.
@@ -6319,7 +6332,7 @@ components:
       properties:
         code:
           type: string
-          enum: [POLICY_FOUND, POLICY_ACTIVE, ANIMAL_MATCHES, MARKET_CURRENCY, WAITING_PERIOD, COVERAGE, RIDER, DIAGNOSIS_KNOWN, LIMIT]
+          enum: [POLICY_FOUND, POLICY_ACTIVE, ANIMAL_MATCHES, MARKET_CURRENCY, WAITING_PERIOD, COVERAGE, RIDER, DIAGNOSIS_KNOWN, LIMIT, VET_STATEMENT]
         status: { type: string, enum: [pass, fail, review, info] }
         reason:
           type: string
@@ -6372,6 +6385,14 @@ components:
         payout: { $ref: '#/components/schemas/Money' }
         customerShare: { $ref: '#/components/schemas/Money' }
         cappedByLimit: { type: boolean }
+        life:
+          type: object
+          required: [sum, ageYears, valueBp]
+          description: 'For a life claim (ADR 0043): the sum, the animal''s age on the day it died, and the share of the sum paid. The vet care fields are then zero, except payout.'
+          properties:
+            sum: { $ref: '#/components/schemas/Money' }
+            ageYears: { type: integer }
+            valueBp: { type: integer }
 
     AssessmentWithRouting:
       allOf:
@@ -9373,6 +9394,23 @@ components:
         policyYearStart: { $ref: '#/components/schemas/Date' }
         policyYearEnd: { $ref: '#/components/schemas/Date' }
         vetCare: { $ref: '#/components/schemas/VetCareTerms' }
+        life:
+          type: object
+          required: [sum, coverFrom, coverTo, waitingPeriodDays, valueByAge]
+          description: Life cover in the term (ADR 0043), with the terms the term was made with.
+          properties:
+            sum: { type: integer, minimum: 1 }
+            coverFrom: { $ref: '#/components/schemas/Date' }
+            coverTo: { $ref: '#/components/schemas/Date' }
+            waitingPeriodDays: { type: integer, minimum: 0 }
+            valueByAge:
+              type: array
+              items:
+                type: object
+                required: [fromYears, bp]
+                properties:
+                  fromYears: { type: integer }
+                  bp: { type: integer }
         riders: { type: array, items: { $ref: '#/components/schemas/Rider' } }
 
     RetentionSettings:
@@ -9772,7 +9810,7 @@ components:
           properties:
             step:
               type: string
-              enum: [billed, non_reimbursable, vat_excluded, deductible_fixed, deductible_fixed_in_period, deductible_variable, limit_capped, payout]
+              enum: [billed, non_reimbursable, vat_excluded, deductible_fixed, deductible_fixed_in_period, deductible_variable, limit_capped, life_sum, life_value, payout]
             amount:
               type: integer
               description: In the smallest currency unit. Reductions are negative, so the steps add up to the payout.

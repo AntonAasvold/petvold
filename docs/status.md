@@ -16,10 +16,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Förnyelse med nytt pris, PR #192: var redan byggt med tariffen (ADR 0030). Ett test visar ett nytt åldersband vid förnyelsen (4 934 kr blir 6 072 kr), och dokumentationen som sa "samma premie tills tariffen finns" är rättad. Ingen ny prövning vid förnyelse, enligt ADR 0031.
 - Scenarierna uppdaterade, PR #193: demotjänsten i förberedelserna och efter varje scenario, scenario 6 för pengarna och 7 för fyra ögon, och en ny mätning av vad som saknas i back office (23 av 198 operationer).
 - Livförsäkring, steg F4a, PR #194 (ADR 0043): ett valfritt moment i produkten med belopp, åldersgränser, avtrappning och karens. Tariffen prissätter det (`lifeRates`), och policyn får ett livbelopp vid tecknande som följer med vid förnyelse tills djuret fyllt åldern. Migration 0072.
+- Livförsäkring, steg F4b, PR #195: livskadan (`kind: life`) bedöms med skydd på dödsdagen, karens vid sjukdom och veterinärens bedömning vid avlivning. Ersättningen är beloppet gånger andelen för åldern, utan självrisk och utan att röra veterinärvårdens försäkringsbelopp. Migration 0073.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
-2. Livförsäkring, steg F4b: livskadan med bedömning av dödsfall och avlivning. Sedan F4c i back office.
+2. Livförsäkring, steg F4c: livet i back office (tecknande, policyns sida, produktformuläret och registrering av en livskada) och i demons testdata.
 3. ADR 0042, steg 7d: bankdagar, medgivanden och betalarnummer, när ADR:en är beslutad.
 
 **Öppet**

@@ -228,4 +228,6 @@ Livförsäkringen är ett valfritt moment (ADR 0043). Den ger en engångsersätt
 - **Med tariff:** vid granskningen måste tariffen ha livsatser för varje art ([Pris](pris.md#livförsäkringens-premie)).
 - **Policyn sparar villkoren:** livet sparas på termen med beloppet, när det började och när det upphör, och villkoren ovan kopieras dit ([Policyer](policyer.md#livförsäkring)).
 
-*Inte byggt än:* livskadan, alltså bedömningen av ett dödsfall (ADR 0043, steg F4b), livet i back office (F4c), och ändring av livet under termen (F4d).
+Livskadan bedöms enligt [Skadereglering](skadereglering.md#livskada).
+
+*Inte byggt än:* livet i back office (ADR 0043, steg F4c), och ändring av livet under termen (F4d).
