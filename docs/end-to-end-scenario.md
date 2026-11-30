@@ -1,6 +1,8 @@
 # End-to-end-scenarier: en hel kundresa
 
-Scenarierna följer en kund från första kontakten till att kunden lämnar: teckning, prövning, skada, livet med policyn och radering. Varje steg beskriver hur det testas för hand i back office och vad som ska hända. Sist finns en lista över det som saknas i gränssnittet för att täcka hela resan.
+Scenarierna följer en kund från första kontakten till att kunden lämnar: teckning, prövning, skada, livet med policyn, pengarna och radering. Varje steg beskriver hur det testas för hand i back office och vad som ska hända. Efter varje scenario står vad [demotjänsten](teknik/demotjanst.md) ska visa, eftersom den kontrollerar händelserna och pengarna utifrån, som bolagets andra system. Sist finns en lista över det som saknas i gränssnittet.
+
+*Uppdaterat 2026-11-30, efter demotjänstens fas 1–4, premierna och betalningarna (ADR 0040) och fyra ögon för rollinställningen.*
 
 Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (webb, app, telefon) anropar API:t. I back office gör en handläggare det som kunden gör i en kanal.
 
@@ -13,7 +15,9 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
    npm run roles:sync -- --apply
    npm run dev           # API:et på http://localhost:8787
    npm run ui:dev        # back office på http://localhost:5180
+   npm run dev -w @petvold/demo   # demotjänsten på http://localhost:8790
    ```
+   Demotjänsten prenumererar själv på alla händelser när API:et svarar, och signerar låtsasbankens inbetalningar med dev-serverns hemlighet. Starta den innan scenarierna, så får den allt från början.
 2. Logga in med en dev-token. `dev-all` når allt utom det som kräver fyra ögon. Använd rollerna nedan för att se att behörigheterna stämmer.
 
 | Token | Roll | Används till |
@@ -27,6 +31,10 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
 | `dev-communications` | kommunikation | texter och vem som gör dokumenten |
 | `dev-operations` | drift | körningar |
 | `dev-privacy`, `dev-privacy-2` | dataskydd | radering med fyra ögon |
+| `dev-billing` | ekonomi | okopplade inbetalningar, spärrade utbetalningar, kreditnotor och återbetalningar |
+| `dev-billing-manager` | ekonomichef | kreditförslag över ekonomins gräns |
+| `dev-accountant` | redovisning | verifikationer och dagsavslut |
+| `dev-admin`, `dev-admin-2` | administratörer | roller och gränser med fyra ögon |
 
 **Exempeldata:**
 - Anna (`pty_owner001`) och Bella (`ani_bella`, `pol_bella`) har fyra skador, en i varje kö.
@@ -34,7 +42,14 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
 - Sara (`pty_owner003`) äger Max, Ludde och Smilla.
 - Kajsa, Rocky och Sixten är ansökningar: godkänd med ett undantag, hänvisad till prövning och avslagen.
 
-**Tid:** dev-servern startar inte schemaläggaren. Förnyelse och utgång körs med "Kör nu" under Körningar.
+**Tid:** dev-servern startar inte schemaläggaren. Förnyelse, fakturering, påminnelser och dagsavslut körs med "Kör nu" under Körningar (`dev-operations`). Faktureringen, påminnelserna och tillgodohavandena går också att starta från sidan Banken i demotjänsten.
+
+**Demotjänsten efter varje scenario:** översikten på `http://localhost:8790` ska säga **Allt stämmer**. Det som väntar räknas för sig och är inget fel:
+- ett förslag som väntar på attest
+- ett meddelande som inte skickats än, men har tid kvar till sin sista dag
+- en utbetalning som väntar på betaluppgifter
+
+Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fel i kontroll M1. Rapportera därför utskicken som `dev-documents` i scenarierna.
 
 ## Scenario 1: ny kund tecknar en försäkring
 
@@ -54,6 +69,8 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
 | 9 | **Rapportera ett utskick**: Skickat, kanal `digital-mailbox`, och dokument-id och sha256 från bolagets arkiv. | Status blir Skickat, och utskicket syns i tabellen. |
 | 10 | `dev-all`: kundens sida → kortet **Dokument**. | Försäkringsbrevet finns med, både PDF:en från Petvold och utskicket från bolagets arkiv. |
 
+**Demotjänsten:** `policy.issued` och `notice.created` syns under Händelser. Policyns sida i demotjänsten (`/policies/{id}`) visar försäkringstagaren, djuret, terminen med premien, premieplanen och kontrollerna. Efter steg 9 har meddelandet `notice.delivered`.
+
 **Variant 1b, Petvold gör breven:** som `dev-communications`, gå till Inställningar → Meddelanden → **Vem gör dokumenten**, välj Petvold, skriv ett skäl och tryck **Spara en ny version**. Teckna sedan en ny policy.
 - **Förväntat:** försäkringsbrevet har en PDF utan att någon trycker "Gör PDF". "Dokumentet görs av" visar Petvold, och rapporten om utskick frågar bara efter kanal.
 - **Utan Gotenberg:** inställningen nekas med ett meddelande om `PETVOLD_GOTENBERG_URL`.
@@ -72,6 +89,8 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
 | 6 | `dev-communications`: Inställningar → Meddelanden. Fyll i "Hur ett beslut prövas (sv)" och spara. | Nya avslag blir kompletta. Ett avslag som redan skapats behåller det det skapades med. |
 | 7 | Skicka en ansökan och **Återkalla** den innan den prövas. | Ansökan är återkallad och kan inte längre prövas. |
 
+**Demotjänsten:** `application.accepted` följs av `policy.issued` med samma ansökan (kontroll P1). Avslaget ger `application.declined` och ett meddelande.
+
 ## Scenario 3: skada från anmälan till beslut
 
 **Mål:** en skada regleras med karens, komplettering, attest, skadebesked och omprövning.
@@ -89,16 +108,22 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
 | 9 | Rätta skadan (rättelse) med ett nytt belopp, och **Ompröva**. | Rättelsen blir en ny revision. Ett nytt beslut fattas bara om utfallet ändras. |
 | 10 | Registrera en dubblett och **Stäng utan beslut** (Avvisa skadan). | Stängd utan beslut. Inget betalas, och inget av försäkringsbeloppet används. |
 
+| 11 | `dev-handler`: skadans historik → **Varför?** vid ett beslut → **Räkna om från underlaget**. | Samma resultat som det sparade beslutet, eller en lista över vad som skiljer sig (ADR 0018). |
+
+**Demotjänsten:** skadans sida (`/claims/{id}`) visar varje steg från anmälan till beslut. Ett beslut som höjer ersättningen har en utbetalningsorder med höjningen, och en sänkning har `claim.payout_reduced` (kontroll S3). Ett förslag som väntar på attest räknas som väntande. Utbetalningen följer i scenario 6.
+
 ## Scenario 4: livet med policyn
 
 | # | Gör (token) | Förväntat |
 | --- | --- | --- |
 | 1 | `dev-seller`: policyns sida → **Ändra valen**, till exempel självrisken, från ett datum. | En ny version gäller från datumet och syns under "Versioner över tid". Premien räknas om. |
-| 2 | **Förnya för hand**, eller som `dev-operations` Körningar → förnyelse → **Prova körningen** och **Kör nu**. | En ny termin skapas, och ett meddelande `renewal-notice` listar det som ändrats. Prova-körningen ändrar ingenting. |
+| 2 | **Förnya för hand**, eller som `dev-operations` Körningar → förnyelse → **Prova körningen** och **Kör nu**. | En ny termin skapas med ett nytt pris från tariffen och djurets nya ålder, och ett meddelande `renewal-notice` listar det som ändrats med den förra premien. Prova-körningen ändrar ingenting. |
 | 3 | `dev-registrar`: djurets sida → **Ägarbyte** → **Byt ägare** till Erik. | Ett erbjudande om att ta över policyn skapas. Det syns under Förslag, och meddelandet `transfer-offer` skapas. |
 | 4 | `dev-seller`: Förslag → **Godkänn**, med var den nya ägaren godkände. | Policyn har Erik som försäkringstagare från datumet. |
 | 5 | **Säg upp policyn** med kundens uppsägning. Gör sedan **Ångra uppsägningen**. | Uppsägningen får ett slutdatum och ett meddelande `cancellation-confirmation`. Ångra återställer policyn. |
 | 6 | Djurets sida → **Rätta uppgifterna** och ange ett dödsdatum. Godkänn sedan förslaget att avsluta policyn under Förslag. | Djuret märks "Dött" och kan inte byta ägare. Policyn avslutas från dödsdatumet först när förslaget har godkänts. |
+
+**Demotjänsten:** policyns sida visar terminerna i ordning (kontroll P2), ägarbytet från rätt försäkringstagare (P5), uppsägningen med premie tillbaka inom terminens premie (P3) och att den ångrats en gång (P4). Varje ändring, förnyelse och avslut ger en ny premieplan eller en kreditnota (B1, B2).
 
 ## Scenario 5: kunden lämnar
 
@@ -112,25 +137,61 @@ Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (
 | 2 | `dev-privacy-2`: Radering → öppna begäran och godkänn den. | Parten anonymiseras. Namn och adress försvinner, men beslut och belopp finns kvar. |
 | 3 | `dev-operations`: Körningar → gallringen → **Prova körningen**. | Listan visar vad som skulle gallras enligt inställningen för gallring per marknad. |
 
+**Demotjänsten:** inget nytt för pengarna. En anonymiserad kund visar `Anonymiserad` i stället för namnet på kundens sida i demotjänsten, men händelserna och beloppen finns kvar.
+
+## Scenario 6: pengarna
+
+**Mål:** en kund betalar med låtsasbanken, får ersättning för en skada till sitt konto och får premie tillbaka när policyn avslutas. Petvold och banken ska vara överens om varje krona. Kör det mot en ny kund från scenario 1, eller mot en kund i exempeldatan.
+
+| # | Gör (token) | Förväntat |
+| --- | --- | --- |
+| 1 | `dev-seller`: teckna en ny policy med **Betalar** satt till **Per månad**, start i dag. | Policyns sida visar betalningsintervallet. Partens sida får ett betalarkonto. |
+| 2 | Demotjänsten → **Banken** → **Fakturering** (eller `dev-operations`: Körningar → `billing.invoicing` → **Kör nu**). | En faktura med den första delbetalningen och en OCR-referens. Den syns under Fakturor att betala i banken, och under betalarkontot i back office. |
+| 3 | Banken: **För lite** på fakturan. | Fakturan blir delvis betald. Inbetalningen syns på kundens konto i banken. |
+| 4 | Banken: **Betala** på samma faktura. | Fakturan blir betald (`invoice.paid`). |
+| 5 | Kör faktureringen igen när nästa delbetalning är nära, eller teckna en till policy. Banken: **Utan referens** på den nya fakturan. | Inbetalningen hamnar under Pengar → **Okopplade inbetalningar**. Fakturan är fortfarande obetald. |
+| 6 | `dev-billing`: Pengar → Okopplade inbetalningar → **Koppla** till kundens betalarkonto. | Inbetalningen kopplas, och fakturan blir betald. |
+| 7 | `dev-handler`: registrera en skada på policyn efter karenstiden och besluta en ersättning. | En utbetalningsorder (`claim.payout_ordered`). Utbetalningen väntar på betaluppgifter. |
+| 8 | `dev-all`: partens sida → **Ge nya uppgifter** med ett svenskt konto. | Utbetalningen betalas ut (`payout.paid`), eller spärras om nya uppgifter ska kontrolleras först. Då släpper `dev-billing` den under Pengar → **Spärrade utbetalningar**. |
+| 9 | `dev-seller`: **Säg upp policyn** med ånger inom fjorton dagar. | Policyn avslutas med premie tillbaka. Fakturan krediteras med en kreditnota, och det som betalats blir ett tillgodohavande på betalarkontot. |
+| 10 | `dev-billing`: betalarkontot → **Betala tillbaka**, eller kör `billing.credits` från banken. | En återbetalning (`refund.ordered`) som betalas ut till kundens konto (`payout.paid` med `purpose: premium-refund`). |
+| 11 | `dev-operations`: Körningar → `accounting.day-close` → **Kör nu**. `dev-accountant`: Bokföring → dagsavslutet. | Dagen balanserar, med kontonummer från kontoplanen. |
+
+**Demotjänsten:**
+- **Översikten** säger **Allt stämmer**.
+- **Kontrollerna:**
+  - B3: varje inbetalning från banken finns i Petvold och i billing.
+  - B4: utbetalningsordern är betald en gång.
+  - B6: återbetalningen är betald.
+  - B7: dagen balanserar.
+  - B8: banken och Petvold är överens.
+- **Kundens sida** i demotjänsten visar kontot i banken: startsaldot minus inbetalningarna plus ersättningen och premien tillbaka.
+
+**Variant 6b, obetald premie:** låt en faktura vara obetald och kör `billing.dunning` från banken på dagar efter förfallodagen, eller slå på bankens **automatiska läge** med en andel som aldrig betalas.
+- **Förväntat:** en påminnelse (`invoice.overdue`) tidigast 7 dagar efter förfallodagen, och uppsägning för obetald premie tidigast efter 21 dagar. En betalning före uppsägningsdagen återställer policyn (kontroll B5).
+- **Tips:** på dev-servern går tiden inte fram. Testa varianten i demon på servern, där testdatan har sex månader bakåt.
+
+## Scenario 7: bolagets inställningar med fyra ögon
+
+| # | Gör (token) | Förväntat |
+| --- | --- | --- |
+| 1 | `dev-admin`: Inställningar → Roller och gränser → ändra handläggarens gräns och tryck **Föreslå ändringen** med ett skäl. | Förslaget väntar. Gränsen är oförändrad, och **Godkänn** är avstängd för den som föreslog. |
+| 2 | `dev-admin-2`: samma sida → **Godkänn**. | Den nya gränsen gäller direkt. Versionen visar båda administratörerna. |
+| 3 | `dev-handler`: besluta en skada mellan den gamla och den nya gränsen. | Beslutet går till attest eller inte, efter den nya gränsen. |
+| 4 | `dev-admin`: föreslå en ändring och **Dra tillbaka** den med ett skäl. | Förslaget är avslaget, och ett nytt kan föreslås. |
+
 ## Vad som saknas i gränssnittet
 
-Kontrollerat mot kontraktet 2026-11-21: 18 av 143 operationer har inget gränssnitt i back office. Tabellen visar det som påverkar kundresan, och det som saknas i hela Petvold.
+Kontrollerat mot kontraktet 2026-11-30: 23 av 198 operationer används inte av back office. De flesta är uppslag av ett enda objekt som back office visar på ett annat sätt, eller de gamla vägarna för körningar (`POST /v1/renewal-runs` med flera) som Körningar har ersatt. Det som påverkar kundresan:
 
-| Saknas | Var i resan | Läge | Testas i dag |
-| --- | --- | --- | --- |
-| **Premier, fakturor, betalningar och utbetalningar** | Efter teckning och efter beslut | Finns inte i Petvold (M5, ADR inte skriven). Resan slutar vid beslutet om belopp. | Går inte |
-| **Kundens egen kanal** | Ansökan, svar på komplettering, begäran om prövning, godkänt erbjudande | Headless med avsikt. Handläggaren gör det i back office, eller kanalen anropar API:t med `dev-customer`. | API-sidan `/docs` med `dev-customer` |
-| **Länk till dokument för kunden** (`audience: customer`) | Kunden öppnar sitt brev | Back office gör bara interna länkar. | API: `POST /v1/documents/{id}/links` |
-| **Länkarna till ett dokument, och att spärra en länk** | Efter delning | Saknas i back office. | API: `GET …/links` och `…/revocations` |
-| **Omräkning av ett sparat beslut** (ADR 0018) | Efter beslut, när beslutet ska styrkas | Saknas (färdplanen, "Skador"). | API: `POST …/decisions/{seq}/replays` |
-| **Policyns ögonblicksbild och veterinärvillkoren** | Policyns sida | Saknas (färdplanen, "Policy"). | API: `GET /v1/policies/{id}/snapshot`, `…/vet-care-terms` |
-| **PDF av andra meddelanden** | Förnyelse, uppsägning, avslag, komplettering, erbjudande | Mallar finns bara för skadebesked och försäkringsbrev. Övriga gör bolagets dokumentsystem. | Bara "Rapportera ett utskick" |
-| **Klinikens uppslag av djur** | Kliniken anmäler en skada | `GET /v1/animal-summaries` har inget gränssnitt. | API med `dev-clinic` |
-| **Kull i ett anrop** | Teckning för en uppfödare | Kullar registreras, men policyerna tecknas en i taget (färdplanen). | Teckna en per djur |
-| **Översikt** | Startsidan för handläggaren | Saknas (färdplanen, "Översikt"). | Varje kö för sig |
-| **Webhooks till en mottagare** | Bolagets system får händelser | Prenumerationer finns i back office, men mottagaren behövs utanför. | En lokal mottagare på `http://localhost` |
-| **Simulering av regler och ändring av referensdata** | Inte kundens resa, men produktens | Saknas (färdplanen, "Regler" och "Referensdata"). | API |
+| Saknas | Var i resan | Testas i dag |
+| --- | --- | --- |
+| **Kundens egen kanal** | Ansökan, svar på komplettering, begäran om prövning, godkänt erbjudande | Headless med avsikt. Handläggaren gör det i back office, eller kanalen anropar API:t med `dev-customer` på API-sidan `/docs`. |
+| **Länkarna till ett dokument, och att spärra en länk** | Efter att ett brev delats med kunden | API: `GET /v1/documents/{id}/links` och `…/revocations` |
+| **Premieplanen** | Policyns och betalarkontots sida | API: `GET /v1/premium-plans?policyId=…`. Demotjänstens policysida visar den. |
+| **Klinikens uppslag av djur** | Kliniken anmäler en skada | API: `GET /v1/animal-summaries` med `dev-clinic` |
+| **Kull i ett anrop** | Teckning för en uppfödare | Kullar registreras, men policyerna tecknas en i taget (färdplanen). |
+| **PDF av andra meddelanden** | Förnyelse, uppsägning, avslag, komplettering, erbjudande | Mallar finns för skadebesked, försäkringsbrev och faktura. Övriga gör bolagets dokumentsystem, eller rapporteras som skickade. |
+| **Autogiro och SEPA-autogiro** | Återkommande dragning från kundens konto | Planerat i ADR 0042. I dag betalar kunden med faktura, kort eller Swish (betallänk på fakturan). |
 
-Försäkringsbeloppet som återstår visas sedan PR #122 på policyns sida.
-
-**Förslag på ordning:** först omräkningen, som behövs för att styrka ett skadebeslut. Sedan länken till kunden och listan över länkar, så att resan från PDF till kund går att testa i gränssnittet. Premier och betalningar är den största luckan, men de kräver ADR:en för M5 först.
+Det som stod här förut och nu finns: premier, fakturor, betalningar och utbetalningar (ADR 0040), omräkning av ett beslut, policyns läge en viss dag, översikten på startsidan, simulering av regler och ändring av referensdata. Webhooks har en mottagare i demotjänsten.
