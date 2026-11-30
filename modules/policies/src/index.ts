@@ -866,6 +866,9 @@ export function toSnapshot(p: Policy, term: Term, v: PolicyVersion, animalBirthD
     policyYearStart: term.startDate,
     policyYearEnd: term.endDate,
     vetCare: structuredClone(effectiveTerms(term, v).vetCare),
+    ...(term.life
+      ? { life: { sum: term.life.sum, coverFrom: term.life.coverFrom, coverTo: term.life.coverTo, waitingPeriodDays: term.life.waitingPeriodDays, valueByAge: structuredClone(term.life.valueByAge) } }
+      : {}),
     riders: structuredClone(term.riders),
   };
 }

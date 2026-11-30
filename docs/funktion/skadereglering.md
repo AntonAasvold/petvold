@@ -240,6 +240,30 @@ Bella opereras 11–13 november 2026. Fakturan är på 18 640 kr och innehåller
 
 Två skäl gör att skadan hamnar hos en handläggare. Ersättningen är över 10 000 kr. Dessutom har Bella en klausul för hälta i höger bakben, och korsbandet hör till samma diagnosgrupp (*ortopedi bakben*), så regeln `RIDER` ger *granskas*. Förslaget är *delvis godkänd*, eftersom fodret inte ersätts.
 
+## Livskada
+
+En livskada (ADR 0043) gäller livförsäkringen på en policy: djuret har dött, eller måste avlivas, på grund av sjukdom eller olycksfall. Den registreras som andra skador med `POST /v1/claims`, men med:
+- `"kind": "life"`
+- `treatmentFrom` och `treatmentTo` som båda är dagen djuret dog
+- `diagnosisCode` som dödsorsakens diagnos
+- `life` med `cause` (`illness` eller `accident`), `euthanized` och `vetStatement`, alltså om veterinärens bedömning av avlivningen finns bifogad
+- inga fakturarader
+
+**Reglerna:**
+
+| Regel | Stämmer | Stämmer inte |
+| --- | --- | --- |
+| `COVERAGE` | Policyn har livförsäkring den dagen (`coverage.life_ok`) | Ingen livförsäkring (`coverage.life_missing`), eller dagen ligger utanför `coverFrom`–`coverTo` (`coverage.life_ended`), till exempel efter att djuret fyllt åldern. Avslag. |
+| `WAITING_PERIOD` | Karensen räknad från `coverFrom` har gått, eller olycksfall (`waiting.accident`) | Sjukdom inom karensen. Avslag. |
+| `VET_STATEMENT` | Vid avlivning: veterinärens bedömning finns | Den saknas: skadan går till en handläggare |
+| `RIDER`, `DIAGNOSIS_KNOWN`, `POLICY_ACTIVE` | Som för veterinärvård. Ett förbehåll för dödsorsaken gäller också livet. | |
+
+**Beräkningen:** livbeloppet gånger andelen för djurets ålder på dödsdagen, avrundat en gång halvt uppåt. Det finns ingen självrisk, och inget av veterinärvårdens försäkringsbelopp används. Beräkningen har `life` med beloppet, åldern och andelen. Förklaringen visar stegen `life_sum`, `life_value` och `payout`.
+
+**Exempel:** Bella har 10 000 kr i liv och dör av en tarmsjukdom vid sju års ålder. Produkten betalar 75 % från sex år, så ersättningen blir 7 500 kr. Den är under gränsen för automatisk reglering och beslutas direkt, med utbetalningsorder som vanligt.
+
+**Efter beslutet:** samma flöde som för veterinärvård, med attest över beloppsgränsen, skadebesked, utbetalningsorder och utbetalning. Dödsfallet registreras i djurregistret för sig, och det ger förslaget att avsluta policyn.
+
 ## Försäkringsbeloppet
 
 Varje beslut bokförs i en ledger med dubbel bokföring. Förbrukat försäkringsbelopp räknas fram ur bokföringen per djur, moment, försäkringsår och valuta. Det finns ingen separat räknare som kan glida isär från bokföringen.

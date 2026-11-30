@@ -780,6 +780,7 @@ components:
         treatmentTo: { $ref: '#/components/schemas/Date' }
         diagnosisCode: { type: string }
         currency: { $ref: '#/components/schemas/Currency' }
+        kind: { type: string, enum: [life], description: 'life: a life claim (ADR 0043); treatmentFrom is the day the animal died. Omitted: vet care.' }
     ClaimDecisionProposedData:
       type: object
       additionalProperties: false

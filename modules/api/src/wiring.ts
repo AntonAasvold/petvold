@@ -257,6 +257,7 @@ export async function claimsEventForWebhooks(
           treatmentTo: c.treatmentTo,
           diagnosisCode: c.diagnosisCode,
           currency: c.currency,
+          ...(c.kind ? { kind: c.kind } : {}),
         },
       };
     }

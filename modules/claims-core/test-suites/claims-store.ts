@@ -262,6 +262,12 @@ export function claimsStoreSuite(name: string, factory: StoreFactory): void {
       assert.deepEqual(await store.getClaim('clm_a'), c);
     });
 
+    it('a life claim is read back with its kind and facts, and without lines (ADR 0043)', async (store) => {
+      const c: Claim = { ...claim('clm_life'), kind: 'life', life: { cause: 'accident', euthanized: true, vetStatement: true }, lines: [], treatmentTo: claim('clm_life').treatmentFrom };
+      await save(store, c);
+      assert.deepEqual(await store.getClaim('clm_life'), c);
+    });
+
     it('the submitting clinic is read back, and a claim without one has none', async (store) => {
       const fromClinic = claim('clm_a', { channel: 'clinic_direct', clinicId: 'clinic_001' });
       await save(store, fromClinic);

@@ -78,7 +78,9 @@ En produkt med livförsäkring (ADR 0043) låter kunden välja ett livbelopp nä
 - **Händelserna** `policy.issued` och `policy.renewed` har `life` med beloppet, `coverFrom` och `coverTo`.
 - **Förnyelse:** livet följer med med samma belopp och samma `coverFrom`. Har djuret fyllt åldern före den nya termen följer det inte med, och förnyelsebeskedet listar `life` bland ändringarna.
 
-*Inte byggt än:* att ändra livet under termen, och livskadan.
+Skademotorn ser livet i policyns bild (`GET /v1/policies/{id}/snapshot`), och en livskada bedöms enligt [Skadereglering](skadereglering.md#livskada).
+
+*Inte byggt än:* att ändra livet under termen.
 
 ## Förnyelse
 

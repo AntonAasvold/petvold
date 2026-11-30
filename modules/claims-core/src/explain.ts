@@ -22,6 +22,8 @@ export type ExplanationStepCode =
   | 'deductible_fixed_in_period'
   | 'deductible_variable'
   | 'limit_capped'
+  | 'life_sum'
+  | 'life_value'
   | 'payout';
 
 /** One step of the calculation. Reductions have negative amounts, so the steps add up to the payout. */
@@ -136,6 +138,13 @@ function steps(d: ClaimDecision, evidence: DecisionEvidence | null): Explanation
   const add = (step: ExplanationStepCode, amount: MinorUnits, params: Reason['params'] = {}) =>
     out.push({ step, amount, reason: `step.${step}`, params: { ...params, currency } });
 
+  // A life claim (ADR 0043): the sum, less the share for the animal's age, is the payout.
+  if (c.life) {
+    add('life_sum', c.life.sum);
+    if (c.life.valueBp < 10_000) add('life_value', c.payout - c.life.sum, { ageYears: c.life.ageYears, percent: c.life.valueBp / 100 });
+    add('payout', c.payout);
+    return out;
+  }
   add('billed', c.billed);
   if (c.nonReimbursable > 0) add('non_reimbursable', -c.nonReimbursable);
   if (c.vatExcluded > 0) add('vat_excluded', -c.vatExcluded);

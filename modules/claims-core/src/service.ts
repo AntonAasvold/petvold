@@ -972,9 +972,8 @@ export class ClaimsService {
     const openDeductiblePeriod = scope
       ? await this.d.store.findDeductiblePeriod(claim.animalId, scope.diagnosisGroup, claim.treatmentFrom, ownClaimId)
       : null;
-    const consumedBefore = policy
-      ? await this.d.store.getConsumed(limitKey(claim.animalId, policy), ownClaimId)
-      : 0;
+    // A life claim uses nothing of the vet care annual limit (ADR 0043).
+    const consumedBefore = policy && claim.kind !== 'life' ? await this.d.store.getConsumed(limitKey(claim.animalId, policy), ownClaimId) : 0;
     // The revision is not something the rules read: leaving it out keeps the inputHash of an unchanged basis.
     const { revision: _revision, ...assessed } = claim;
     const input: AssessmentInput = { claim: assessed, policy, rules, openDeductiblePeriod, consumedBefore };
@@ -1036,8 +1035,13 @@ export class ClaimsService {
         currency: cur,
         bookedAt: now,
         lines: [
-          { account: accounts.limitConsumed(limit), amount: diff },
-          { account: accounts.limitAvailable(limit), amount: -diff },
+          // A life payout is not part of the vet care annual limit (ADR 0043).
+          ...(claim.kind === 'life'
+            ? []
+            : [
+                { account: accounts.limitConsumed(limit), amount: diff },
+                { account: accounts.limitAvailable(limit), amount: -diff },
+              ]),
           { account: accounts.claimExpense(cur, claim.id), amount: diff },
           { account: accounts.claimPayable(cur, claim.id), amount: -diff },
         ],

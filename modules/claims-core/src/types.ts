@@ -43,6 +43,14 @@ export interface Claim {
   /** Main diagnosis for the claim. */
   diagnosisCode: string;
   lines: ClaimLine[];
+  /**
+   * 'life': the animal died or was put down, and the life cover is claimed
+   * (ADR 0043). treatmentFrom and treatmentTo are then the day it died, and the
+   * claim has no invoice lines. Omitted: vet care.
+   */
+  kind?: 'life';
+  /** For a life claim: why it died, whether it was put down, and whether a vet's statement on that is attached. */
+  life?: LifeClaimFacts;
   receivedAt: Timestamp;
   /**
    * 1 as registered, then one more for each correction (ADR 0036). Omitted: 1.
@@ -50,6 +58,13 @@ export interface Claim {
    * the rules read gives the same inputHash.
    */
   revision?: number;
+}
+
+export interface LifeClaimFacts {
+  cause: 'illness' | 'accident';
+  euthanized: boolean;
+  /** A vet's assessment that the animal had to be put down is attached. Required for euthanasia (ADR 0043). */
+  vetStatement: boolean;
 }
 
 /** What a correction may change (ADR 0036). Policy, animal, market and currency never change: a claim on the wrong policy is dismissed and registered anew. */
@@ -283,7 +298,20 @@ export interface PolicySnapshot {
   policyYearStart: ISODate;
   policyYearEnd: ISODate;
   vetCare?: VetCareTerms;
+  /** Life cover in the term (ADR 0043), with the terms the term was made with. */
+  life?: LifeCoverTerms;
   riders: Rider[];
+}
+
+export interface LifeCoverTerms {
+  sum: MinorUnits;
+  /** The day the cover was first added: the waiting period counts from it. */
+  coverFrom: ISODate;
+  /** Exclusive. */
+  coverTo: ISODate;
+  waitingPeriodDays: number;
+  /** The share of the sum paid by age in whole years on the day of death, in basis points. */
+  valueByAge: { fromYears: number; bp: number }[];
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +366,8 @@ export type RuleCode =
   | 'COVERAGE'
   | 'RIDER'
   | 'DIAGNOSIS_KNOWN'
-  | 'LIMIT';
+  | 'LIMIT'
+  | 'VET_STATEMENT';
 
 /**
  * Rule outcome without text: `reason` is a stable key and `params` the values.
@@ -371,6 +400,8 @@ export interface Calculation {
   /** What the customer pays themselves of the billed amount. */
   customerShare: MinorUnits;
   cappedByLimit: boolean;
+  /** For a life claim (ADR 0043): the sum, the animal's age on the day it died, and the share of the sum paid. The other fields are then zero, except payout. */
+  life?: { sum: MinorUnits; ageYears: number; valueBp: number };
 }
 
 export type Outcome = 'approved' | 'partial' | 'rejected';

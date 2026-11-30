@@ -455,6 +455,10 @@ test('life cover through the API: chosen at issue, in the term and the quote, ch
   const t = res.body.terms[0];
   // Rex is 2: 3 % of 20 000 kr = 600 kr on top of his premium.
   assert.deepEqual([t.life.sum, t.life.coverFrom, t.life.coverTo, t.premium], [2_000_000, '2026-12-01', '2027-12-01', REX_PREMIUM + 60_000]);
+  // The claims engine sees the life cover on the policy (ADR 0043).
+  const snap = await call('GET', `/v1/policies/${res.body.id}/snapshot?date=2027-03-01`, 'handler');
+  assert.ok(validatorFor('PolicySnapshot')(structuredClone(snap.body)), JSON.stringify(validatorFor('PolicySnapshot').errors));
+  assert.deepEqual([snap.body.life.sum, snap.body.life.coverTo, snap.body.life.waitingPeriodDays], [2_000_000, '2027-12-01', 30]);
   const quote = await call('POST', '/v1/quotes', 'seller', { market: 'SE', productVersion: 'SE-HUND-LIV@1', startDate: '2026-12-01', animalId: 'ani_rex', vetCare: { annualLimit: 3_000_000 }, life: { sum: 2_000_000 } });
   assert.equal(quote.status, 200, JSON.stringify(quote.body));
   assert.ok(validatorFor('Quote')(structuredClone(quote.body)), JSON.stringify(validatorFor('Quote').errors));

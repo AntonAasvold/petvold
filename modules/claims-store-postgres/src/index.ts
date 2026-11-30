@@ -165,8 +165,8 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
     await this.tx(async (db) => {
       await db.query(
         `insert into claims.claim (id, claim_no, policy_id, animal_id, market, currency, channel, treatment_from, treatment_to, diagnosis_code,
-                                   received_at, clinic_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                                   received_at, clinic_id, kind, life)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           claim.id,
           claim.claimNo,
@@ -180,6 +180,8 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
           claim.diagnosisCode,
           claim.receivedAt,
           claim.clinicId ?? null,
+          claim.kind ?? null,
+          claim.life ? JSON.stringify(claim.life) : null,
         ],
       );
       for (const [i, l] of claim.lines.entries()) {
@@ -218,7 +220,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
   async getClaim(claimId: string): Promise<Claim | null> {
     const { rows } = await this.pool.query(
       `select id, claim_no, policy_id, animal_id, market, currency, channel, treatment_from, treatment_to, diagnosis_code, received_at,
-              clinic_id
+              clinic_id, kind, life
        from claims.claim where id = $1`,
       [claimId],
     );
@@ -244,6 +246,8 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       currency: c.currency,
       channel: c.channel,
       ...(c.clinic_id !== null ? { clinicId: c.clinic_id } : {}),
+      ...(c.kind !== null ? { kind: c.kind } : {}),
+      ...(c.life !== null ? { life: c.life } : {}),
       treatmentFrom: c.treatment_from,
       treatmentTo: c.treatment_to,
       diagnosisCode: c.diagnosis_code,
