@@ -164,7 +164,9 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       assert.deepEqual(await store.endingBetween('2027-11-01', '2027-12-31'), ['pol_t1']);
       assert.deepEqual(await store.endingBetween('2028-01-01', '2028-12-31'), []);
       const later = '2027-10-17T03:00:00.000Z';
-      const term2: Term = { ...t.term, termNo: 2, startDate: '2027-12-01', endDate: '2028-12-01', productVersion: 'SE-TEST@2', transactionId: 'ptx_r1' };
+      // With life cover (ADR 0043), read back as it was stored.
+      const life = { sum: 2_000_000, coverFrom: '2026-12-01', coverTo: '2028-06-01', endsAtAgeYears: 10, waitingPeriodDays: 30, valueByAge: [{ fromYears: 0, bp: 10_000 }] };
+      const term2: Term = { ...t.term, termNo: 2, startDate: '2027-12-01', endDate: '2028-12-01', productVersion: 'SE-TEST@2', transactionId: 'ptx_r1', life };
       const v2: PolicyVersion = { ...t.version, id: 'pv_r1', validFrom: '2027-12-01', validTo: '2028-12-01', sysFrom: later, termNo: 2, transactionId: 'ptx_r1' };
       const tx: PolicyTransaction = {
         id: 'ptx_r1',

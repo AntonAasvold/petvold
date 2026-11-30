@@ -24,6 +24,11 @@ export const TARIFF: TariffContent = {
   zoneFactors: { city: 11_500, centre: 12_000, rural: 9_500 },
   minimumAnnual: 120_000,
   roundTo: 100,
+  // Life cover (ADR 0043): 3 % of the sum a year to 6 years, then 4.5 %.
+  lifeRates: [
+    { species: 'dog', fromYears: 0, bp: 300 },
+    { species: 'dog', fromYears: 6, bp: 450 },
+  ],
 };
 
 /** Made-up Swedish price terms: 10 % from the second animal in a group, and a campaign. */

@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-11-30 | [Livförsäkring, steg F4a](2026-11-30-livforsakring-f4a.md) | #NN |
 | 2026-11-30 | [Scenarierna uppdaterade](2026-11-30-scenarier.md) | #193 |
 | 2026-11-30 | [Förnyelse med nytt pris](2026-11-30-fornyelse-nytt-pris.md) | #192 |
 | 2026-11-30 | [ADR 0042: planen för Autogiro, SEPA och Swish](2026-11-30-adr-0042.md) | #191 |

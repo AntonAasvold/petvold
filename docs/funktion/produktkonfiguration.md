@@ -159,6 +159,7 @@ En produktversion säger vad som kan säljas och med vilka val (ADR 0023). Id:t 
 | `billing.defaultPaymentInterval` | Intervallet när inget väljs. Ett av `paymentIntervals`. | `year` (förval) |
 | `billing.installmentFee` | Avgift per delbetalning i minsta enhet, 0–100 000. Tas bara när intervallet är kortare än ett år. | 0 (förval) |
 | `billing.invoiceLeadDays` | Dagar före förfallodagen som en delbetalning kommer med på en faktura, 1–60. Sparas på premieplanen när den görs, och faktureringen använder planens värde (ADR 0040). En senare premie förfaller tidigast en månad efter fakturan (FAL 5 kap. 1 §), så under 31 dagar flyttas förfallodagen. | 31 (förval) |
+| `life` | Livförsäkring som valfritt moment (ADR 0043), se [Livförsäkring](#livförsäkring). Utelämnad: produkten har ingen. | `SE-HUND-VV-LIV` |
 | `documents` | Produktens dokument till kunden (ADR 0032), se [Produktens dokument](#produktens-dokument) | villkor, förköpsinformation och faktablad på svenska och engelska |
 
 Inställningarna under `policy` och `billing` kan utelämnas, och då gäller förvalen. De låses med resten av innehållet när versionen publiceras.
@@ -211,4 +212,20 @@ En publicerad version ändras aldrig utom slutdatumet för försäljningen. Poli
 
 Priset ställs in med tariff och prisvillkor, se [Pris](pris.md).
 
-*Inte byggt än:* andra moment än veterinärvård, till exempel liv (F4).
+## Livförsäkring
+
+Livförsäkringen är ett valfritt moment (ADR 0043). Den ger en engångsersättning om djuret dör, eller måste avlivas, på grund av sjukdom eller olycksfall, innan det fyllt en viss ålder. Kunden väljer ett belopp, eller inget, när policyn tecknas.
+
+| Fält | Betyder | Exempel i `SE-HUND-VV-LIV` |
+| --- | --- | --- |
+| `life.sums` | Livbeloppen kunden kan välja | 10 000, 20 000 och 30 000 kr |
+| `life.maxEntryAgeYears` | Högsta ålder i hela år på dagen livet läggs till | 6 |
+| `life.endsAtAgeYears` | Skyddet upphör dagen djuret fyller så många år | 10 |
+| `life.endsAtAgeByBreed` | Andra åldrar för vissa raser, valfritt | – |
+| `life.valueByAge` | Andelen av beloppet som betalas efter ålder på dödsdagen, i baspunkter. Börjar på 0 år och stiger aldrig med åldern. | 100 % till 6 år, 75 % från 6, 50 % från 8 |
+| `life.waitingPeriodDays` | Karens för sjukdom från dagen livet lades till. Ett olycksfall har ingen. | 30 |
+
+- **Med tariff:** vid granskningen måste tariffen ha livsatser för varje art ([Pris](pris.md#livförsäkringens-premie)).
+- **Policyn sparar villkoren:** livet sparas på termen med beloppet, när det började och när det upphör, och villkoren ovan kopieras dit ([Policyer](policyer.md#livförsäkring)).
+
+*Inte byggt än:* livskadan, alltså bedömningen av ett dödsfall (ADR 0043, steg F4b), livet i back office (F4c), och ändring av livet under termen (F4d).

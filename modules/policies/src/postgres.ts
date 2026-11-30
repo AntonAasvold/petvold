@@ -48,7 +48,7 @@ export class PostgresPolicyStore implements PolicyStore {
     if (!p) return null;
     const terms = await this.pool.query(
       `select policy_id, term_no, start_date::text as start_date, end_date::text as end_date, product_version, currency, vet_care,
-         deductible_option, premium, riders, transaction_id, pricing from policies.term where policy_id = $1 order by term_no`,
+         deductible_option, premium, riders, transaction_id, pricing, life from policies.term where policy_id = $1 order by term_no`,
       [id],
     );
     const versions = await this.pool.query(`select ${VERSION} from policies.policy_version where policy_id = $1 and sys_to is null order by valid_from`, [id]);
@@ -423,8 +423,8 @@ async function endMembership(
 
 async function insertTerm(db: pg.PoolClient, t: Term) {
   await db.query(
-    `insert into policies.term (policy_id, term_no, start_date, end_date, product_version, currency, vet_care, deductible_option, premium, riders, transaction_id, pricing)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    `insert into policies.term (policy_id, term_no, start_date, end_date, product_version, currency, vet_care, deductible_option, premium, riders, transaction_id, pricing, life)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
     [
       t.policyId,
       t.termNo,
@@ -438,6 +438,7 @@ async function insertTerm(db: pg.PoolClient, t: Term) {
       JSON.stringify(t.riders),
       t.transactionId,
       t.pricing ? JSON.stringify(t.pricing) : null,
+      t.life ? JSON.stringify(t.life) : null,
     ],
   );
 }
@@ -585,6 +586,7 @@ function toTerm(r: Record<string, any>): Term {
     riders: r.riders,
     transactionId: r.transaction_id,
     ...(r.pricing === null || r.pricing === undefined ? {} : { pricing: r.pricing }),
+    ...(r.life === null || r.life === undefined ? {} : { life: r.life }),
   };
 }
 

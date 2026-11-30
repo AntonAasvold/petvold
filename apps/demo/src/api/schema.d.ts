@@ -4759,6 +4759,12 @@ export interface components {
             minimumAnnual: components["schemas"]["NonNegativeMoney"];
             /** @description e.g. 100: whole kronor. */
             roundTo: number;
+            /** @description Life cover (ADR 0043): per species, the yearly premium as a share of the life sum by the animal's age on the first day of cover, in basis points (300 = 3 %). Starts at 0 years. Omitted: the tariff does not price life cover. */
+            lifeRates?: {
+                species: string;
+                fromYears: number;
+                bp: number;
+            }[];
         };
         /**
          * @description Price terms (ADR 0030): discounts after the tariff's base price, in
@@ -4925,6 +4931,45 @@ export interface components {
             deductible: components["schemas"]["DeductibleTerms"];
             waitingPeriodDays: number;
         };
+        /** @description Life cover (ADR 0043): a one-off payment if the animal dies or must be put down because of illness or an accident, before it reaches an age. Optional for the customer. Omitted: the product has none. At review, the tariff must have life rates for every species. */
+        LifeCover: {
+            /** @description The life sums a customer may choose, in minor units. */
+            sums: number[];
+            /** @description The oldest age in whole years on the day life cover is added. */
+            maxEntryAgeYears: number;
+            /** @description The cover ends the day the animal reaches this age. Above maxEntryAgeYears. */
+            endsAtAgeYears: number;
+            /** @description Another age for some breeds, by breed code. */
+            endsAtAgeByBreed?: {
+                [key: string]: number;
+            };
+            /** @description The share of the sum paid by the animal's age in whole years on the day it died. Starts at 0 years and never rises. */
+            valueByAge: {
+                fromYears: number;
+                bp: number;
+            }[];
+            /** @description Days from the day the cover was added before an illness gives a payment. An accident has none. */
+            waitingPeriodDays: number;
+        };
+        /** @description Life cover on a term (ADR 0043), with the product's terms copied when the term was made. */
+        LifeTerms: {
+            /** @description In minor units of the term's currency. */
+            sum: number;
+            /** @description The day it was first added; the waiting period counts from it, across renewals. */
+            coverFrom: components["schemas"]["Date"];
+            /** @description Exclusive: the term's end, or the day the animal reaches endsAtAgeYears if before. */
+            coverTo: components["schemas"]["Date"];
+            endsAtAgeYears: number;
+            waitingPeriodDays: number;
+            valueByAge: {
+                fromYears: number;
+                bp: number;
+            }[];
+        };
+        /** @description Life cover (ADR 0043) with one of the product's sums. Only up to the product's maxEntryAgeYears. */
+        LifeChoice: {
+            sum: number;
+        };
         ProductContent: {
             market: components["schemas"]["Market"];
             currency: components["schemas"]["Currency"];
@@ -4939,6 +4984,7 @@ export interface components {
             tariffSeries?: string;
             /** @description The underwriting rules series (ADR 0031): new policies are applied for with POST /v1/applications. Omitted: policies are issued directly. At review, a version must be in force when sales start, for the market and with age limits for every species. */
             underwritingSeries?: string;
+            life?: components["schemas"]["LifeCover"];
             /** @description The documents of the version per type and language (ADR 0032), locked by the checksum at review. When there are any, review needs terms, pre-contract and ipid in the market's language (SE: sv), and an acceptance must name the terms and pre-contract the customer was shown. */
             documents?: components["schemas"]["ProductDocument"][];
             /** @description How the product's policies behave over time (ADR 0029). Omitted settings get their defaults. */
@@ -5167,6 +5213,7 @@ export interface components {
                 /** @description A deductible option code from the product. */
                 deductible?: string;
             };
+            life?: components["schemas"]["LifeChoice"];
             /** @description The premium for the whole term. Omitted: the product's tariff prices it (ADR 0030). For a product with a tariff, a different premium is a manual price: it needs priceOverride and the permission policies:price-override. Required for a product without a tariff. */
             premium?: {
                 amount: components["schemas"]["NonNegativeMoney"];
@@ -6002,7 +6049,7 @@ export interface components {
             dueBy: components["schemas"]["Date"];
             /**
              * @description What the law requires, as fields, per schema. No names or addresses.
-             *     - policy-confirmation.v1 and renewal-notice.v1: policyId, animalId, termNo, productVersion, startDate, endDate, premium, vetCare, deductibleOption, riders. The confirmation adds acceptedDocuments; the renewal adds changes (product-version, premium, vet-care, riders) and previous.
+             *     - policy-confirmation.v1 and renewal-notice.v1: policyId, animalId, termNo, productVersion, startDate, endDate, premium, vetCare, deductibleOption, riders, and life (sum and coverTo) when the term has life cover. The confirmation adds acceptedDocuments; the renewal adds changes (product-version, premium, vet-care, riders, life) and previous.
              *     - insurer-termination.v1 and cancellation-confirmation.v1: policyId, animalId, reason, receivedOn, effectiveDate, refund; the insurer's grounds, and for unpaid premium voidIfPaidBefore.
              *     - application-declined.v1: applicationId, animalId, productVersion, reasons (codes) and decidedBy (rules or person), and review from the settings.
              *     - transfer-offer.v1: policyId, animalId, proposalId, fromPartyId, from, deadline, and the term as in the confirmation.
@@ -6121,6 +6168,7 @@ export interface components {
                 /** @description A deductible option code from the product. */
                 deductible?: string;
             };
+            life?: components["schemas"]["LifeChoice"];
             /** @description The premium for the whole term. Omitted: the product's tariff prices it (ADR 0030). For a product with a tariff, a different premium is a manual price: it needs priceOverride and the permission policies:price-override. Required for a product without a tariff. */
             premium?: {
                 amount: components["schemas"]["NonNegativeMoney"];
@@ -6300,6 +6348,7 @@ export interface components {
             riders: components["schemas"]["Rider"][];
             transactionId: string;
             pricing?: components["schemas"]["TermPricing"];
+            life?: components["schemas"]["LifeTerms"];
             /** @description Changes of the choices during the term, oldest first. */
             changes?: {
                 changeNo: number;
@@ -6472,6 +6521,7 @@ export interface components {
                 annualLimit?: components["schemas"]["NonNegativeMoney"];
                 deductible?: string;
             };
+            life?: components["schemas"]["LifeChoice"];
             /** @description A group the policy would join, for its discount: the animal becomes the next member. */
             groupId?: string;
             /** @description Instead of groupId, e.g. from a customer portal. */
@@ -6495,7 +6545,7 @@ export interface components {
             /** @description Every step of the price, in order. */
             breakdown: {
                 /** @enum {string} */
-                code: "base" | "age" | "breed-group" | "deductible" | "zone" | "minimum" | "rounding" | "group-discount" | "campaign" | "discount-cap" | "term";
+                code: "base" | "age" | "breed-group" | "deductible" | "zone" | "minimum" | "rounding" | "life" | "group-discount" | "campaign" | "discount-cap" | "term";
                 /** @description A factor in basis points */
                 value: number;
                 /** @description What the factor came from, e.g. the age, the breed group or the zone. */
@@ -6511,6 +6561,13 @@ export interface components {
                 zone: string;
                 termDays: number;
                 yearDays: number;
+                /** @description Life cover (ADR 0043): the sum, the yearly share, the days of the term it covers, and its yearly premium before price terms. */
+                life?: {
+                    sum?: number;
+                    rateBp?: number;
+                    days?: number;
+                    annual?: number;
+                };
             };
             tariff?: {
                 series: string;
@@ -6531,6 +6588,7 @@ export interface components {
             endDate: components["schemas"]["Date"];
             vetCare: components["schemas"]["VetCareTerms"];
             deductibleOption: string;
+            life?: components["schemas"]["LifeTerms"];
             price: components["schemas"]["PriceResult"];
             /** @description What an application with the answers would lead to, if answers were given. */
             underwriting?: components["schemas"]["UnderwritingResult"];

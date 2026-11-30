@@ -7023,6 +7023,17 @@ components:
         zoneFactors: { type: object, additionalProperties: { type: integer, minimum: 1 } }
         minimumAnnual: { $ref: '#/components/schemas/NonNegativeMoney' }
         roundTo: { type: integer, minimum: 1, description: 'e.g. 100: whole kronor.' }
+        lifeRates:
+          type: array
+          description: 'Life cover (ADR 0043): per species, the yearly premium as a share of the life sum by the animal''s age on the first day of cover, in basis points (300 = 3 %). Starts at 0 years. Omitted: the tariff does not price life cover.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [species, fromYears, bp]
+            properties:
+              species: { type: string }
+              fromYears: { type: integer, minimum: 0 }
+              bp: { type: integer, minimum: 1 }
 
     PriceTermsContent:
       type: object
@@ -7238,6 +7249,61 @@ components:
         deductible: { $ref: '#/components/schemas/DeductibleTerms' }
         waitingPeriodDays: { type: integer, minimum: 0 }
 
+    LifeCover:
+      type: object
+      additionalProperties: false
+      description: 'Life cover (ADR 0043): a one-off payment if the animal dies or must be put down because of illness or an accident, before it reaches an age. Optional for the customer. Omitted: the product has none. At review, the tariff must have life rates for every species.'
+      required: [sums, maxEntryAgeYears, endsAtAgeYears, valueByAge, waitingPeriodDays]
+      properties:
+        sums:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: integer, minimum: 1 }
+          description: The life sums a customer may choose, in minor units.
+        maxEntryAgeYears: { type: integer, minimum: 0, maximum: 40, description: The oldest age in whole years on the day life cover is added. }
+        endsAtAgeYears: { type: integer, minimum: 1, maximum: 40, description: The cover ends the day the animal reaches this age. Above maxEntryAgeYears. }
+        endsAtAgeByBreed: { type: object, additionalProperties: { type: integer, minimum: 1, maximum: 40 }, description: 'Another age for some breeds, by breed code.' }
+        valueByAge:
+          type: array
+          minItems: 1
+          description: The share of the sum paid by the animal's age in whole years on the day it died. Starts at 0 years and never rises.
+          items:
+            type: object
+            additionalProperties: false
+            required: [fromYears, bp]
+            properties:
+              fromYears: { type: integer, minimum: 0 }
+              bp: { type: integer, minimum: 1, maximum: 10000 }
+        waitingPeriodDays: { type: integer, minimum: 0, maximum: 365, description: Days from the day the cover was added before an illness gives a payment. An accident has none. }
+
+    LifeTerms:
+      type: object
+      required: [sum, coverFrom, coverTo, endsAtAgeYears, waitingPeriodDays, valueByAge]
+      description: Life cover on a term (ADR 0043), with the product's terms copied when the term was made.
+      properties:
+        sum: { type: integer, minimum: 1, description: In minor units of the term's currency. }
+        coverFrom: { $ref: '#/components/schemas/Date', description: 'The day it was first added; the waiting period counts from it, across renewals.' }
+        coverTo: { $ref: '#/components/schemas/Date', description: 'Exclusive: the term''s end, or the day the animal reaches endsAtAgeYears if before.' }
+        endsAtAgeYears: { type: integer }
+        waitingPeriodDays: { type: integer }
+        valueByAge:
+          type: array
+          items:
+            type: object
+            required: [fromYears, bp]
+            properties:
+              fromYears: { type: integer }
+              bp: { type: integer }
+
+    LifeChoice:
+      type: object
+      additionalProperties: false
+      required: [sum]
+      description: 'Life cover (ADR 0043) with one of the product''s sums. Only up to the product''s maxEntryAgeYears.'
+      properties:
+        sum: { type: integer, minimum: 1 }
+
     ProductContent:
       type: object
       additionalProperties: false
@@ -7255,6 +7321,7 @@ components:
         priceTermsSeries: { type: string, description: 'The price terms series: discounts after the base price (ADR 0030). Only with tariffSeries. At review, a version must be in force when sales start.' }
         tariffSeries: { type: string, description: 'The tariff series that prices it (ADR 0030). Omitted: the premium is given by hand. At review, a version must be in force when sales start and cover every species, annual limit and deductible option.' }
         underwritingSeries: { type: string, description: 'The underwriting rules series (ADR 0031): new policies are applied for with POST /v1/applications. Omitted: policies are issued directly. At review, a version must be in force when sales start, for the market and with age limits for every species.' }
+        life: { $ref: '#/components/schemas/LifeCover' }
         documents:
           type: array
           maxItems: 60
@@ -7504,6 +7571,7 @@ components:
           properties:
             annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
             deductible: { type: string, description: A deductible option code from the product. }
+        life: { $ref: '#/components/schemas/LifeChoice' }
         premium:
           type: object
           additionalProperties: false
@@ -8465,7 +8533,7 @@ components:
           additionalProperties: true
           description: |
             What the law requires, as fields, per schema. No names or addresses.
-            - policy-confirmation.v1 and renewal-notice.v1: policyId, animalId, termNo, productVersion, startDate, endDate, premium, vetCare, deductibleOption, riders. The confirmation adds acceptedDocuments; the renewal adds changes (product-version, premium, vet-care, riders) and previous.
+            - policy-confirmation.v1 and renewal-notice.v1: policyId, animalId, termNo, productVersion, startDate, endDate, premium, vetCare, deductibleOption, riders, and life (sum and coverTo) when the term has life cover. The confirmation adds acceptedDocuments; the renewal adds changes (product-version, premium, vet-care, riders, life) and previous.
             - insurer-termination.v1 and cancellation-confirmation.v1: policyId, animalId, reason, receivedOn, effectiveDate, refund; the insurer's grounds, and for unpaid premium voidIfPaidBefore.
             - application-declined.v1: applicationId, animalId, productVersion, reasons (codes) and decidedBy (rules or person), and review from the settings.
             - transfer-offer.v1: policyId, animalId, proposalId, fromPartyId, from, deadline, and the term as in the confirmation.
@@ -8576,6 +8644,7 @@ components:
           properties:
             annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
             deductible: { type: string, description: A deductible option code from the product. }
+        life: { $ref: '#/components/schemas/LifeChoice' }
         premium:
           type: object
           additionalProperties: false
@@ -8785,6 +8854,7 @@ components:
         riders: { type: array, items: { $ref: '#/components/schemas/Rider' } }
         transactionId: { type: string }
         pricing: { $ref: '#/components/schemas/TermPricing' }
+        life: { $ref: '#/components/schemas/LifeTerms' }
         changes:
           type: array
           description: Changes of the choices during the term, oldest first.
@@ -8995,6 +9065,7 @@ components:
           properties:
             annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
             deductible: { type: string }
+        life: { $ref: '#/components/schemas/LifeChoice' }
         groupId: { type: string, pattern: '^pgr_[A-Za-z0-9]+$', description: 'A group the policy would join, for its discount: the animal becomes the next member.' }
         group:
           type: object
@@ -9025,7 +9096,7 @@ components:
             type: object
             required: [code, value, amount]
             properties:
-              code: { type: string, enum: [base, age, breed-group, deductible, zone, minimum, rounding, group-discount, campaign, discount-cap, term] }
+              code: { type: string, enum: [base, age, breed-group, deductible, zone, minimum, rounding, life, group-discount, campaign, discount-cap, term] }
               value: { type: integer, description: A factor in basis points, or an amount in minor units. }
               basis: { description: 'What the factor came from, e.g. the age, the breed group or the zone.', oneOf: [{ type: string }, { type: integer }] }
               amount: { type: integer, description: The amount after the step. }
@@ -9039,6 +9110,14 @@ components:
             zone: { type: string }
             termDays: { type: integer }
             yearDays: { type: integer }
+            life:
+              type: object
+              description: 'Life cover (ADR 0043): the sum, the yearly share, the days of the term it covers, and its yearly premium before price terms.'
+              properties:
+                sum: { type: integer }
+                rateBp: { type: integer }
+                days: { type: integer }
+                annual: { type: integer }
         tariff:
           type: object
           required: [series, version, checksum]
@@ -9065,6 +9144,7 @@ components:
         endDate: { $ref: '#/components/schemas/Date' }
         vetCare: { $ref: '#/components/schemas/VetCareTerms' }
         deductibleOption: { type: string }
+        life: { $ref: '#/components/schemas/LifeTerms' }
         price: { $ref: '#/components/schemas/PriceResult' }
         underwriting: { $ref: '#/components/schemas/UnderwritingResult', description: 'What an application with the answers would lead to, if answers were given.' }
 

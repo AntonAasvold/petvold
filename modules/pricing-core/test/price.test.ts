@@ -133,3 +133,29 @@ test('price terms are checked before they are used', () => {
     assert.ok(errors.some((e) => m.test(e)), `${m} in ${errors.join('; ')}`);
   }
 });
+
+test('life cover (ADR 0043): a share of the sum by age, added before the price terms, and only for its own days', () => {
+  // Bella is 7: 4.5 % of 20 000 kr = 900 kr a year on top of 4 934 kr.
+  const r = price({ content: TARIFF, ref }, { ...bella, life: { sum: 2_000_000 } });
+  assert.deepEqual(r.breakdown.find((s) => s.code === 'life'), { code: 'life', value: 450, basis: 2_000_000, amount: 583_400 });
+  assert.deepEqual([r.basePremium, r.annualPremium, r.termPremium], [583_400, 583_400, 583_400]);
+  assert.deepEqual(r.facts.life, { sum: 2_000_000, rateBp: 450, days: 365, annual: 90_000 });
+  assert.notEqual(r.inputHash, price({ content: TARIFF, ref }, bella).inputHash);
+
+  // The cover ends on 1 October, when Bella turns too old: 183 of 365 days of the 900 kr.
+  const short = price({ content: TARIFF, ref }, { ...bella, life: { sum: 2_000_000, coverTo: '2026-10-01' } });
+  assert.equal(short.termPremium, 493_400 + Math.round((90_000 * 183) / 365));
+
+  // A group discount of 10 % covers the life premium too.
+  const group = price({ content: TARIFF, ref }, { ...bella, life: { sum: 2_000_000 }, group: { kind: 'household', memberNo: 2 } }, { content: PRICE_TERMS });
+  assert.equal(group.annualPremium, 525_100);
+
+  // A puppy pays 3 %: 600 kr for 20 000 kr.
+  assert.equal(price({ content: TARIFF, ref }, { ...bella, birthDate: '2025-06-01', life: { sum: 2_000_000 } }).facts.life?.annual, 60_000);
+  assert.throws(() => price({ content: { ...TARIFF, lifeRates: undefined }, ref }, { ...bella, life: { sum: 2_000_000 } }), PricingError);
+  assert.throws(() => price({ content: TARIFF, ref }, { ...bella, life: { sum: 2_000_000, coverTo: '2027-05-01' } }), /within the term/);
+  assert.deepEqual(validateTariff({ ...TARIFF, lifeRates: [{ species: 'dog', fromYears: 2, bp: 300 }] }), ['The life rates for dog must start at 0 years']);
+  const product = { market: 'SE', currency: 'SEK', species: ['dog'], annualLimits: [6_000_000], deductibleOptions: ['standard'], life: true };
+  assert.deepEqual(tariffCoverage(TARIFF, product), []);
+  assert.deepEqual(tariffCoverage({ ...TARIFF, lifeRates: undefined }, product), ['No life rates for dog']);
+});

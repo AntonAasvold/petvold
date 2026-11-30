@@ -65,9 +65,9 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'accounting.day_closed': { source: 'accounting', subject: 'day', fields: ['verificationCount', 'totals', 'chartVersion', 'unmapped', 'csvSha256'] },
   // A run failed (ADR 0037), for the insurer's operations to alert on. The error stays inside Petvold.
   'job.failed': { source: 'scheduling', subject: 'runId', fields: ['job', 'trigger', 'startedAt'] },
-  'policy.issued': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'animalId', 'policyholderPartyId', 'productVersion', 'startDate', 'endDate', 'premium', 'paymentInterval', 'applicationId'] },
+  'policy.issued': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'animalId', 'policyholderPartyId', 'productVersion', 'startDate', 'endDate', 'premium', 'paymentInterval', 'applicationId', 'life'] },
   'policy.changed': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'termNo', 'changeNo', 'from', 'premiumAdjustment', 'currency'] },
-  'policy.renewed': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'termNo', 'startDate', 'endDate', 'productVersion', 'premium'] },
+  'policy.renewed': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'termNo', 'startDate', 'endDate', 'productVersion', 'premium', 'life'] },
   'policy.transferred': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'fromPartyId', 'toPartyId', 'from', 'premium'] },
   'policy.cancelled': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'reason', 'effectiveDate', 'refund'] },
   'policy.reinstated': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'reverses', 'refundReversed'] },
