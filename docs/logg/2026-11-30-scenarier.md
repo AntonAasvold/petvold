@@ -1,4 +1,4 @@
-# Scenarierna uppdaterade (PR #NN)
+# Scenarierna uppdaterade (PR #193)
 
 **Datum:** 2026-11-30 **ADR:** 0040, 0041, 0042 **Moduler:** inga (bara dokumentation)
 
