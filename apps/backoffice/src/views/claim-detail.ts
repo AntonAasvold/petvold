@@ -322,7 +322,18 @@ export class ClaimDetail extends LitElement {
             <div class="pv-card__head"><h2 class="pv-card__title" id="facts">${msg('Details', { id: 'claim.facts' })}</h2></div>
             <div class="pv-card__body">
               <dl class="pv-dl">
-                <div class="pv-dl__row"><dt>${msg('Treatment from', { id: 'claims.col.treatment' })}</dt><dd>${formatDate(c.treatmentFrom, lang)} – ${formatDate(c.treatmentTo, lang)}</dd></div>
+                ${c.kind === 'life' && c.life
+                  ? html`<div class="pv-dl__row"><dt>${msg('The claim is for', { id: 'register.kind' })}</dt><dd>${msg('Life cover: the animal died or was put down', { id: 'register.kindLife' })}</dd></div>
+                      <div class="pv-dl__row"><dt>${msg('The day the animal died', { id: 'register.deathDate' })}</dt><dd>${formatDate(c.treatmentFrom, lang)}</dd></div>
+                      <div class="pv-dl__row">
+                        <dt>${msg('Cause', { id: 'register.cause' })}</dt>
+                        <dd>
+                          ${c.life.cause === 'accident' ? msg('Accident', { id: 'register.causeAccident' }) : msg('Illness', { id: 'register.causeIllness' })}${c.life.euthanized
+                            ? `, ${msg('It was put down', { id: 'register.euthanized' }).toLowerCase()}${c.life.vetStatement ? `; ${msg("The vet's assessment is attached", { id: 'register.vetStatement' }).toLowerCase()}` : ''}`
+                            : ''}
+                        </dd>
+                      </div>`
+                  : html`                <div class="pv-dl__row"><dt>${msg('Treatment from', { id: 'claims.col.treatment' })}</dt><dd>${formatDate(c.treatmentFrom, lang)} – ${formatDate(c.treatmentTo, lang)}</dd></div>`}
                 <div class="pv-dl__row"><dt>${msg('Diagnosis', { id: 'claims.col.diagnosis' })}</dt><dd class="pv-mono">${c.diagnosisCode}${a.diagnosisGroup ? ` (${a.diagnosisGroup})` : ''}</dd></div>
                 <div class="pv-dl__row"><dt>${msg('Channel', { id: 'claims.col.channel' })}</dt><dd>${channelLabel(c.channel)}</dd></div>
                 <div class="pv-dl__row"><dt>${msg('Product', { id: 'claim.product' })}</dt><dd class="pv-mono">${a.productVersion ?? '–'}</dd></div>

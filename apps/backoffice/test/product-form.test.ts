@@ -96,3 +96,19 @@ test('claims rules go through the form and back, with the days for information r
   assert.deepEqual(withDays.informationRequest, { reminderAfterDays: 10, expiresAfterDays: 21 });
   assert.deepEqual(rulesFormProblems({ ...f, reminderAfterDays: '10', diagnosisGroups: 'ORA-OTIT ora', autoSettleMax: 'x' }).sort(), ['rules.badAutoSettle', 'rules.badGroups', 'rules.badInformationDays']);
 });
+
+test('life cover as fields: off removes it, on needs sums, ages and a share by age that starts at 0 and never rises (ADR 0043)', async () => {
+  const { productFormFrom, productFormProblems, productContentFrom, lifeValueOf, breedAgesOf } = await import('../src/product-form.ts');
+  const content = {
+    market: 'SE', currency: 'SEK', species: ['dog'], names: { sv: 'Hund' }, ruleSeries: 'SE-HUND',
+    vetCare: { annualLimits: [6_000_000], defaultAnnualLimit: 6_000_000, deductibles: [{ code: 'standard', labels: { sv: 'Standard' }, terms: { fixed: 150_000, fixedPer: 'claim', variableBp: 2_500 } }], defaultDeductible: 'standard', waitingPeriodDays: 30 },
+    life: { sums: [1_000_000, 2_000_000], maxEntryAgeYears: 6, endsAtAgeYears: 10, endsAtAgeByBreed: { 'dog-great-dane': 8 }, valueByAge: [{ fromYears: 0, bp: 10_000 }, { fromYears: 6, bp: 7_500 }], waitingPeriodDays: 30 },
+  };
+  const f = productFormFrom(content);
+  assert.deepEqual([f.life.enabled, f.life.sums, f.life.valueByAge, f.life.endsAtAgeByBreed], [true, '10000; 20000', '0: 100; 6: 75', 'dog-great-dane: 8']);
+  assert.deepEqual(productFormProblems(f), []);
+  assert.deepEqual(productContentFrom(f, content).life, content.life);
+  assert.equal('life' in productContentFrom({ ...f, life: { ...f.life, enabled: false } }, content), false);
+  assert.deepEqual(productFormProblems({ ...f, life: { ...f.life, endsAtAgeYears: '6', valueByAge: '6: 75' } }), ['product.badLifeAges', 'product.badLifeValue']);
+  assert.deepEqual([lifeValueOf('0: 75; 6: 100'), lifeValueOf('0: 100; 6: 75; 6: 50'), breedAgesOf('x: 0')], [null, null, null]);
+});

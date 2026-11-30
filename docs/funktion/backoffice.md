@@ -100,13 +100,14 @@ En anonymiserad part kan inte ändras.
   Formuläret:
   - **ett djur som redan är försäkrat** på startdagen ger en rad med policyn och den dag en ny policy kan börja, så att `409` inte blir en överraskning
   - välj en produktversion som säljs för djurets art på startdagen, med årsbelopp, självrisk och kampanjkod
+  - **livförsäkring** för en produkt som har det (ADR 0043): inget, eller ett av produktens livbelopp. Är djuret äldre än produktens högsta ålder på startdagen går valet inte att göra, och formuläret säger varför. Prisindikationen visar livets del av årspremien före prisvillkoren.
   - **prisindikation** från tariffen (`POST /v1/quotes`): grundpris, premie per år och för termen. En produkt utan tariff får premien för en term angiven för hand.
   - **kundens godkännande:** kanal, tid, referens och, för en produkt med dokument, vilka dokument kunden fick se. Villkor och förköpsinformation krävs (ADR 0031, 0032).
   - **en produkt med hälsofrågor** visar frågorna. Svaren skickas med en ansökan (`POST /v1/applications`), och ansökans sida öppnas: godkänd, godkänd med förbehåll, till manuell prövning eller avslag (ADR 0031). En fråga om diagnoser som besvaras med ja kräver diagnoskoderna. Prisindikationen visar vad svaren skulle ge.
 - **Policyns sida** är byggd som skadans sida (se [Designsystemet](../teknik/designsystem.md#detaljsidan)):
   - **rubriken** "Policy för Bella", med id, status och Registrera skada
   - **en rad med fakta:** djuret och försäkringstagaren som länkar, marknad, sedan när och terminen
-  - **terminen som gäller**, med produkt, premie, självrisk och försäkringsbelopp, och för den som har `limits:read` hur mycket som betalats ut detta försäkringsår, hur mycket som återstår och en stapel som visar det
+  - **terminen som gäller**, med produkt, premie, självrisk och försäkringsbelopp, livförsäkringen när terminen har den (belopp, från och till, andel efter ålder och karens), och för den som har `limits:read` hur mycket som betalats ut detta försäkringsår, hur mycket som återstår och en stapel som visar det
   - **skadorna på policyn**, med status och ersättning, för den som har `claims:read`
   - förbehåll, terminer och versioner över tid
   - i högerkolumnen förslag att svara på, åtgärderna och historiken
@@ -175,6 +176,14 @@ Den som har rätten `claims:register` kan registrera en skada, till exempel en s
 3. **Fakturan.** En rad per post med beskrivning, kategori, belopp inklusive moms och, om fakturan anger det, momsen. Summan visas under raderna.
 4. **Förhandsbedöm.** Skadan bedöms utan att sparas. Svaret visar förslaget, regler som kräver granskning eller inte är uppfyllda, och beräkningen steg för steg.
 5. **Registrera skadan.** Knappen visar det fakturerade beloppet. Skadan bedöms igen och kan beslutas automatiskt direkt. Sedan öppnas ärendet.
+
+**En livskada** (ADR 0043). När policyn har livförsäkring väljer man först vad skadan gäller: veterinärvård eller livförsäkring. För livförsäkring anges:
+- dagen djuret dog
+- diagnoskoden för orsaken
+- om det var sjukdom eller olycksfall
+- om djuret avlivades, och i så fall om veterinärens bedömning finns bifogad
+
+Det finns ingen faktura. Skadans sida visar uppgifterna, och beräkningen visar livbeloppet, avdraget för djurets ålder och ersättningen. En livskada kan rättas: dagen, diagnosen och kanalen. Orsaken och avlivningen går inte att rätta. Är de fel avvisas skadan och registreras på nytt.
 
 Appen säger vad som saknas innan något skickas. Ett skadenummer som redan används ger ett besked från API:t.
 
@@ -391,8 +400,9 @@ Produkter och regeluppsättningar har samma livscykel (ADR 0021, 0023): utkast, 
 1. **Nytt utkast.** "Nytt utkast från den här" kopierar innehållet från vald version. För en produkt föreslås nästa versionsnamn, till exempel `2026.2`. Regelversioner numreras av API:t.
 2. **Ändra.** Formuläret används för produkter och skaderegler, men det går också att växla till JSON.
    - **En produkt:** marknad och valuta, namn per språk, arter, serierna för skaderegler, tariff, prisvillkor och teckningsregler, försäkringsbeloppen, självriskerna och inställningarna för policyer. En självrisk har kod, namn, fast belopp och hur ofta det tas ut, periodens längd, rörlig procent och högre procent efter ålder. Tomma inställningar får förvalet, som visas i grått. Produktens dokument redigeras i JSON.
+     - **Livförsäkring** (ADR 0043) slås på med en ruta. Då anges livbeloppen, den högsta åldern för att lägga till livet, åldern då skyddet upphör, andra åldrar per ras, karensen vid sjukdom och andelen som betalas efter ålder, till exempel `0: 100; 6: 75; 8: 50`. Tariffen behöver livpriser för varje art innan produkten kan granskas.
    - **Skaderegler:** marknad, gränsen för automatiskt beslut, om moms ersätts, kategorier som aldrig ersätts, diagnosgrupper (en per rad, `kod = grupp`), och dagarna för komplettering.
-   - **En tariff:** marknad och valuta, grundpremier per art och försäkringsbelopp, faktorer för ålder, rasgrupp, självrisk och zon, lägsta premie och avrundning. Belopp i kronor och faktorer som decimaltal, till exempel 1,15. Tabellerna skrivs en rad per post, till exempel `dog; 60000; 3000` eller `411 = centre`.
+   - **En tariff:** marknad och valuta, grundpremier per art och försäkringsbelopp, faktorer för ålder, rasgrupp, självrisk och zon, lägsta premie, avrundning och livpriser (art; från ålder; procent av livbeloppet per år, till exempel `dog; 0; 3`). Belopp i kronor och faktorer som decimaltal, till exempel 1,15. Tabellerna skrivs en rad per post, till exempel `dog; 60000; 3000` eller `411 = centre`.
    - **Prisvillkor:** grupprabatter, kampanjkoder och den största rabatten sammanlagt, i procent.
    - **Teckningsregler:** marknad, åldersgränser och raser en per rad, hälsofrågorna med text per språk, och vad ett ja leder till: förbehåll, en person eller avslag, med skälkod. Ett förbehåll har beskrivning och undantagna diagnoser.
    - **Kontrollerna:** formuläret säger vad som är fel innan något skickas. Det som formuläret inte visar finns kvar när utkastet sparas. API:t kontrollerar innehållet mot kontraktet och produktens regler, och appen visar varje fält som är fel.

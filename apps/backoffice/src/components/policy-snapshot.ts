@@ -101,6 +101,9 @@ export class PolicySnapshot extends LitElement {
             ${row(msg('Deductible', { id: 'snapshot.deductible' }), `${formatMoney(d!.fixed, s.currency, lang)} ${this.perText(d!.per, d!.periodDays)}, ${d!.variablePercent} %`)}
             ${row(msg('Waiting period', { id: 'snapshot.waiting' }), `${s.vetCare.waitingPeriodDays} ${msg('days', { id: 'snapshot.days' })}`)}`
           : nothing}
+        ${s.life
+          ? row(msg('Life cover', { id: 'policy.life' }), `${formatMoney(s.life.sum, s.currency, lang)}, ${formatDate(s.life.coverFrom, lang)} – ${formatDate(s.life.coverTo, lang)}`)
+          : nothing}
       </dl>
       ${s.riders.length
         ? html`<p>${msg('Riders', { id: 'policy.riders' })}:</p>

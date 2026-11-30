@@ -7,6 +7,7 @@
  * cancellation, renewal) and the history.
  */
 import { LitElement, css, html, nothing } from 'lit';
+import { lifeSharesText } from '../policy-form.ts';
 import { customElement, property, state } from 'lit/decorators.js';
 import { msg, updateWhenLocaleChanges } from '@lit/localize';
 import '@awesome.me/webawesome/dist/components/badge/badge.js';
@@ -312,6 +313,11 @@ export class PolicyDetail extends LitElement {
           ${row(msg('Period', { id: 'policy.period' }), `${formatDate(t.startDate, lang)} – ${formatDate(t.endDate, lang)}`)}
           ${row(msg('Premium', { id: 'policy.premium' }), money(t.premium))} ${row(msg('Deductible', { id: 'policy.deductible' }), t.deductibleOption)}
           ${row(msg('Annual limit', { id: 'policy.annualLimit' }), money(t.vetCare.annualLimit))}
+          ${t.life
+            ? html`${row(msg('Life cover', { id: 'policy.life' }), `${money(t.life.sum)}, ${formatDate(t.life.coverFrom, lang)} – ${formatDate(t.life.coverTo, lang)}`)}
+              ${row(msg('Paid by age in years', { id: 'policy.lifeShares' }), lifeSharesText(t.life.valueByAge, msg('from', { id: 'policy.lifeFrom' })))}
+              ${row(msg('Waiting period for illness', { id: 'policy.lifeWaiting' }), `${t.life.waitingPeriodDays} ${msg('days', { id: 'snapshot.days' })}`)}`
+            : nothing}
         </dl>
         ${l
           ? html`<div class="limit">
@@ -456,6 +462,7 @@ export class PolicyDetail extends LitElement {
       { key: 'product', header: msg('Product', { id: 'policy.product' }), value: (t) => t.productVersion },
       { key: 'limit', header: msg('Annual limit', { id: 'policy.annualLimit' }), align: 'end', value: (t) => formatMoney(t.vetCare.annualLimit, t.currency, lang) },
       { key: 'deductible', header: msg('Deductible', { id: 'policy.deductible' }), value: (t) => t.deductibleOption },
+      { key: 'life', header: msg('Life cover', { id: 'policy.life' }), align: 'end', value: (t) => (t.life ? formatMoney(t.life.sum, t.currency, lang) : '–') },
       { key: 'premium', header: msg('Premium', { id: 'policy.premium' }), align: 'end', value: (t) => formatMoney(t.premium, t.currency, lang) },
     ];
   }

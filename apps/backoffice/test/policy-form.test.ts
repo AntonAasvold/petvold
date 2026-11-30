@@ -9,6 +9,11 @@ import {
   issueBody,
   issueProblems,
   latestStart,
+  ageOn,
+  lifeOpen,
+  lifePremiumOf,
+  lifeSharesText,
+  quoteBody,
   needsApplication,
   reversibleCancellation,
   withProductDefaults,
@@ -121,4 +126,18 @@ test('an animal insured on the start date: the policy, and the first day a new o
   assert.equal(insuredFrom([policy('pol_a', '2026-03-03', '2027-03-03')], '2027-03-03'), null, 'free from the day it ends');
   assert.equal(insuredFrom([policy('pol_a', '2026-03-03', '2027-03-03', 'cancelled')], '2026-11-20'), null);
   assert.equal(insuredFrom([policy('pol_a', '2026-03-03', '2027-03-03', 'active', '2026-05-01T00:00:00Z')], '2026-11-20'), null, 'a superseded version does not count');
+});
+
+test('life cover is chosen up to the entry age and goes with the quote and the policy (ADR 0043)', () => {
+  const life: ProductLike = { ...priced, content: { ...priced.content, life: { sums: [1_000_000, 2_000_000], maxEntryAgeYears: 6 } } };
+  assert.deepEqual([ageOn('2020-11-20', '2026-11-19'), ageOn('2020-11-19', '2026-11-19')], [5, 6]);
+  assert.deepEqual([lifeOpen(life, '2020-11-19', today), lifeOpen(life, '2019-11-19', today), lifeOpen(life, undefined, today), lifeOpen(priced, undefined, today)], [true, false, true, false]);
+  const f = { ...withProductDefaults(emptyIssue(today, now, { animalId: 'ani_bosse', holder: 'pty_owner001' }), life), lifeSum: 2_000_000 };
+  assert.deepEqual(issueBody(f, life).life, { sum: 2_000_000 });
+  assert.deepEqual(quoteBody(f, life).life, { sum: 2_000_000 });
+  assert.equal('life' in issueBody({ ...f, lifeSum: null }, life), false);
+  assert.deepEqual(issueProblems(f, life, today, now, '2019-11-19'), ['policy.lifeTooOld']);
+  assert.equal(lifePremiumOf([{ code: 'base', amount: 300_000 }, { code: 'rounding', amount: 300_100 }, { code: 'life', amount: 330_100 }]), 30_000);
+  assert.equal(lifePremiumOf([{ code: 'base', amount: 300_000 }]), null);
+  assert.equal(lifeSharesText([{ fromYears: 0, bp: 10_000 }, { fromYears: 6, bp: 7_500 }], 'from'), '100 % from 0, 75 % from 6');
 });

@@ -84,6 +84,10 @@ export class Waterfall extends LitElement {
 
   private stepTitle(s: Step): string {
     switch (s.key) {
+      case 'lifeSum':
+        return msg('Life cover', { id: 'policy.life' });
+      case 'lifeValue':
+        return msg('Share by age', { id: 'calc.lifeValue' });
       case 'billed':
         return msg('Billed', { id: 'calc.billed' });
       case 'nonReimbursable':
@@ -104,6 +108,10 @@ export class Waterfall extends LitElement {
   /** The rule behind the step, in a line. */
   private note(s: Step, money: (m: number) => string): string {
     switch (s.key) {
+      case 'lifeSum':
+        return msg('The sum chosen on the policy', { id: 'wf.lifeSum' });
+      case 'lifeValue':
+        return `${s.params.ageYears} ${msg('years old: the product pays', { id: 'wf.lifeValue' })} ${new Intl.NumberFormat(getLocale()).format(Number(s.params.percent))} %`;
       case 'billed':
         return msg("The clinic's invoice", { id: 'wf.billed' });
       case 'nonReimbursable':

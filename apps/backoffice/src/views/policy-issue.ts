@@ -20,7 +20,7 @@ import { IdempotencyKeys } from '../decide.ts';
 import { formatDate, formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
 import { displayName } from '../party-logic.ts';
-import { CHANNELS, answerProblems, answersBody, answersFor, applicationBody, emptyIssue, issueBody, insuredFrom, issueProblems, latestStart, needsApplication, paymentIntervalsOf, quoteBody, withProductDefaults, type AnswerForm, type IssueForm, type ProductLike } from '../policy-form.ts';
+import { CHANNELS, answerProblems, answersBody, answersFor, applicationBody, emptyIssue, issueBody, insuredFrom, issueProblems, latestStart, lifeOpen, lifePremiumOf, needsApplication, paymentIntervalsOf, quoteBody, withProductDefaults, type AnswerForm, type IssueForm, type ProductLike } from '../policy-form.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { channelLabelFor, documentLabel, problemLabel, underwritingLabel, paymentIntervalLabel } from './labels.ts';
@@ -45,7 +45,7 @@ export class PolicyIssue extends LitElement {
     return emptyIssue(today(), nowLocal(), { animalId: q.get('animal') ?? '', holder: q.get('holder') ?? '' });
   })();
   @state() private products: Product[] = [];
-  @state() private animal: { name: string; species: string; market: string } | null = null;
+  @state() private animal: { name: string; species: string; market: string; birthDate?: string } | null = null;
   /** The policyholder's animals today, to choose from instead of typing an id. */
   @state() private holderAnimals: { id: string; name: string }[] = [];
   @state() private holderName = '';
@@ -172,7 +172,7 @@ export class PolicyIssue extends LitElement {
   private async loadWho() {
     const f = this.form;
     const animal = /^ani_/.test(f.animalId) ? await this.api.GET('/v1/animals/{animalId}', { params: { path: { animalId: f.animalId.trim() } } }).then((r) => r.data ?? null, () => null) : null;
-    this.animal = animal ? { name: animal.name, species: animal.species, market: animal.market } : null;
+    this.animal = animal ? { name: animal.name, species: animal.species, market: animal.market, ...(animal.birthDate ? { birthDate: animal.birthDate } : {}) } : null;
     this.animalPolicies = animal
       ? await this.api.GET('/v1/policies', { params: { query: { animalId: animal.id } } }).then((r) => (r.data?.items ?? []) as typeof this.animalPolicies, () => [])
       : [];
@@ -293,6 +293,18 @@ export class PolicyIssue extends LitElement {
                       ${p.content.vetCare.deductibles.map((d) => html`<wa-option value=${d.code}>${d.labels?.[lang] ?? d.labels?.en ?? d.code}</wa-option>`)}
                     </wa-select>
                     <wa-input label=${msg('Campaign code (optional)', { id: 'policy.campaign' })} .value=${f.campaignCode} @input=${(e: Event) => this.set({ campaignCode: value(e) })}></wa-input>
+                    ${p.content.life
+                      ? html`<wa-select
+                          label=${msg('Life cover', { id: 'policy.life' })}
+                          value=${f.lifeSum === null ? 'none' : String(f.lifeSum)}
+                          ?disabled=${!lifeOpen(p, this.animal?.birthDate, f.startDate)}
+                          hint=${lifeOpen(p, this.animal?.birthDate, f.startDate) ? nothing : msg('The animal is older than the product allows for life cover.', { id: 'policy.lifeTooOld' })}
+                          @change=${(e: Event) => this.set({ lifeSum: value(e) === 'none' ? null : Number(value(e)) })}
+                        >
+                          <wa-option value="none">${msg('None', { id: 'policy.lifeNone' })}</wa-option>
+                          ${p.content.life.sums.map((l) => html`<wa-option value=${String(l)}>${money(l)}</wa-option>`)}
+                        </wa-select>`
+                      : nothing}
                     ${paymentIntervalsOf(p).length > 1
                       ? html`<wa-select label=${msg('Pays', { id: 'policy.paymentInterval' })} value=${f.paymentInterval} @change=${(e: Event) => this.set({ paymentInterval: value(e) })}>
                           ${paymentIntervalsOf(p).map((i) => html`<wa-option value=${i}>${paymentIntervalLabel(i)}</wa-option>`)}
@@ -366,6 +378,9 @@ export class PolicyIssue extends LitElement {
                     ${this.quote
                       ? html`<dl class="pv-dl" role="status" aria-label=${msg('Price', { id: 'policy.price' })}>
                           <div class="pv-dl__row"><dt>${msg('Base price per year', { id: 'policy.basePremium' })}</dt><dd>${money(this.quote.price.basePremium)}</dd></div>
+                          ${lifePremiumOf(this.quote.price.breakdown) !== null
+                            ? html`<div class="pv-dl__row"><dt>${msg('Of which life cover per year, before price terms', { id: 'policy.lifePremium' })}</dt><dd>${money(lifePremiumOf(this.quote.price.breakdown)!)}</dd></div>`
+                            : nothing}
                           <div class="pv-dl__row pv-dl__row--total"><dt>${msg('Premium per year', { id: 'policy.annualPremium' })}</dt><dd>${money(this.quote.price.annualPremium)}</dd></div>
                           <div class="pv-dl__row"><dt>${msg('For this term', { id: 'policy.termPremium' })} (${this.quote.startDate} – ${this.quote.endDate})</dt><dd>${money(this.quote.price.termPremium)}</dd></div>
                           ${this.quote.underwriting
@@ -407,7 +422,7 @@ export class PolicyIssue extends LitElement {
     e.preventDefault();
     const p = this.product();
     const application = !!p && needsApplication(p);
-    this.shown = [...issueProblems(this.form, p, today(), nowLocal()), ...(application ? answerProblems(this.answers) : [])];
+    this.shown = [...issueProblems(this.form, p, today(), nowLocal(), this.animal?.birthDate), ...(application ? answerProblems(this.answers) : [])];
     if (this.shown.length || !p) return;
     this.busy = 'issue';
     let created: { id: string } | undefined;

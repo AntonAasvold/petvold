@@ -172,6 +172,16 @@ export function problemLabel(id: string): string {
       return msg('Choose the default deductible.', { id: 'product.badDefaultDeductible' });
     case 'product.badWaiting':
       return msg('The waiting period is a number of days.', { id: 'product.badWaiting' });
+    case 'tariff.badLifeRates':
+      return msg('Give the life rates as species; from age; per cent, starting at 0 years for each species.', { id: 'tariff.badLifeRates' });
+    case 'product.badLifeSums':
+      return msg('Give the life sums as amounts, separated by semicolons.', { id: 'product.badLifeSums' });
+    case 'product.badLifeAges':
+      return msg('Life cover ends at a higher age than the oldest age to add it, both in whole years.', { id: 'product.badLifeAges' });
+    case 'product.badLifeBreeds':
+      return msg('Give other end ages as breed code: age, separated by semicolons.', { id: 'product.badLifeBreeds' });
+    case 'product.badLifeValue':
+      return msg('The share by age starts at 0 years, the ages rise and the share never rises.', { id: 'product.badLifeValue' });
     case 'product.badSetting':
       return msg('The policy settings are whole numbers.', { id: 'product.badSetting' });
     case 'tariff.badBase':
@@ -338,6 +348,10 @@ export function problemLabel(id: string): string {
       return msg('Give the time as HH:MM, e.g. 02:30.', { id: 'jobs.badTime' });
     case 'register.needPolicy':
       return msg('Fetch the policy first.', { id: 'register.needPolicy' });
+    case 'register.needDeathDate':
+      return msg('Give the day the animal died.', { id: 'register.needDeathDate' });
+    case 'policy.lifeTooOld':
+      return msg('The animal is older than the product allows for life cover.', { id: 'policy.lifeTooOld' });
     case 'register.needDates':
       return msg('Give the first and last day of treatment.', { id: 'register.needDates' });
     case 'register.datesOrder':

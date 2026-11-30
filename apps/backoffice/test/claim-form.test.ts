@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claimFormProblems, emptyLine, linesTotal, toClaimInput, type ClaimForm } from '../src/claim-form.ts';
+import { claimFormProblems, correctionBody, emptyLife, emptyLine, formFromClaim, linesTotal, toClaimInput, type ClaimForm } from '../src/claim-form.ts';
 
 const policy = { id: 'pol_bella', market: 'SE', animalId: 'ani_bella', currency: 'SEK' };
 const form = (o: Partial<ClaimForm> = {}): ClaimForm => ({
+  kind: 'vet-care',
+  life: emptyLife(),
   channel: 'customer',
   treatmentFrom: '2026-11-10',
   treatmentTo: '2026-11-12',
@@ -77,4 +79,15 @@ test('a reopened claim waits for a decision, and a correction needs an open clai
   assert.equal(mayCorrect(me, 'awaiting-approval'), false);
   assert.equal(mayCorrect(me, 'withdrawn'), false);
   assert.equal(mayCorrect({ ...me, permissions: [] }, 'decided'), false);
+});
+
+test('a life claim has the day it died, no invoice, and the vet statement only when it was put down (ADR 0043)', () => {
+  const life = form({ kind: 'life', treatmentTo: '', lines: [], life: { cause: 'accident', euthanized: false, vetStatement: true } });
+  assert.deepEqual(claimFormProblems(life, policy, '2026-11-17'), []);
+  const body = toClaimInput(life, policy);
+  assert.deepEqual([body.treatmentFrom, body.treatmentTo, body.lines, body.kind, body.life], ['2026-11-10', '2026-11-10', [], 'life', { cause: 'accident', euthanized: false, vetStatement: false }]);
+  assert.deepEqual(claimFormProblems({ ...life, treatmentFrom: '', diagnosisCode: '' }, policy, '2026-11-17'), ['register.needDeathDate', 'register.needDiagnosis']);
+  const stored = formFromClaim({ ...body, kind: 'life', life: { cause: 'illness', euthanized: true, vetStatement: true } });
+  assert.equal(stored.kind, 'life');
+  assert.equal('lines' in correctionBody(stored, policy, 'Wrong day', 1), false, 'a life claim has no lines to correct');
 });

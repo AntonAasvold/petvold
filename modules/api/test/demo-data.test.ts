@@ -17,6 +17,8 @@ test('months of customers, policies, claims, invoices and payments, the same for
   const a = await run(7);
   assert.ok(a.sum.customers > 20 && a.sum.policies > 20, JSON.stringify(a.sum));
   assert.ok(a.sum.claims > 0 && a.sum.payments > 0, JSON.stringify(a.sum));
+  // Some dogs have life cover (ADR 0043), on the product priced by hand.
+  assert.ok(a.sum.lifePolicies > 0, JSON.stringify(a.sum));
   // Decided claims are paid out; none waits for long.
   const payouts = await a.inst.deps.payments!.payouts();
   assert.ok(payouts.length > 0 && payouts.filter((p) => p.status === 'paid').length >= payouts.length - 3, JSON.stringify(payouts.map((p) => p.status)));
@@ -50,4 +52,20 @@ test('the random numbers are the same for a seed', () => {
   const xs = Array.from({ length: 5 }, () => r1());
   assert.deepEqual(Array.from({ length: 5 }, () => r2()), xs);
   assert.ok(xs.every((x) => x >= 0 && x < 1));
+});
+
+test('a dog with life cover dies: the life claim is decided, paid out and the policy ends (ADR 0043)', async () => {
+  const clock = new DemoClock('2026-06-01T06:00:00.000Z');
+  const inst = await compose({ databases: {}, engineVersion: 'test', clock, ids: demoIds(5), payments: { fake: { secret: SECRET, markets: [{ market: 'SE', currency: 'SEK' }] }, newPayeeHoldDays: 2 } });
+  const sum = await runDemo(inst, clock, { from: '2026-06-01', to: '2026-08-31', seed: 5, customersPerDay: 0.6, bankSecret: SECRET, lifeDeathChance: 0.05 });
+  assert.ok(sum.lifeClaims > 0, JSON.stringify(sum));
+  const service = inst.deps.service;
+  const all = await Promise.all((await service.listClaims()).map((c) => service.getClaim(c.id)));
+  const life = all.filter((c) => c.kind === 'life');
+  assert.equal(life.length, sum.lifeClaims);
+  assert.ok(life.every((c) => c.lines.length === 0));
+  // Decided, and the payouts ordered.
+  const decided = (await Promise.all(life.map((c) => service.getDecisions(c.id)))).filter((d) => d.length > 0);
+  assert.ok(decided.length > 0 && decided.every((d) => d.at(-1)!.payout > 0), JSON.stringify(decided.map((d) => d.at(-1)!.payout)));
+  assert.equal(inst.relay.deadLetters().length, 0);
 });

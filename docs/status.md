@@ -17,10 +17,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Scenarierna uppdaterade, PR #193: demotjänsten i förberedelserna och efter varje scenario, scenario 6 för pengarna och 7 för fyra ögon, och en ny mätning av vad som saknas i back office (23 av 198 operationer).
 - Livförsäkring, steg F4a, PR #194 (ADR 0043): ett valfritt moment i produkten med belopp, åldersgränser, avtrappning och karens. Tariffen prissätter det (`lifeRates`), och policyn får ett livbelopp vid tecknande som följer med vid förnyelse tills djuret fyllt åldern. Migration 0072.
 - Livförsäkring, steg F4b, PR #195: livskadan (`kind: life`) bedöms med skydd på dödsdagen, karens vid sjukdom och veterinärens bedömning vid avlivning. Ersättningen är beloppet gånger andelen för åldern, utan självrisk och utan att röra veterinärvårdens försäkringsbelopp. Migration 0073.
+- Livförsäkring, steg F4c, PR #NN: livet i back office: tecknandet, policyns sida, produkt- och tariffformulären, och registrering av en livskada med vattenfall. I demodatan tecknar en del unga hundar liv, och någon får en livskada.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
-2. Livförsäkring, steg F4c: livet i back office (tecknande, policyns sida, produktformuläret och registrering av en livskada) och i demons testdata.
+2. Livförsäkring, steg F4d: ändra livet under termen (ta bort, sänka, lägga till och höja, med egen karens).
 3. ADR 0042, steg 7d: bankdagar, medgivanden och betalarnummer, när ADR:en är beslutad.
 
 **Öppet**

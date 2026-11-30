@@ -19,6 +19,8 @@ import noticeTexts from '../seed/demo-notice-texts.json' with { type: 'json' };
 import chartOfAccounts from '../seed/demo-chart-of-accounts.json' with { type: 'json' };
 
 export interface DemoOptions {
+  /** The chance a day that a dog with life cover dies (ADR 0043). Default 1/600; a test sets more. */
+  lifeDeathChance?: number;
   /** The first day, e.g. six months before `to`. */
   from: string;
   /** The last day, usually today. */
@@ -52,6 +54,9 @@ export interface DemoSummary {
   approvals: number;
   changes: number;
   cancellations: number;
+  /** Policies with life cover, and life claims (ADR 0043). */
+  lifePolicies: number;
+  lifeClaims: number;
   payments: number;
   payouts: number;
   writeOffs: number;
@@ -159,6 +164,9 @@ interface Dog {
   startDate?: string;
   /** The products' deductibles are standard (the default) and high. */
   deductible?: 'standard' | 'high';
+  birthDate?: string;
+  /** Issued on the product with life cover, with a sum (ADR 0043). Its premium is given by hand. */
+  life?: boolean;
 }
 
 interface Bank {
@@ -178,8 +186,11 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
   const chance = (p: number) => rnd() < p;
   const between = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
+  // Life cover has its own stream, so that the rest of the demo stays the same for a seed.
+  const lifeRnd = random(o.seed + 7919);
+  const lifeChance = (p: number) => lifeRnd() < p;
   const log = o.log ?? (() => {});
-  const sum: DemoSummary = { days: 0, customers: 0, dogs: 0, policies: 0, applications: 0, claims: 0, decisions: 0, approvals: 0, changes: 0, cancellations: 0, payments: 0, payouts: 0, writeOffs: 0, notices: 0 };
+  const sum: DemoSummary = { days: 0, customers: 0, dogs: 0, policies: 0, applications: 0, claims: 0, decisions: 0, approvals: 0, changes: 0, cancellations: 0, lifePolicies: 0, lifeClaims: 0, payments: 0, payouts: 0, writeOffs: 0, notices: 0 };
 
   const app = createApp({ ...inst.deps, auth: demoAuthenticator() });
   let key = 0;
@@ -300,7 +311,7 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
           identifiers: [{ type: 'microchip', value: `752098${String(o.seed % 1000).padStart(3, '0')}${String(dogs.length + household.length + 1).padStart(6, '0')}` }],
           owner: { partyId: party.id, from: birth > addDays(day, -60) ? birth : addDays(birth, 60) },
         });
-        household.push({ animalId: animal.id, partyId: party.id });
+        household.push({ animalId: animal.id, partyId: party.id, birthDate: birth });
         sum.dogs++;
       }
       const group = household.length > 1 && chance(0.6) ? await must('POST', '/v1/policy-groups', 'dev-all', { market: 'SE', kind: 'household', holderPartyId: party.id }) : null;
@@ -309,7 +320,31 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
         const startDate = addDays(day, between(0, 10));
         const acceptance = { channel: pick(['web', 'app', 'phone']), reference: `demo-${dog.animalId}`, acceptedAt: clock.now() };
         const paymentInterval = pick(['year', 'quarter', 'month', 'month', 'month']);
-        if (chance(0.8)) {
+        // Some young dogs get the product with life cover (ADR 0043): to 6 years on the start day.
+        const lifeSum = ageYears(dog.birthDate!, startDate) <= 6 && lifeChance(0.25) ? [1_000_000, 2_000_000, 3_000_000][Math.floor(lifeRnd() * 3)]! : null;
+        if (lifeSum !== null && !group) {
+          // No tariff: the premium is given by hand, vet care and life together.
+          const premium = (36 + Math.floor(lifeRnd() * 25)) * 10_000 + Math.round((lifeSum * 0.03) / 100) * 100;
+          const r = await call('POST', '/v1/policies', 'dev-all', {
+            market: 'SE',
+            animalId: dog.animalId,
+            policyholderPartyId: dog.partyId,
+            productVersion: 'SE-HUND-VV-LIV@2026.2',
+            startDate,
+            acceptance,
+            paymentInterval,
+            life: { sum: lifeSum },
+            premium: { amount: premium, currency: 'SEK' },
+          });
+          if (r.status >= 300) throw new Error(`Issuing with life cover gave ${r.status}: ${JSON.stringify(r.body)}`);
+          dog.policyId = r.body.id;
+          dog.issuedOn = day;
+          dog.startDate = startDate;
+          dog.deductible = 'standard';
+          dog.life = true;
+          sum.policies++;
+          sum.lifePolicies++;
+        } else if (chance(0.8)) {
           const r = await call('POST', '/v1/policies', 'dev-all', {
             market: 'SE',
             animalId: dog.animalId,
@@ -406,6 +441,37 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
       if (!r.body.decision) pendingDecisions.set(r.body.claim.id, { on: addDays(day, between(1, 5)), proposed: r.body.assessment.proposedOutcome });
     }
 
+    // Now and then a dog with life cover dies of an illness, after the waiting period (ADR 0043).
+    // Mostly it is put down, with the vet's assessment attached; without it, a handler decides.
+    for (const dog of dogs) {
+      if (!dog.life || !dog.policyId || !dog.startDate || addDays(dog.startDate, 35) > day || !lifeChance(o.lifeDeathChance ?? 1 / 600)) continue;
+      at(11);
+      const euthanized = lifeChance(0.8);
+      const died = addDays(day, -Math.floor(lifeRnd() * 3));
+      const r = await call('POST', '/v1/claims', 'dev-all', {
+        policyId: dog.policyId,
+        animalId: dog.animalId,
+        market: 'SE',
+        currency: 'SEK',
+        channel: 'customer',
+        treatmentFrom: died,
+        treatmentTo: died,
+        diagnosisCode: 'GI-ENTERIT',
+        lines: [],
+        kind: 'life',
+        life: { cause: 'illness', euthanized, vetStatement: euthanized && lifeChance(0.85) },
+      });
+      if (r.status >= 300) throw new Error(`The life claim for ${dog.policyId} gave ${r.status}: ${JSON.stringify(r.body)}`);
+      sum.claims++;
+      sum.lifeClaims++;
+      if (!r.body.decision) pendingDecisions.set(r.body.claim.id, { on: addDays(day, between(1, 5)), proposed: r.body.assessment.proposedOutcome });
+      // The need has ceased: the policy ends after the day the dog died, which the cover still holds.
+      const c = await call('POST', `/v1/policies/${dog.policyId}/cancellations`, 'dev-all', { reason: 'need-ceased', receivedOn: day, effectiveDate: addDays(died, 1), note: 'The dog has died.' });
+      if (c.status < 300) sum.cancellations++;
+      dog.policyId = undefined;
+      dog.life = false;
+    }
+
     // A handler decides; above the handler's limit, an approver approves.
     for (const [id, { on, proposed }] of pendingDecisions) {
       if (on > day) continue;
@@ -437,7 +503,8 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
     // Now and then a customer changes the deductible, regrets or the need ceases.
     for (const dog of dogs) {
       if (!dog.policyId || !dog.startDate || dog.startDate > day) continue;
-      if (chance(1 / 900)) {
+      // A policy priced by hand needs the premium with a change; the demo leaves those be.
+      if (chance(1 / 900) && !dog.life) {
         at(14);
         const deductible = dog.deductible === 'high' ? 'standard' : 'high';
         const r = await call('POST', `/v1/policies/${dog.policyId}/changes`, 'dev-all', { from: addDays(day, 1), vetCare: { deductible }, reason: 'The customer chose another deductible.' });
@@ -552,6 +619,12 @@ function weighted<T extends { weight: number }>(xs: readonly T[], rnd: () => num
   let r = rnd() * xs.reduce((s, x) => s + x.weight, 0);
   for (const x of xs) if ((r -= x.weight) < 0) return x;
   return xs[xs.length - 1]!;
+}
+
+/** Age in whole years on a day. */
+function ageYears(birthDate: string, day: string): number {
+  const years = Number(day.slice(0, 4)) - Number(birthDate.slice(0, 4));
+  return day.slice(5) < birthDate.slice(5) ? years - 1 : years;
 }
 
 function daysBetween(a: string, b: string): number {

@@ -260,6 +260,57 @@ export class ProductContentForm extends LitElement {
       </fieldset>
 
       <fieldset>
+        <legend>${msg('Life cover', { id: 'policy.life' })}</legend>
+        <wa-checkbox .checked=${f.life.enabled} @change=${(e: Event) => this.set({ life: { ...f.life, enabled: (e.target as HTMLInputElement).checked } })}
+          >${msg('The customer may add life cover', { id: 'product.lifeEnabled' })}</wa-checkbox
+        >
+        ${f.life.enabled
+          ? html`<p class="pv-note">${msg('The tariff needs life rates for every species before review.', { id: 'product.lifeTariff' })}</p>
+              <div class="row">
+                <wa-input
+                  label=${msg('Life sums', { id: 'product.lifeSums' })}
+                  hint=${msg('In the currency, separated by semicolons, e.g. 10 000; 20 000', { id: 'product.lifeSumsHint' })}
+                  .value=${f.life.sums}
+                  @input=${(e: Event) => this.set({ life: { ...f.life, sums: value(e) } })}
+                ></wa-input>
+                <wa-input
+                  type="number"
+                  label=${msg('Oldest age to add it, years', { id: 'product.lifeEntryAge' })}
+                  .value=${f.life.maxEntryAgeYears}
+                  @input=${(e: Event) => this.set({ life: { ...f.life, maxEntryAgeYears: value(e) } })}
+                ></wa-input>
+                <wa-input
+                  type="number"
+                  label=${msg('Ends at the age of, years', { id: 'product.lifeEndsAt' })}
+                  .value=${f.life.endsAtAgeYears}
+                  @input=${(e: Event) => this.set({ life: { ...f.life, endsAtAgeYears: value(e) } })}
+                ></wa-input>
+                <wa-input
+                  type="number"
+                  label=${msg('Waiting period for illness, days', { id: 'product.lifeWaiting' })}
+                  .value=${f.life.waitingPeriodDays}
+                  @input=${(e: Event) => this.set({ life: { ...f.life, waitingPeriodDays: value(e) } })}
+                ></wa-input>
+              </div>
+              <div class="row">
+                <wa-input
+                  label=${msg('Paid by age', { id: 'product.lifeValue' })}
+                  hint=${msg('Age in years: per cent, from 0 and never rising, e.g. 0: 100; 6: 75; 8: 50', { id: 'product.lifeValueHint' })}
+                  .value=${f.life.valueByAge}
+                  @input=${(e: Event) => this.set({ life: { ...f.life, valueByAge: value(e) } })}
+                ></wa-input>
+                <wa-input
+                  class="mono"
+                  label=${msg('Other end ages by breed (optional)', { id: 'product.lifeBreeds' })}
+                  hint=${msg('Breed code: age, e.g. dog-great-dane: 8', { id: 'product.lifeBreedsHint' })}
+                  .value=${f.life.endsAtAgeByBreed}
+                  @input=${(e: Event) => this.set({ life: { ...f.life, endsAtAgeByBreed: value(e) } })}
+                ></wa-input>
+              </div>`
+          : nothing}
+      </fieldset>
+
+      <fieldset>
         <legend>${msg('Policies', { id: 'nav.policies' })}</legend>
         <p class="pv-note">${msg('Empty fields get the default, shown in grey.', { id: 'product.defaults' })}</p>
         <div class="settings">
@@ -483,6 +534,13 @@ export class TariffContentForm extends LitElement {
           f.ageBands,
           5,
           (v) => this.set({ ageBands: v }),
+        )}
+        ${table(
+          msg('Life cover', { id: 'policy.life' }),
+          msg('One per line: species; from age in years; per cent of the life sum a year, e.g. dog; 0; 3. Empty: the tariff does not price life cover.', { id: 'tariff.lifeRatesHint' }),
+          f.lifeRates,
+          4,
+          (v) => this.set({ lifeRates: v }),
         )}
       </fieldset>
       <fieldset>
