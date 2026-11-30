@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, type AcceptedDocument, type ApplicationInput, type IssueInput, type ProductOffer } from '../src/index.ts';
+import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, lifeTermsFor, type AcceptedDocument, type ApplicationInput, type IssueInput, type ProductOffer } from '../src/index.ts';
 import { underwrite } from '@petvold/underwriting-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { TARIFF } from '@petvold/pricing-core/fixtures';
@@ -888,4 +888,91 @@ test('an application keeps the documents, and a person\'s acceptance of it issue
   const d = await s.decideApplication(a.id, { outcome: 'accept', note: 'The symptoms were a cold' }, 'uw');
   const tx = (await s.transactions(d.policyId!))[0]!;
   assert.deepEqual(tx.issue?.acceptance, a.acceptance);
+});
+
+// Life cover (ADR 0043) -------------------------------------------------------------------
+
+const LIFE = {
+  sums: [1_000_000, 2_000_000, 3_000_000],
+  maxEntryAgeYears: 6,
+  endsAtAgeYears: 10,
+  endsAtAgeByBreed: { 'dog-great-dane': 8 },
+  valueByAge: [
+    { fromYears: 0, bp: 10_000 },
+    { fromYears: 6, bp: 7_500 },
+    { fromYears: 8, bp: 5_000 },
+  ],
+  waitingPeriodDays: 30,
+};
+
+function lifeSetup(birthDate: string, breed = 'dog-labrador-retriever') {
+  let now = '2026-03-20T10:00:00.000Z';
+  let n = 0;
+  const store = new InMemoryPolicyStore();
+  const s = new PolicyService({
+    store,
+    products: {
+      offer: async () => offer({ tariffSeries: 'SE-HUND-TARIFF', life: LIFE, vetCareTermsFor: (c) => ({ ...vetCare, annualLimit: c.annualLimit ?? 6_000_000, deductibleOption: c.deductible ?? 'standard' }) }),
+      versionOnSale: async () => 'SE-HUND@1',
+    },
+    animals: { get: async () => ({ market: 'SE', species: 'dog', breed, birthDate }) },
+    parties: { marketOf: async () => 'SE', postalCodeOf: async () => '111 22' },
+    tariffs: { tariffInForce: async (series) => ({ content: TARIFF, ref: { series, version: 1, checksum: 't' } }), priceTermsInForce: async () => null },
+    clock: { now: () => now },
+    ids: { next: (p) => `${p}_${++n}` },
+  });
+  const issue = (o: Partial<IssueInput> = {}) =>
+    s.issue({ market: 'SE', animalId: 'ani_rex', policyholderPartyId: 'pty_anna', productVersion: 'SE-HUND@1', startDate: '2026-04-01', acceptance: { channel: 'web', acceptedAt: now }, ...o }, by);
+  return { s, store, issue, at: (t: string) => (now = t) };
+}
+
+test('life cover is chosen at issue, priced with the tariff and carried in the event (ADR 0043)', async () => {
+  // Rex is 2: 3 % of 20 000 kr = 600 kr a year on top of vet care.
+  const { s, store, issue } = lifeSetup('2024-03-01');
+  const without = await issue({ animalId: 'ani_a' });
+  const p = await issue({ animalId: 'ani_b', life: { sum: 2_000_000 } });
+  const t = p.terms[0]!;
+  assert.deepEqual(t.life, { sum: 2_000_000, coverFrom: '2026-04-01', coverTo: '2027-04-01', endsAtAgeYears: 10, waitingPeriodDays: 30, valueByAge: LIFE.valueByAge });
+  assert.equal(t.premium - without.terms[0]!.premium, 60_000);
+  assert.deepEqual(t.pricing?.result.facts.life, { sum: 2_000_000, rateBp: 300, days: 365, annual: 60_000 });
+  const issued = (await store.pendingEvents(100)).filter((e) => e.type === 'policy.issued').at(-1)!;
+  assert.deepEqual(issued.data.life, { sum: { amount: 2_000_000, currency: 'SEK' }, coverFrom: '2026-04-01', coverTo: '2027-04-01' });
+  assert.equal((await s.quote({ market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-04-01', animalId: 'ani_b', policyholderPartyId: 'pty_anna', life: { sum: 2_000_000 } })).price.termPremium, t.premium);
+  await rejects(issue({ animalId: 'ani_c', life: { sum: 1_500_000 } }), 'validation', /no life sum 1500000/);
+});
+
+test('life cover is not added after the entry age, and ends the day the animal reaches the age (ADR 0043)', async () => {
+  await rejects(lifeSetup('2019-03-01').issue({ life: { sum: 1_000_000 } }), 'validation', /up to 6 years; the animal is 7/);
+  // A great dane ends at 8: in the term from April 2027 it turns 8 on 15 August, and the cover ends then.
+  assert.deepEqual(lifeTermsFor(LIFE, { breed: 'dog-great-dane', birthDate: '2019-08-15' }, 1_000_000, '2027-04-01', '2028-04-01', '2026-04-01'), {
+    sum: 1_000_000,
+    coverFrom: '2026-04-01',
+    coverTo: '2027-08-15',
+    endsAtAgeYears: 8,
+    waitingPeriodDays: 30,
+    valueByAge: LIFE.valueByAge,
+  });
+  assert.equal(lifeTermsFor(LIFE, { birthDate: '2016-04-01' }, 1_000_000, '2026-04-01', '2027-04-01'), 'too-old');
+});
+
+test('a renewal keeps the life sum and its waiting period start, and drops it once the animal has reached the age (ADR 0043)', async () => {
+  const { s, store, issue, at } = lifeSetup('2020-06-01');
+  const p = await issue({ life: { sum: 3_000_000 } });
+  // At 6 the cover runs the whole term; the renewal from April 2027 keeps it to 1 June 2030, when Rex turns 10.
+  at('2027-02-20T03:00:00.000Z');
+  await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
+  const t2 = (await s.get(p.id)).terms[1]!;
+  assert.deepEqual([t2.life?.sum, t2.life?.coverFrom, t2.life?.coverTo], [3_000_000, '2026-04-01', '2028-04-01']);
+  const renewed = (await store.pendingEvents(100)).find((e) => e.type === 'policy.renewed')!;
+  assert.deepEqual(renewed.data.life, { sum: { amount: 3_000_000, currency: 'SEK' }, coverFrom: '2026-04-01', coverTo: '2028-04-01' });
+  for (const year of [2028, 2029, 2030]) {
+    at(`${year}-02-20T03:00:00.000Z`);
+    await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
+  }
+  const terms = (await s.get(p.id)).terms;
+  // 2029–2030 ends at the birthday on 1 June 2030; from April 2030 Rex is 9 and the cover ends within the term.
+  assert.deepEqual(terms.map((t) => t.life?.coverTo ?? null), ['2027-04-01', '2028-04-01', '2029-04-01', '2030-04-01', '2030-06-01']);
+  at('2031-02-20T03:00:00.000Z');
+  await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
+  assert.equal((await s.get(p.id)).terms.at(-1)!.life, undefined, 'Rex is 10: no life cover in the new term');
 });

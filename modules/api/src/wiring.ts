@@ -44,6 +44,7 @@ export function productPort(products: ProductService): ProductPort {
         ...(v.content.underwritingSeries ? { underwritingSeries: v.content.underwritingSeries } : {}),
         ...(v.content.documents?.length ? { documents: v.content.documents.map((x) => ({ type: x.type, language: x.language, sha256: x.sha256 })) } : {}),
         vetCareTermsFor: (choice) => ({ ...vetCareTermsFor(v, choice), deductibleOption: choice.deductible ?? v.content.vetCare.defaultDeductible }),
+        ...(v.content.life ? { life: structuredClone(v.content.life) } : {}),
       };
     },
     async versionOnSale(product, onDate) {

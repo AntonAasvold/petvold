@@ -88,6 +88,16 @@ För en produkt med tariff räknas premien av Petvold när en policy tecknas, ä
 - **Manuellt pris:** en premie som skiljer sig från tariffens kräver rättigheten `policies:price-override` (rollen `underwriter`) och `priceOverride.reason`. Det beräknade priset sparas bredvid (`pricing.override.computedPremium`). En premie som är lika med tariffens behöver ingen motivering.
 - **En produkt utan tariff** kräver premien från anroparen, som tidigare.
 
+## Livförsäkringens premie
+
+En policy med livförsäkring (ADR 0043) betalar en andel av livbeloppet per år, efter djurets ålder på termens första dag (`lifeRates`):
+- **Avrundning:** andelen avrundas till `roundTo`.
+- **Prisvillkoren:** livets premie läggs till veterinärvårdens innan prisvillkoren, så att en rabatt gäller hela premien.
+- **Ett skydd som upphör under termen,** för att djuret fyller åldern, betalas bara för sina dagar.
+- **Underlaget:** `breakdown` har ett steg `life`, och `facts.life` har beloppet, andelen, dagarna och årspremien.
+
+**Exempel med exempeltariffen:** en hund på två år med 20 000 kr i liv betalar 3 % av beloppet, alltså 600 kr om året utöver veterinärvården. En hund på sju år betalar 4,5 %, alltså 900 kr.
+
 ## Vad priset sparar
 
 Priset sparar inte postnumret, bara zonen (GDPR artikel 5.1 c). Svaret har:
@@ -111,6 +121,7 @@ En tariffversion skapas med `POST /v1/rule-sets/{serie}/versions` och `calculati
 | `zones`, `defaultZone`, `zoneFactors` | Postnummerprefix till zon, förvald zon, och faktor per zon |
 | `minimumAnnual` | Lägsta premie per år |
 | `roundTo` | Avrundning, till exempel `100` för hela kronor |
+| `lifeRates` | Livförsäkringens premie: `species`, `fromYears` och `bp`, en andel av livbeloppet per år efter ålder. Varje art måste börja på 0 år. Utelämnad: tariffen prissätter inte livet. |
 
 Faktorer anges i baspunkter, där 10 000 betyder 1,0.
 

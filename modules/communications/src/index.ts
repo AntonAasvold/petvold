@@ -306,6 +306,8 @@ export interface TermView {
   vetCare: unknown;
   deductibleOption: string;
   riders: { description: string; diagnosisCodes: string[]; validFrom: ISODate }[];
+  /** Life cover in the term (ADR 0043). */
+  life?: { sum: number; coverFrom: ISODate; coverTo: ISODate };
 }
 
 export interface PolicyView {
@@ -805,7 +807,17 @@ export class CommunicationsService {
           animalId: p.animalId,
           ...termContent(term),
           changes,
-          ...(previous ? { previous: { productVersion: previous.productVersion, premium: { amount: previous.premium, currency: previous.currency }, vetCare: structuredClone(previous.vetCare), deductibleOption: previous.deductibleOption } } : {}),
+          ...(previous
+            ? {
+                previous: {
+                  productVersion: previous.productVersion,
+                  premium: { amount: previous.premium, currency: previous.currency },
+                  vetCare: structuredClone(previous.vetCare),
+                  deductibleOption: previous.deductibleOption,
+                  ...(previous.life ? { life: { sum: { amount: previous.life.sum, currency: previous.currency } } } : {}),
+                },
+              }
+            : {}),
         },
       };
     }
@@ -1067,10 +1079,11 @@ function termContent(t: TermView): Record<string, unknown> {
     vetCare: structuredClone(t.vetCare),
     deductibleOption: t.deductibleOption,
     riders: t.riders.map((r) => ({ description: r.description, diagnosisCodes: [...r.diagnosisCodes], validFrom: r.validFrom })),
+    ...(t.life ? { life: { sum: { amount: t.life.sum, currency: t.currency }, coverTo: t.life.coverTo } } : {}),
   };
 }
 
-/** What changed at renewal: the product version, the premium, the vet care terms or the riders. */
+/** What changed at renewal: the product version, the premium, the vet care terms, the riders or the life cover (its sum, or that it ended). */
 function changesBetween(a: TermView, b: TermView): string[] {
   const same = (x: unknown, y: unknown) => JSON.stringify(sorted(x)) === JSON.stringify(sorted(y));
   const riders = (t: TermView) => t.riders.map((r) => ({ d: r.description, c: [...r.diagnosisCodes].sort() }));
@@ -1079,6 +1092,7 @@ function changesBetween(a: TermView, b: TermView): string[] {
     ...(a.premium !== b.premium || a.currency !== b.currency ? ['premium'] : []),
     ...(!same(a.vetCare, b.vetCare) || a.deductibleOption !== b.deductibleOption ? ['vet-care'] : []),
     ...(!same(riders(a), riders(b)) ? ['riders'] : []),
+    ...(a.life?.sum !== b.life?.sum ? ['life'] : []),
   ];
 }
 

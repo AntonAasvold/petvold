@@ -68,6 +68,18 @@ Termens längd kommer från produkten (`policy.termMonths`, förval 12 månader)
 
 **Exempel:** Anna betalar 3 650 kr om året. 1 juni byter hon till högre självrisk för 2 920 kr om året. 183 av termens 365 dagar är kvar, så hon får tillbaka 366 kr.
 
+## Livförsäkring
+
+En produkt med livförsäkring (ADR 0043) låter kunden välja ett livbelopp när policyn tecknas: `"life": { "sum": 2000000 }` på `POST /v1/policies`, `POST /v1/applications` och `POST /v1/quotes`.
+- **Livbeloppet** måste vara ett av produktens `life.sums`. Annars blir svaret `422`.
+- **Åldern:** djuret får inte vara äldre än `life.maxEntryAgeYears` på startdagen.
+- **Termen sparar livet** som `life` med `sum`, `coverFrom` (dagen det lades till, som karensen räknas från) och `coverTo`. `coverTo` är termens slut, eller dagen djuret fyller `life.endsAtAgeYears` om den kommer före. Villkoren för avtrappning och karens kopieras från produkten.
+- **Premien** innehåller livets del ([Pris](pris.md#livförsäkringens-premie)).
+- **Händelserna** `policy.issued` och `policy.renewed` har `life` med beloppet, `coverFrom` och `coverTo`.
+- **Förnyelse:** livet följer med med samma belopp och samma `coverFrom`. Har djuret fyllt åldern före den nya termen följer det inte med, och förnyelsebeskedet listar `life` bland ändringarna.
+
+*Inte byggt än:* att ändra livet under termen, och livskadan.
+
 ## Förnyelse
 
 En policy förnyas på samma villkor om ingen har sagt upp den (FAL 3 kap. 4 §).

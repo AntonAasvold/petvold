@@ -34,6 +34,26 @@ export interface VetCareCover {
   waitingPeriodDays: number;
 }
 
+/**
+ * Life cover (ADR 0043): a one-off payment if the animal dies or must be put
+ * down because of illness or an accident, before it reaches an age. Optional:
+ * the customer chooses a sum, or none.
+ */
+export interface LifeCover {
+  /** The sums to choose from, in the product's currency. */
+  sums: MinorUnits[];
+  /** The oldest age in whole years on the day life cover is added. */
+  maxEntryAgeYears: number;
+  /** The cover ends the day the animal reaches this age. */
+  endsAtAgeYears: number;
+  /** Another age for some breeds, by breed code. */
+  endsAtAgeByBreed?: Record<string, number>;
+  /** The share of the sum paid, by the animal's age in whole years on the day it died. Starts at 0, never rises. */
+  valueByAge: { fromYears: number; bp: number }[];
+  /** Days from the day the cover was added before an illness gives a payment. An accident has none. */
+  waitingPeriodDays: number;
+}
+
 /** How the product's policies behave over time (ADR 0029). Each has a default. */
 export interface PolicySettings {
   /**
@@ -134,6 +154,8 @@ export interface ProductContent {
   /** The underwriting rules series for new policies (ADR 0031). Omitted: every application is accepted. */
   underwritingSeries?: string;
   vetCare: VetCareCover;
+  /** Life cover (ADR 0043). Omitted: the product has none. */
+  life?: LifeCover;
   policy?: PolicySettings;
   /** How the premium is paid (ADR 0040). */
   billing?: BillingSettings;
@@ -214,7 +236,7 @@ export interface ProductDeps {
   tariffProblems?(
     series: string,
     onDate: ISODate,
-    product: { market: string; currency: string; species: string[]; annualLimits: number[]; deductibleOptions: string[] },
+    product: { market: string; currency: string; species: string[]; annualLimits: number[]; deductibleOptions: string[]; life?: boolean },
   ): Promise<string[] | null>;
   /** What is wrong with the price terms in force on the date for the product. null: none in force. */
   priceTermsProblems?(series: string, onDate: ISODate, product: { market: string; currency: string }): Promise<string[] | null>;
@@ -375,6 +397,7 @@ export class ProductService {
         species: c.species,
         annualLimits: c.vetCare.annualLimits,
         deductibleOptions: c.vetCare.deductibles.map((d) => d.code),
+        ...(c.life ? { life: true } : {}),
       });
       if (problems === null) throw new CatalogError('validation', `The tariff series ${tariff} has no published version in force on ${v.salesFrom}`);
       if (problems.length) throw new CatalogError('validation', `The tariff series ${tariff} does not cover the product: ${problems.join('; ')}`);
@@ -458,6 +481,7 @@ export class ProductService {
       validateDeductible(o.code, o.terms, fail);
     }
     if (!codes.has(vc.defaultDeductible)) fail('defaultDeductible must be one of the deductible options');
+    if (c.life !== undefined) validateLife(c.life, fail);
     const ps = c.policy;
     if (ps !== undefined) {
       if (ps.midTermCancellation !== undefined && !['term-end', 'immediate'].includes(ps.midTermCancellation)) {
@@ -584,4 +608,32 @@ export class InMemoryProductStore implements ProductStore {
 
 function bySales(a: ProductVersion, b: ProductVersion): number {
   return a.salesFrom < b.salesFrom ? -1 : a.salesFrom > b.salesFrom ? 1 : a.version < b.version ? -1 : a.version > b.version ? 1 : 0;
+}
+
+function validateLife(l: LifeCover, fail: (m: string) => never): void {
+  const years = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 40;
+  if (!Array.isArray(l.sums) || l.sums.length === 0 || !l.sums.every((n) => Number.isSafeInteger(n) && n > 0)) fail('life.sums must be a non-empty list of positive integers');
+  if (new Set(l.sums).size !== l.sums.length) fail('A life sum is listed twice');
+  if (!years(l.maxEntryAgeYears)) fail('life.maxEntryAgeYears must be 0-40');
+  if (!years(l.endsAtAgeYears) || l.endsAtAgeYears <= l.maxEntryAgeYears) fail('life.endsAtAgeYears must be above maxEntryAgeYears');
+  for (const [breed, age] of Object.entries(l.endsAtAgeByBreed ?? {})) {
+    if (!years(age) || age <= l.maxEntryAgeYears) fail(`life.endsAtAgeByBreed: the age for ${breed} must be above maxEntryAgeYears`);
+  }
+  const v = l.valueByAge;
+  if (!Array.isArray(v) || v.length === 0 || v[0]!.fromYears !== 0) fail('life.valueByAge must start at 0 years');
+  for (const [i, x] of v.entries()) {
+    if (!years(x.fromYears) || !Number.isSafeInteger(x.bp) || x.bp <= 0 || x.bp > 10_000) fail('life.valueByAge needs fromYears and a share of 1-10 000 basis points');
+    if (i > 0 && (x.fromYears <= v[i - 1]!.fromYears || x.bp > v[i - 1]!.bp)) fail('life.valueByAge must go up in age and never rise in share');
+  }
+  if (!Number.isSafeInteger(l.waitingPeriodDays) || l.waitingPeriodDays < 0 || l.waitingPeriodDays > 365) fail('life.waitingPeriodDays must be 0-365');
+}
+
+/** The age at which life cover ends for a breed (ADR 0043). Pure. */
+export function lifeEndsAtAge(l: LifeCover, breed?: string): number {
+  return (breed && l.endsAtAgeByBreed?.[breed]) || l.endsAtAgeYears;
+}
+
+/** The share of the life sum paid at an age in whole years (ADR 0043). Pure. */
+export function lifeValueBp(l: Pick<LifeCover, 'valueByAge'>, ageYears: number): number {
+  return [...l.valueByAge].filter((x) => x.fromYears <= ageYears).sort((a, b) => b.fromYears - a.fromYears)[0]?.bp ?? 0;
 }

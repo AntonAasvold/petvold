@@ -931,6 +931,15 @@ components:
       properties:
         animalId: { type: string, pattern: '^ani_[A-Za-z0-9]+$' }
         deceasedOn: { $ref: '#/components/schemas/Date' }
+    LifeCover:
+      type: object
+      additionalProperties: false
+      required: [sum, coverFrom, coverTo]
+      description: 'Life cover in the term (ADR 0043): the sum, the day it was first added (the waiting period counts from it), and the day it ends, exclusive. Omitted: the term has none.'
+      properties:
+        sum: { $ref: '#/components/schemas/Money' }
+        coverFrom: { $ref: '#/components/schemas/Date' }
+        coverTo: { $ref: '#/components/schemas/Date' }
     PolicyIssuedData:
       type: object
       additionalProperties: false
@@ -946,6 +955,7 @@ components:
         premium: { $ref: '#/components/schemas/Money' }
         paymentInterval: { type: string, enum: [year, half-year, quarter, month], description: 'How often the customer chose to pay (ADR 0040).' }
         applicationId: { type: string, pattern: '^app_[A-Za-z0-9]+$' }
+        life: { $ref: '#/components/schemas/LifeCover' }
     PolicyChangedData:
       type: object
       additionalProperties: false
@@ -970,6 +980,7 @@ components:
         endDate: { $ref: '#/components/schemas/Date', description: Exclusive. }
         productVersion: { type: string, description: 'e.g. SE-HUND-PLUS@2026.1' }
         premium: { $ref: '#/components/schemas/Money' }
+        life: { $ref: '#/components/schemas/LifeCover' }
     PolicyTransferredData:
       type: object
       additionalProperties: false

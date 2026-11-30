@@ -352,3 +352,15 @@ test('billing events: other types and no billing give nothing, an unknown invoic
   await assert.rejects(s.handleBillingEvent(issuedEvent), /invoice inv_1/);
   await assert.rejects(s.changeSettings({ markets: { SE: { texts: { sv: { payment: ' ' } } } }, basedOnVersion: 1, reason: 'x' }, 'c'), /payment/);
 });
+
+test('a renewal notice tells of the life cover, and lists it as a change when it ends (ADR 0043)', async () => {
+  const life = { sum: 2_000_000, coverFrom: '2026-12-01', coverTo: '2027-12-01' };
+  const ended = setup({ policy: { terms: [term(1, { life }), term(2)] } });
+  const n = (await ended.s.handlePolicyEvent(event('policy.renewed', { transactionId: 'ptx_r', termNo: 2 })))!;
+  assert.deepEqual(n.content.changes, ['life']);
+  assert.deepEqual((n.content.previous as Record<string, unknown>).life, { sum: { amount: 2_000_000, currency: 'SEK' } });
+  assert.equal(n.content.life, undefined);
+  const kept = setup({ policy: { terms: [term(1, { life }), term(2, { life: { ...life, coverFrom: '2026-12-01', coverTo: '2028-12-01' } })] } });
+  const k = (await kept.s.handlePolicyEvent(event('policy.renewed', { transactionId: 'ptx_r', termNo: 2 })))!;
+  assert.deepEqual([k.content.changes, k.content.life], [[], { sum: { amount: 2_000_000, currency: 'SEK' }, coverTo: '2028-12-01' }]);
+});

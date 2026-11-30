@@ -69,6 +69,10 @@ async function setup() {
   await products.createDraft('SE-HUND-UW', { version: '1', salesFrom: '2026-11-01', content: { ...content, underwritingSeries: 'SE-UW' } } as never, 'author');
   await products.submit('SE-HUND-UW', '1', 'author');
   await products.publish('SE-HUND-UW', '1', 'publisher');
+  const life = { sums: [1_000_000, 2_000_000], maxEntryAgeYears: 6, endsAtAgeYears: 10, valueByAge: [{ fromYears: 0, bp: 10_000 }, { fromYears: 6, bp: 7_500 }], waitingPeriodDays: 30 };
+  await products.createDraft('SE-HUND-LIV', { version: '1', salesFrom: '2026-11-01', content: { ...content, life } } as never, 'author');
+  await products.submit('SE-HUND-LIV', '1', 'author');
+  await products.publish('SE-HUND-LIV', '1', 'publisher');
   await products.createDraft('SE-HUND-DOC', { version: '1', salesFrom: '2026-11-01', content: { ...content, documents: DOCUMENTS } } as never, 'author');
   await products.submit('SE-HUND-DOC', '1', 'author');
   await products.publish('SE-HUND-DOC', '1', 'publisher');
@@ -440,4 +444,22 @@ test('the acceptance names the product documents the customer was shown, as the 
   assert.equal(ok.status, 201);
   const history = (await call('GET', `/v1/policies/${ok.body.id}/history`, 'handler')).body;
   assert.deepEqual(history.transactions[0].issue.acceptance.documents, [shown[1], shown[0]]);
+});
+
+test('life cover through the API: chosen at issue, in the term and the quote, checked against the contract (ADR 0043)', async () => {
+  const call = await setup();
+  const body = { ...issueBody, productVersion: 'SE-HUND-LIV@1', life: { sum: 2_000_000 } };
+  const res = await call('POST', '/v1/policies', 'seller', body);
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.ok(validatorFor('PolicyRecord')(structuredClone(res.body)), JSON.stringify(validatorFor('PolicyRecord').errors));
+  const t = res.body.terms[0];
+  // Rex is 2: 3 % of 20 000 kr = 600 kr on top of his premium.
+  assert.deepEqual([t.life.sum, t.life.coverFrom, t.life.coverTo, t.premium], [2_000_000, '2026-12-01', '2027-12-01', REX_PREMIUM + 60_000]);
+  const quote = await call('POST', '/v1/quotes', 'seller', { market: 'SE', productVersion: 'SE-HUND-LIV@1', startDate: '2026-12-01', animalId: 'ani_rex', vetCare: { annualLimit: 3_000_000 }, life: { sum: 2_000_000 } });
+  assert.equal(quote.status, 200, JSON.stringify(quote.body));
+  assert.ok(validatorFor('Quote')(structuredClone(quote.body)), JSON.stringify(validatorFor('Quote').errors));
+  assert.deepEqual([quote.body.price.termPremium, quote.body.price.facts.life.annual], [REX_PREMIUM + 60_000, 60_000]);
+  assert.equal((await call('POST', '/v1/policies', 'seller', { ...body, animalId: 'ani_lo', life: { sum: 1_500_000 } })).status, 422);
+  assert.equal((await call('POST', '/v1/policies', 'seller', { ...body, animalId: 'ani_lo', life: {} })).status, 422, 'the contract needs a sum');
+  assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_lo', life: { sum: 1_000_000 } })).status, 422, 'SE-HUND has no life cover');
 });

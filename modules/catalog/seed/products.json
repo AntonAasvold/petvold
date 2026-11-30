@@ -52,6 +52,21 @@
         "defaultDeductible": "standard",
         "waitingPeriodDays": 30
       },
+      "life": {
+        "sums": [
+          1000000,
+          2000000,
+          3000000
+        ],
+        "maxEntryAgeYears": 6,
+        "endsAtAgeYears": 10,
+        "valueByAge": [
+          { "fromYears": 0, "bp": 10000 },
+          { "fromYears": 6, "bp": 7500 },
+          { "fromYears": 8, "bp": 5000 }
+        ],
+        "waitingPeriodDays": 30
+      },
       "billing": {
         "paymentIntervals": [
           "year",

@@ -44,5 +44,6 @@
 | [0040](0040-premier-fakturor-och-utbetalningar.md) | Pengar: premieplaner, fakturor, inbetalningar, utbetalningar och bokföring | Beslutad |
 | [0041](0041-demoinstallation.md) | Demon: en installation på en egen server, med demoanvändare och testdata | Beslutad |
 | [0042](0042-autogiro-sepa-och-swish.md) | Autogiro, SEPA-autogiro och Swish direkt | Föreslagen |
+| [0043](0043-livforsakring.md) | Livförsäkring som moment | Beslutad |
 
 Nytt beslut: kopiera `0000-mall.md`, nästa lediga nummer, och lägg till raden här.

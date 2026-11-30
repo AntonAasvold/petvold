@@ -128,6 +128,26 @@ export interface Term {
   changes?: TermChange[];
   /** How the premium was priced by the tariff, if the product has one (ADR 0030). */
   pricing?: TermPricing;
+  /** Life cover in the term (ADR 0043). Omitted: none. */
+  life?: LifeTerms;
+}
+
+/**
+ * Life cover on a term (ADR 0043): the sum, when it started and ends, and the
+ * product's terms for it, copied when the term was made, so a claim is assessed
+ * with the terms the term had.
+ */
+export interface LifeTerms {
+  sum: number;
+  /** The day life cover was first added; the waiting period counts from it, across renewals. */
+  coverFrom: ISODate;
+  /** The day it ends, exclusive: the term's end, or the day the animal reaches the age if before. */
+  coverTo: ISODate;
+  /** The age it ends at, for this animal's breed. */
+  endsAtAgeYears: number;
+  waitingPeriodDays: number;
+  /** The share of the sum paid by age in whole years on the day of death. */
+  valueByAge: { fromYears: number; bp: number }[];
 }
 
 /**
@@ -557,6 +577,15 @@ export interface ProductOffer {
   defaultPaymentInterval?: string;
   /** Throws on an option the product does not offer. */
   vetCareTermsFor(choice: { annualLimit?: number; deductible?: string }): VetCareTerms & { deductibleOption: string };
+  /** Life cover the product offers (ADR 0043). Omitted: none. */
+  life?: {
+    sums: number[];
+    maxEntryAgeYears: number;
+    endsAtAgeYears: number;
+    endsAtAgeByBreed?: Record<string, number>;
+    valueByAge: { fromYears: number; bp: number }[];
+    waitingPeriodDays: number;
+  };
 }
 
 export interface ProductPort {
@@ -621,6 +650,7 @@ export interface QuoteInput {
   policyholderPartyId?: string;
   postalCode?: string;
   vetCare?: { annualLimit?: number; deductible?: string };
+  life?: { sum: number };
   /** A group the policy would join (ADR 0007), for its discount; or the group's kind and the animal's place in it. */
   groupId?: string;
   group?: { kind: 'litter' | 'household'; memberNo: number };
@@ -637,6 +667,7 @@ export interface Quote {
   endDate: ISODate;
   vetCare: VetCareTerms;
   deductibleOption: string;
+  life?: LifeTerms;
   price: PriceResult;
   /** What an application with the answers would lead to, if answers were given. */
   underwriting?: UnderwritingResult;
@@ -665,6 +696,8 @@ export interface IssueInput {
   productVersion: string;
   startDate: ISODate;
   vetCare?: { annualLimit?: number; deductible?: string };
+  /** Life cover with one of the product's sums (ADR 0043). Omitted: none. */
+  life?: { sum: number };
   /**
    * The premium for the term. Omitted: the product's tariff prices it (ADR 0030).
    * Given for a product with a tariff: a manual price, which needs priceOverride.
@@ -768,6 +801,46 @@ export function checkAcceptedDocuments(acceptance: Pick<Acceptance, 'documents'>
   if (!product.length) return;
   const missing = REQUIRED_ACCEPTED_DOCUMENTS.filter((t) => !named.some((d) => d.type === t));
   if (missing.length) throw new PolicyError('validation', `acceptance.documents must name the ${missing.join(' and ')} the customer was shown`);
+}
+
+/** Whole years from birth to the date. Pure. */
+function ageOn(birthDate: ISODate, onDate: ISODate): number {
+  const [by, bm, bd] = birthDate.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = onDate.split('-').map(Number) as [number, number, number];
+  return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
+}
+
+/**
+ * The life cover a term gets (ADR 0043), or why not. `coverFrom` is the day it
+ * was first added: the term's start for a new cover, kept at renewal. The cover
+ * ends at the term's end, or the day the animal reaches the product's age if
+ * before; 'too-old' if that day is not after the start. Pure.
+ */
+export function lifeTermsFor(
+  offer: NonNullable<ProductOffer['life']>,
+  animal: { breed?: string; birthDate: ISODate },
+  sum: number,
+  startDate: ISODate,
+  endDate: ISODate,
+  coverFrom: ISODate = startDate,
+): LifeTerms | 'not-offered' | 'too-old' {
+  if (!offer.sums.includes(sum)) return 'not-offered';
+  const endsAtAgeYears = (animal.breed && offer.endsAtAgeByBreed?.[animal.breed]) || offer.endsAtAgeYears;
+  const ageEnd = addMonths(animal.birthDate, endsAtAgeYears * 12);
+  if (ageEnd <= startDate) return 'too-old';
+  return {
+    sum,
+    coverFrom,
+    coverTo: ageEnd < endDate ? ageEnd : endDate,
+    endsAtAgeYears,
+    waitingPeriodDays: offer.waitingPeriodDays,
+    valueByAge: structuredClone(offer.valueByAge),
+  };
+}
+
+/** Life cover as the events carry it (ADR 0043): the sum and the days it applies. */
+function lifeEventData(l: LifeTerms, currency: string) {
+  return { sum: { amount: l.sum, currency }, coverFrom: l.coverFrom, coverTo: l.coverTo };
 }
 
 /** The choices and premium a version follows: the term's, or a change's. Pure. */
@@ -1059,6 +1132,7 @@ export class PolicyService implements PolicyPort {
             endDate: term.endDate,
             productVersion: term.productVersion,
             premium: { amount: term.premium, currency: term.currency },
+            ...(term.life ? { life: lifeEventData(term.life, term.currency) } : {}),
           }),
         ],
         { terms: [term] },
@@ -1149,6 +1223,13 @@ export class PolicyService implements PolicyPort {
     }
     const { deductibleOption, ...terms } = vetCare;
     const end = addMonths(start, offer.termMonths);
+    // Life cover follows with the same sum (ADR 0043), unless the animal has reached the age or the new version lacks it.
+    let life: LifeTerms | undefined;
+    if (prev.life && offer.life) {
+      const l = lifeTermsFor(offer.life, animal, prev.life.sum, start, end, prev.life.coverFrom);
+      if (l === 'not-offered') return { issue: 'option-not-offered', detail: `${productVersion} has no life sum ${prev.life.sum}` };
+      if (l !== 'too-old') life = l;
+    }
     // A product with a tariff gets a new price: the tariff in force on the renewal day and the animal's new age.
     let premium: { amount: number; pricing?: TermPricing };
     try {
@@ -1165,6 +1246,7 @@ export class PolicyService implements PolicyPort {
         newPolicy: false,
         annualLimit: terms.annualLimit,
         deductibleOption,
+        ...(life ? { life } : {}),
       });
       premium = pricing
         ? this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, offer.currency)
@@ -1189,6 +1271,7 @@ export class PolicyService implements PolicyPort {
         premium: premium.amount,
         riders: structuredClone(prev.riders),
         ...(premium.pricing ? { pricing: premium.pricing } : {}),
+        ...(life ? { life } : {}),
       },
     };
   }
@@ -1422,6 +1505,8 @@ export class PolicyService implements PolicyPort {
       newPolicy: false,
       annualLimit: terms.annualLimit,
       deductibleOption,
+      // Life cover is not changed here (ADR 0043, F4d), but it is part of the term's price.
+      ...(term.life ? { life: term.life } : {}),
     });
     const newPremium = this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, term.currency);
     if (deductibleOption === before.deductibleOption && terms.annualLimit === before.vetCare.annualLimit && newPremium.amount === before.premium) {
@@ -1615,6 +1700,7 @@ export class PolicyService implements PolicyPort {
     if (!offer.tariffSeries) throw new PolicyError('conflict', `${input.productVersion} has no tariff; its premium is given by hand`);
     const endDate = addMonths(input.startDate, offer.termMonths);
     const { deductibleOption, ...vetCare } = chosen;
+    const life = input.life ? this.lifeForNew(offer, animal, input.life.sum, input.startDate, endDate, input.productVersion) : undefined;
     const pricing = (await this.priceFor(offer, {
       market: input.market,
       productVersion: input.productVersion,
@@ -1627,6 +1713,7 @@ export class PolicyService implements PolicyPort {
       newPolicy: true,
       annualLimit: vetCare.annualLimit,
       deductibleOption,
+      ...(life ? { life } : {}),
     }))!;
     let underwriting: UnderwritingResult | undefined;
     if (input.answers !== undefined) {
@@ -1640,9 +1727,21 @@ export class PolicyService implements PolicyPort {
       endDate,
       vetCare,
       deductibleOption,
+      ...(life ? { life } : {}),
       price: pricing.result,
       ...(underwriting ? { underwriting } : {}),
     };
+  }
+
+  /** Life cover for a new policy (ADR 0043): a sum the product offers, for an animal no older than its entry age. */
+  private lifeForNew(offer: ProductOffer, animal: { breed?: string; birthDate: ISODate }, sum: number, startDate: ISODate, endDate: ISODate, productVersion: string): LifeTerms {
+    if (!offer.life) throw new PolicyError('validation', `${productVersion} has no life cover`);
+    const age = ageOn(animal.birthDate, startDate);
+    if (age > offer.life.maxEntryAgeYears) throw new PolicyError('validation', `Life cover can be added up to ${offer.life.maxEntryAgeYears} years; the animal is ${age}`);
+    const life = lifeTermsFor(offer.life, animal, sum, startDate, endDate);
+    if (life === 'not-offered') throw new PolicyError('validation', `${productVersion} has no life sum ${sum}; it offers ${offer.life.sums.join(', ')}`);
+    if (life === 'too-old') throw new PolicyError('validation', 'The animal is too old for life cover');
+    return life;
   }
 
   /**
@@ -1663,6 +1762,7 @@ export class PolicyService implements PolicyPort {
       newPolicy: boolean;
       annualLimit: number;
       deductibleOption: string;
+      life?: LifeTerms;
     },
   ): Promise<TermPricing | null> {
     if (!offer.tariffSeries) {
@@ -1691,6 +1791,7 @@ export class PolicyService implements PolicyPort {
       ...(a.group ? { group: a.group } : {}),
       ...(a.campaignCode ? { campaignCode: a.campaignCode } : {}),
       newPolicy: a.newPolicy,
+      ...(a.life ? { life: { sum: a.life.sum, ...(a.life.coverTo < a.endDate ? { coverTo: a.life.coverTo } : {}) } } : {}),
     };
     try {
       const result = price(tariff, input, terms ?? undefined);
@@ -2027,6 +2128,7 @@ export class PolicyService implements PolicyPort {
     }
     const endDate = addMonths(input.startDate, offer.termMonths);
     const { deductibleOption, ...terms } = vetCare;
+    const life = input.life ? this.lifeForNew(offer, animal, input.life.sum, input.startDate, endDate, input.productVersion) : undefined;
     let group: { kind: 'litter' | 'household'; memberNo: number } | undefined;
     if (input.groupId !== undefined) {
       const g = await this.getGroup(input.groupId);
@@ -2048,13 +2150,14 @@ export class PolicyService implements PolicyPort {
       newPolicy: true,
       annualLimit: terms.annualLimit,
       deductibleOption,
+      ...(life ? { life } : {}),
     });
     const premium = this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, offer.currency);
     // How often the customer pays (ADR 0040): billing makes the premium plan from it.
     const allowed = offer.paymentIntervals ?? ['year'];
     const paymentInterval = input.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
     if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
-    return { now, today, animal, offer, endDate, terms, deductibleOption, premium, acceptance, paymentInterval, policyId: this.d.ids.next('pol') };
+    return { now, today, animal, offer, endDate, terms, deductibleOption, life, premium, acceptance, paymentInterval, policyId: this.d.ids.next('pol') };
   }
 
   /** Stores a planned issue: the policy, its first term and version, and the application it came from, in one transaction. */
@@ -2080,6 +2183,7 @@ export class PolicyService implements PolicyPort {
       riders: u.riders,
       transactionId: txId,
       ...(premium.pricing ? { pricing: premium.pricing } : {}),
+      ...(plan.life ? { life: plan.life } : {}),
     };
     const version: PolicyVersion = {
       id: this.d.ids.next('pv'),
@@ -2124,6 +2228,7 @@ export class PolicyService implements PolicyPort {
             premium: { amount: premium.amount, currency: offer.currency },
             paymentInterval: plan.paymentInterval,
             ...(u.applicationId ? { applicationId: u.applicationId } : {}),
+            ...(plan.life ? { life: lifeEventData(plan.life, offer.currency) } : {}),
           }),
         ],
         { ...(u.application ? { application: u.application } : {}), ...(u.decision ? { decision: u.decision } : {}) },

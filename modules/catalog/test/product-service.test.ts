@@ -241,3 +241,40 @@ test('documents are checked, need terms, pre-contract and ipid in the market lan
   await other.createDraft('XX-DOG-VC', draft({ content: { ...content(), documents: [doc('terms', 'en')] } }), author);
   assert.equal((await other.submit('XX-DOG-VC', '2026.1', author)).status, 'in_review');
 });
+
+test('life cover is checked, its tariff must price it, and its value falls with age (ADR 0043)', async () => {
+  const { lifeEndsAtAge, lifeValueBp } = await import('../src/index.ts');
+  const life = {
+    sums: [1_000_000, 2_000_000],
+    maxEntryAgeYears: 6,
+    endsAtAgeYears: 10,
+    endsAtAgeByBreed: { 'dog-great-dane': 8 },
+    valueByAge: [
+      { fromYears: 0, bp: 10_000 },
+      { fromYears: 6, bp: 7_500 },
+    ],
+    waitingPeriodDays: 30,
+  };
+  const s = setup();
+  const bad = (l: Record<string, unknown>, msg: RegExp, n: string) => rejects(s.createDraft(n, draft({ content: { ...content(), life: { ...life, ...l } as never } }), author), 'validation', msg);
+  await bad({ sums: [] }, /life.sums/, 'XX-A');
+  await bad({ endsAtAgeYears: 6 }, /above maxEntryAgeYears/, 'XX-B');
+  await bad({ valueByAge: [{ fromYears: 1, bp: 10_000 }] }, /start at 0/, 'XX-C');
+  await bad({ valueByAge: [{ fromYears: 0, bp: 5_000 }, { fromYears: 6, bp: 7_500 }] }, /never rise/, 'XX-D');
+  await bad({ endsAtAgeByBreed: { 'dog-great-dane': 5 } }, /great-dane/, 'XX-E');
+  assert.equal((await s.createDraft('XX-OK', draft({ content: { ...content(), life } }), author)).content.life?.endsAtAgeYears, 10);
+  assert.deepEqual([lifeEndsAtAge(life), lifeEndsAtAge(life, 'dog-great-dane'), lifeValueBp(life, 5), lifeValueBp(life, 9)], [10, 8, 10_000, 7_500]);
+
+  // The tariff check is told the product has life cover.
+  let asked: { life?: boolean } | undefined;
+  const priced = new ProductService({
+    products: new InMemoryProductStore(),
+    clock: { now: () => '2026-11-15T10:00:00.000Z' },
+    speciesActive: async () => true,
+    ruleSeriesInForce: async () => true,
+    tariffProblems: async (_s, _d, product) => ((asked = product), ['No life rates for dog']),
+  });
+  await priced.createDraft('XX-DOG-VC', draft({ content: { ...content(), tariffSeries: 'XX-DOG-TARIFF', life } }), author);
+  await rejects(priced.submit('XX-DOG-VC', '2026.1', author), 'validation', /No life rates for dog/);
+  assert.equal(asked?.life, true);
+});
