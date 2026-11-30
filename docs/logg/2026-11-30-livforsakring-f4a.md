@@ -1,4 +1,4 @@
-# Livförsäkring, steg F4a: produkt, pris och policy (PR #NN)
+# Livförsäkring, steg F4a: produkt, pris och policy (PR #194)
 
 **Datum:** 2026-11-30 **ADR:** 0043 (ny), 0023, 0030 **Moduler:** `catalog`, `pricing-core`, `policies`, `communications`, `webhooks`, `api`
 

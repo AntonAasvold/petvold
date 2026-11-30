@@ -15,7 +15,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - ADR 0042, föreslagen, PR #191: planen för Autogiro, SEPA-autogiro och Swish direkt, byggd på Bankgirots publika manualer. Medgivanden i `payments`, en dragning per faktura, filer utan sigill som bolagets filöverföring sigillerar, och steg 7d–7h.
 - Förnyelse med nytt pris, PR #192: var redan byggt med tariffen (ADR 0030). Ett test visar ett nytt åldersband vid förnyelsen (4 934 kr blir 6 072 kr), och dokumentationen som sa "samma premie tills tariffen finns" är rättad. Ingen ny prövning vid förnyelse, enligt ADR 0031.
 - Scenarierna uppdaterade, PR #193: demotjänsten i förberedelserna och efter varje scenario, scenario 6 för pengarna och 7 för fyra ögon, och en ny mätning av vad som saknas i back office (23 av 198 operationer).
-- Livförsäkring, steg F4a, PR #NN (ADR 0043): ett valfritt moment i produkten med belopp, åldersgränser, avtrappning och karens. Tariffen prissätter det (`lifeRates`), och policyn får ett livbelopp vid tecknande som följer med vid förnyelse tills djuret fyllt åldern. Migration 0072.
+- Livförsäkring, steg F4a, PR #194 (ADR 0043): ett valfritt moment i produkten med belopp, åldersgränser, avtrappning och karens. Tariffen prissätter det (`lifeRates`), och policyn får ett livbelopp vid tecknande som följer med vid förnyelse tills djuret fyllt åldern. Migration 0072.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
