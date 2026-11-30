@@ -1,4 +1,4 @@
-# Livförsäkring, steg F4b: livskadan (PR #NN)
+# Livförsäkring, steg F4b: livskadan (PR #195)
 
 **Datum:** 2026-11-30 **ADR:** 0043, 0018, 0019 **Moduler:** `claims-core`, `claims-store-postgres`, `policies`, `api`, `webhooks`
 
