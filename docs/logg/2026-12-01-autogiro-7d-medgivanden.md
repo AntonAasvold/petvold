@@ -33,7 +33,7 @@ Medgivandet på partens sida i back office kommer i nästa PR.
 - **Rollen:** den som har sparad rollinställning får `payments:mandates` med `npm run roles:sync -- --apply`.
 - **Ingen kanal har rollen än.** En kanal som samlar in medgivanden med BankID behöver en roll med `payments:mandates`.
 - **Medgivanden från internetbanken** (TK51–56) och meddelandet till kunden vid bolagets makulering kommer senare.
-- **CI och sammanslagningen:** PR:en slogs ihop innan CI hade startat, och main blev röd av ett typfel i `modules/api/test/mandates.test.ts`. Det rättades i PR #NN. Villkoret för sammanslagning kräver nu att alla kontroller finns och är gröna.
+- **CI och sammanslagningen:** PR:en slogs ihop innan CI hade startat, och main blev röd av ett typfel i `modules/api/test/mandates.test.ts`. Det rättades i PR #201. Villkoret för sammanslagning kräver nu att alla kontroller finns och är gröna.
 
 ## Filer
 - `modules/common/src/bank-days.ts`, `index.ts`, `test/bank-days.test.ts` (ny)
