@@ -306,7 +306,6 @@ Bankgirots rapporter läses in med `POST /v1/autogiro-reports` (multipart, fält
 
 *Inte byggt än:*
 - Rapporten om makuleringar och ändringar från Bankgirot, som behövs först om bolaget ändrar dragningar på andra sätt än med Petvold.
-- Att byta betalsätt i back office. Det görs med API:t.
 - Meddelandet till kunden när bolaget makulerar.
 - Medgivanden från internetbanken.
 

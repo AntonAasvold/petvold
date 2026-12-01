@@ -29,10 +29,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Autogiro, steg 7f (rapporter), PR #205: medgivandeavisering, betalningsspecifikation och avvisade betalningar läses in (`/v1/autogiro-reports`). Medgivanden blir aktiva eller upphör, och dragningar blir inbetalningar eller misslyckas (`mandate.activated`, `mandate.ended`, `collection.failed`, migration 0078).
 - Autogiro, steg 7f (återbetalning), PR #206: TK77 vänder inbetalningen (`payment.reversed`). `billing` öppnar fakturorna igen med negativa fördelningar, och `accounting` bokför tillbaka (migration 0079). Steg 7f är klart.
 - Autogiro i demon, PR #207: kunder med Skatteverkets testpersoner skriver under medgivanden. Låtsasbanken läser Petvolds fil och svarar som Bankgirot, och demotjänstens kontroll A1 följer dragningarna.
+- Betalsätt i back office, PR #208: betalarkontots sida byter mellan faktura och autogiro (med aktivt medgivande), och en faktura med autogiro visar sin dragning.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
-2. Byte av betalsätt i back office, och dragningarna under fakturan.
+2. Pröva demon på servern efter `./reset.sh`, med scenario 6b för Autogiro. Sedan det som är kvar under Nästa i färdplanen: ändringar i fel ordning (ADR 0006), självriskperiod och försäkringsbelopp över termgränsen, och kullar i ett anrop.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.
