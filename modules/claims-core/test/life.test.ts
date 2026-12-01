@@ -103,3 +103,13 @@ test('a life claim is settled, ordered for payout and explained, and uses nothin
     ],
   );
 });
+
+test('a raised sum has its own waiting period: an illness within it gets the sum before; an accident the new sum', () => {
+  const raised = bellaPolicy({ life: { ...LIFE, sum: 2_000_000, raises: [{ from: '2026-10-20', previousSum: 1_000_000 }] } });
+  const within = assess(input(lifeClaim(), raised));
+  assert.deepEqual([statuses(within).WAITING_PERIOD, within.calculation?.life?.sum, within.calculation?.payout], ['pass:waiting.raised', 1_000_000, 750_000]);
+  const accident = assess(input(lifeClaim({ life: { cause: 'accident', euthanized: false, vetStatement: false } }), raised));
+  assert.equal(accident.calculation?.payout, 1_500_000);
+  const after = assess(input(lifeClaim({ treatmentFrom: '2026-11-25', treatmentTo: '2026-11-25' }), raised));
+  assert.deepEqual([statuses(after).WAITING_PERIOD, after.calculation?.payout], ['pass:waiting.passed', 1_500_000]);
+});

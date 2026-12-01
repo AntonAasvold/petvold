@@ -4987,6 +4987,11 @@ export interface components {
                 fromYears: number;
                 bp: number;
             }[];
+            /** @description Raises of the sum during the term, oldest first: an illness within the waiting period from `from` gets previousSum. */
+            raises?: {
+                from: components["schemas"]["Date"];
+                previousSum: number;
+            }[];
         };
         /** @description Life cover (ADR 0043) with one of the product's sums. Only up to the product's maxEntryAgeYears. */
         LifeChoice: {
@@ -6380,6 +6385,10 @@ export interface components {
                 premium: components["schemas"]["NonNegativeMoney"];
                 transactionId: string;
                 pricing?: components["schemas"]["TermPricing"];
+                /** @description The life cover from the change on (ADR 0043). */
+                life?: components["schemas"]["LifeTerms"];
+                /** @description The life cover ends from the change. Without it and life: as before. */
+                lifeRemoved?: boolean;
             }[];
         };
         PolicyVersion: {
@@ -6466,6 +6475,8 @@ export interface components {
                 };
                 /** @description What the change costs for the rest of the term: positive to pay, negative to refund. */
                 premiumAdjustment: number;
+                /** @description The life sum after the change, when it changed it; 0: removed (ADR 0043). */
+                lifeSum?: number;
                 reason: string;
             };
             /** @description A reinstatement's cancellation. */
@@ -6657,6 +6668,10 @@ export interface components {
                 amount: components["schemas"]["NonNegativeMoney"];
                 currency: components["schemas"]["Currency"];
             };
+            /** @description A new life sum from `from` (ADR 0043), one the product offers; 0 removes the life cover. It can be added or raised only up to the product's maxEntryAgeYears. An added cover, or the raised part, has its own waiting period from `from`. Omitted: as before. */
+            life?: {
+                sum: number;
+            };
             priceOverride?: components["schemas"]["PriceOverride"];
             reason: string;
         };
@@ -6792,6 +6807,11 @@ export interface components {
                 valueByAge: {
                     fromYears: number;
                     bp: number;
+                }[];
+                /** @description Raises of the sum during the term (ADR 0043): an illness within the waiting period from `from` gets previousSum. */
+                raises?: {
+                    from: components["schemas"]["Date"];
+                    previousSum: number;
                 }[];
             };
             riders: components["schemas"]["Rider"][];

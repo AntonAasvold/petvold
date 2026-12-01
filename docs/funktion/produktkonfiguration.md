@@ -232,4 +232,4 @@ Livskadan bedöms enligt [Skadereglering](skadereglering.md#livskada).
 
 Livet ställs in i back office i produktformuläret och tariffens formulär, se [Back office](backoffice.md#produkter-och-regler).
 
-*Inte byggt än:* ändring av livet under termen (ADR 0043, steg F4d).
+Livet kan ändras under termen enligt [Policyer](policyer.md#ändra-livet-under-termen).

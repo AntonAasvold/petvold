@@ -7316,6 +7316,15 @@ components:
             properties:
               fromYears: { type: integer }
               bp: { type: integer }
+        raises:
+          type: array
+          description: 'Raises of the sum during the term, oldest first: an illness within the waiting period from `from` gets previousSum.'
+          items:
+            type: object
+            required: [from, previousSum]
+            properties:
+              from: { $ref: '#/components/schemas/Date' }
+              previousSum: { type: integer }
 
     LifeChoice:
       type: object
@@ -8890,6 +8899,8 @@ components:
               premium: { $ref: '#/components/schemas/NonNegativeMoney' }
               transactionId: { type: string }
               pricing: { $ref: '#/components/schemas/TermPricing' }
+              life: { $ref: '#/components/schemas/LifeTerms', description: 'The life cover from the change on (ADR 0043).' }
+              lifeRemoved: { type: boolean, description: 'The life cover ends from the change. Without it and life: as before.' }
 
     PolicyVersion:
       type: object
@@ -8992,6 +9003,7 @@ components:
                 amount: { $ref: '#/components/schemas/NonNegativeMoney' }
                 currency: { $ref: '#/components/schemas/Currency' }
             premiumAdjustment: { type: integer, description: 'What the change costs for the rest of the term: positive to pay, negative to refund.' }
+            lifeSum: { type: integer, minimum: 0, description: 'The life sum after the change, when it changed it; 0: removed (ADR 0043).' }
             reason: { type: string }
         reverses: { type: string, description: A reinstatement's cancellation. }
         note: { type: string }
@@ -9224,6 +9236,13 @@ components:
           properties:
             amount: { $ref: '#/components/schemas/NonNegativeMoney' }
             currency: { $ref: '#/components/schemas/Currency' }
+        life:
+          type: object
+          additionalProperties: false
+          required: [sum]
+          description: 'A new life sum from `from` (ADR 0043), one the product offers; 0 removes the life cover. It can be added or raised only up to the product''s maxEntryAgeYears. An added cover, or the raised part, has its own waiting period from `from`. Omitted: as before.'
+          properties:
+            sum: { type: integer, minimum: 0 }
         priceOverride: { $ref: '#/components/schemas/PriceOverride' }
         reason: { type: string, minLength: 1, maxLength: 2000 }
 
@@ -9411,6 +9430,15 @@ components:
                 properties:
                   fromYears: { type: integer }
                   bp: { type: integer }
+            raises:
+              type: array
+              description: 'Raises of the sum during the term (ADR 0043): an illness within the waiting period from `from` gets previousSum.'
+              items:
+                type: object
+                required: [from, previousSum]
+                properties:
+                  from: { $ref: '#/components/schemas/Date' }
+                  previousSum: { type: integer }
         riders: { type: array, items: { $ref: '#/components/schemas/Rider' } }
 
     RetentionSettings:

@@ -24,6 +24,7 @@ import {
   cancelBody,
   cancelProblems,
   changeBody,
+  currentLifeSum,
   changeProblems,
   reversibleCancellation,
   type CancelForm,
@@ -104,7 +105,7 @@ export class PolicyActions extends LitElement {
     const { data } = await this.api.GET('/v1/products/{product}/versions/{version}', { params: { path: { product, version } } }).catch(() => ({ data: undefined }));
     this.product = (data as unknown as ProductLike) ?? null;
     const t = this.term();
-    this.change = { ...this.change, annualLimit: t.vetCare.annualLimit, deductible: t.deductibleOption };
+    this.change = { ...this.change, annualLimit: t.vetCare.annualLimit, deductible: t.deductibleOption, lifeSum: currentLifeSum(t) };
   }
 
   render() {
@@ -159,6 +160,17 @@ export class PolicyActions extends LitElement {
             ${(p?.content.vetCare.deductibles ?? []).map((d) => html`<wa-option value=${d.code}>${d.labels?.[lang] ?? d.labels?.en ?? d.code}</wa-option>`)}
           </wa-select>
         </div>
+        ${p?.content.life
+          ? html`<wa-select
+              label=${msg('Life cover', { id: 'policy.life' })}
+              hint=${msg('Added or raised only up to the product’s age, with a waiting period from the day.', { id: 'policy.lifeChangeHint' })}
+              value=${String(this.change.lifeSum ?? 0)}
+              @change=${(e: Event) => (this.change = { ...this.change, lifeSum: Number(value(e)) })}
+            >
+              <wa-option value="0">${msg('None', { id: 'policy.lifeNone' })}</wa-option>
+              ${p.content.life.sums.map((l) => html`<wa-option value=${String(l)}>${money(l)}</wa-option>`)}
+            </wa-select>`
+          : nothing}
         ${this.premiumInput(this.change.premium, (v) => (this.change = { ...this.change, premium: v }))}
         <wa-textarea label=${msg('Reason', { id: 'claim.reason' })} rows="2" .value=${this.change.reason} @input=${(e: Event) => (this.change = { ...this.change, reason: value(e) })}></wa-textarea>
         ${this.problems()}
@@ -219,7 +231,7 @@ export class PolicyActions extends LitElement {
     const currency = this.term().currency;
     this.shown = changeProblems(this.change, today(), priced, currency);
     if (this.shown.length) return;
-    await this.send('change', (key) => this.api.POST('/v1/policies/{policyId}/changes', { params: { path: { policyId: this.policy.id }, header: { 'Idempotency-Key': key } }, body: changeBody(this.change, priced, currency) as never }), msg('The choices are changed.', { id: 'policy.changed' }));
+    await this.send('change', (key) => this.api.POST('/v1/policies/{policyId}/changes', { params: { path: { policyId: this.policy.id }, header: { 'Idempotency-Key': key } }, body: changeBody(this.change, priced, currency, currentLifeSum(this.term())) as never }), msg('The choices are changed.', { id: 'policy.changed' }));
   }
 
   private async doCancel(e: Event) {

@@ -4,6 +4,7 @@ import {
   cancelBody,
   cancelProblems,
   changeBody,
+  currentLifeSum,
   changeProblems,
   emptyIssue,
   issueBody,
@@ -140,4 +141,12 @@ test('life cover is chosen up to the entry age and goes with the quote and the p
   assert.equal(lifePremiumOf([{ code: 'base', amount: 300_000 }, { code: 'rounding', amount: 300_100 }, { code: 'life', amount: 330_100 }]), 30_000);
   assert.equal(lifePremiumOf([{ code: 'base', amount: 300_000 }]), null);
   assert.equal(lifeSharesText([{ fromYears: 0, bp: 10_000 }, { fromYears: 6, bp: 7_500 }], 'from'), '100 % from 0, 75 % from 6');
+});
+
+test('a change sends the life sum only when it differs from the sum the changes left (ADR 0043, F4d)', () => {
+  const term = { life: { sum: 2_000_000 }, changes: [{ life: { sum: 1_000_000 } }, { lifeRemoved: true }, { life: { sum: 3_000_000 } }] };
+  assert.deepEqual([currentLifeSum(term), currentLifeSum({ life: { sum: 2_000_000 }, changes: [{ lifeRemoved: true }] }), currentLifeSum({})], [3_000_000, 0, 0]);
+  const f = { from: today, annualLimit: 3_000_000, deductible: 'standard', premium: '', reason: 'x' };
+  assert.equal('life' in changeBody({ ...f, lifeSum: 3_000_000 }, true, 'SEK', 3_000_000), false);
+  assert.deepEqual(changeBody({ ...f, lifeSum: 0 }, true, 'SEK', 3_000_000).life, { sum: 0 });
 });

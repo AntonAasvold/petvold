@@ -112,7 +112,7 @@ En anonymiserad part kan inte ändras.
   - förbehåll, terminer och versioner över tid
   - i högerkolumnen förslag att svara på, åtgärderna och historiken
 - **Åtgärderna på policyns sida** är:
-  - **Ändra valen** från i dag eller senare, med skäl
+  - **Ändra valen** från i dag eller senare, med skäl. För en produkt med livförsäkring kan livet tas bort, sänkas, läggas till eller höjas. Terminen på policyns sida visar livet efter ändringarna, med höjningar som fortfarande kan ha karens.
   - **Säg upp** med det skäl lagen känner till. Skälet avgör från när, och vissa skäl kräver dag eller anteckning.
   - **Ångra uppsägningen,** bara när den är policyns senaste transaktion
   - **Förnya för hand,** för en policy som förnyelsekörningen listat för beslut

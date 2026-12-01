@@ -53,7 +53,7 @@ export class PostgresPolicyStore implements PolicyStore {
     );
     const versions = await this.pool.query(`select ${VERSION} from policies.policy_version where policy_id = $1 and sys_to is null order by valid_from`, [id]);
     const changes = await this.pool.query(
-      `select term_no, change_no, from_date::text as from_date, vet_care, deductible_option, premium, transaction_id, pricing
+      `select term_no, change_no, from_date::text as from_date, vet_care, deductible_option, premium, transaction_id, pricing, life, life_removed
        from policies.term_change where policy_id = $1 order by term_no, change_no`,
       [id],
     );
@@ -75,6 +75,8 @@ export class PostgresPolicyStore implements PolicyStore {
             premium: Number(c.premium),
             transactionId: c.transaction_id,
             ...(c.pricing === null ? {} : { pricing: c.pricing }),
+            ...(c.life === null ? {} : { life: c.life }),
+            ...(c.life_removed ? { lifeRemoved: true } : {}),
           }));
         return own.length ? { ...t, changes: own } : t;
       }),
@@ -165,9 +167,21 @@ export class PostgresPolicyStore implements PolicyStore {
       for (const t of terms) await insertTerm(db, t);
       for (const c of changes) {
         await db.query(
-          `insert into policies.term_change (policy_id, term_no, change_no, from_date, vet_care, deductible_option, premium, transaction_id, pricing)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [c.policyId, c.termNo, c.changeNo, c.from, JSON.stringify(c.vetCare), c.deductibleOption, c.premium, c.transactionId, c.pricing ? JSON.stringify(c.pricing) : null],
+          `insert into policies.term_change (policy_id, term_no, change_no, from_date, vet_care, deductible_option, premium, transaction_id, pricing, life, life_removed)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            c.policyId,
+            c.termNo,
+            c.changeNo,
+            c.from,
+            JSON.stringify(c.vetCare),
+            c.deductibleOption,
+            c.premium,
+            c.transactionId,
+            c.pricing ? JSON.stringify(c.pricing) : null,
+            c.life ? JSON.stringify(c.life) : null,
+            !!c.lifeRemoved,
+          ],
         );
       }
       const { rows } = await db.query(`select animal_id from policies.policy where policy_id = $1`, [policyId]);

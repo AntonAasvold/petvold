@@ -976,3 +976,18 @@ test('a renewal keeps the life sum and its waiting period start, and drops it on
   await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
   assert.equal((await s.get(p.id)).terms.at(-1)!.life, undefined, 'Rex is 10: no life cover in the new term');
 });
+
+test('a renewal follows the life cover the changes left: a removed one does not follow, a raise in its waiting period does (ADR 0043, F4d)', async () => {
+  const { s, issue, at } = lifeSetup('2022-06-01');
+  const removed = await issue({ animalId: 'ani_a', life: { sum: 2_000_000 } });
+  const raised = await issue({ animalId: 'ani_b', life: { sum: 1_000_000 } });
+  at('2027-02-10T10:00:00.000Z');
+  await s.change(removed.id, { from: '2027-02-10', vetCare: {}, life: { sum: 0 }, reason: 'Removed' }, 'cs');
+  await s.change(raised.id, { from: '2027-03-15', vetCare: {}, life: { sum: 3_000_000 }, reason: 'Raised' }, 'cs');
+  at('2027-02-20T03:00:00.000Z');
+  await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
+  assert.equal((await s.get(removed.id)).terms[1]!.life, undefined);
+  const t2 = (await s.get(raised.id)).terms[1]!;
+  // The raise from 15 March is in its 30 days on 1 April: it follows into the new term.
+  assert.deepEqual([t2.life?.sum, t2.life?.coverFrom, t2.life?.raises], [3_000_000, '2026-04-01', [{ from: '2027-03-15', previousSum: 1_000_000 }]]);
+});

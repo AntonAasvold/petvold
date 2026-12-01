@@ -217,9 +217,24 @@ export interface ChangeForm {
   from: string;
   annualLimit: number | null;
   deductible: string;
+  /** The life sum from the day, 0 for none (ADR 0043). Sent only when it differs from the sum now. */
+  lifeSum?: number;
   premium: string;
   reason: string;
 }
+
+/** The life cover a term has after its changes (ADR 0043), or undefined for none. */
+export function currentLife<L extends { sum: number }>(t: { life?: L; changes?: { life?: L; lifeRemoved?: boolean }[] }): L | undefined {
+  let life = t.life;
+  for (const c of t.changes ?? []) {
+    if (c.lifeRemoved) life = undefined;
+    else if (c.life) life = c.life;
+  }
+  return life;
+}
+
+/** The life sum a term has after its changes, 0 for none. */
+export const currentLifeSum = (t: Parameters<typeof currentLife>[0]): number => currentLife(t)?.sum ?? 0;
 
 /** What a change of choices is missing: from today, a reason, and a premium without a tariff. */
 export function changeProblems(f: ChangeForm, today: string, priced: boolean, currency: string): string[] {
@@ -230,11 +245,12 @@ export function changeProblems(f: ChangeForm, today: string, priced: boolean, cu
   return out;
 }
 
-export function changeBody(f: ChangeForm, priced: boolean, currency: string) {
+export function changeBody(f: ChangeForm, priced: boolean, currency: string, lifeNow = 0) {
   const premium = priced ? null : toMinorUnits(f.premium, currency);
   return {
     from: f.from,
     vetCare: { ...(f.annualLimit !== null ? { annualLimit: f.annualLimit } : {}), ...(f.deductible ? { deductible: f.deductible } : {}) },
+    ...(f.lifeSum !== undefined && f.lifeSum !== lifeNow ? { life: { sum: f.lifeSum } } : {}),
     ...(premium !== null ? { premium: { amount: premium, currency } } : {}),
     reason: f.reason.trim(),
   };

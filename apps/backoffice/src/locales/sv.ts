@@ -1462,4 +1462,7 @@ export const templates: Record<string, string> = {
   'product.badLifeValue': 'Andelen efter ålder börjar vid 0 år, åldrarna stiger och andelen stiger aldrig.',
   'tariff.lifeRatesHint': 'En per rad: art; från ålder i år; procent av livbeloppet per år, till exempel dog; 0; 3. Tom: tariffen prissätter inte livförsäkring.',
   'tariff.badLifeRates': 'Ange livpriserna som art; från ålder; procent, med 0 år först för varje art.',
+  'policy.lifeChangeHint': 'Läggs till eller höjs bara upp till produktens ålder, med karens från dagen.',
+  'policy.lifeRaised': 'Höjt',
+  'policy.lifeBefore': 'tidigare belopp under karensen',
 };
