@@ -26,7 +26,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'claim.registered': { source: 'claims', subject: 'claimId', fields: ['claimNo', 'policyId', 'animalId', 'channel', 'clinicId', 'treatmentFrom', 'treatmentTo', 'diagnosisCode', 'currency', 'kind'] },
   'claim.decision_proposed': { source: 'claims', subject: 'claimId', fields: ['proposalId', 'action', 'outcome', 'payout', 'currency', 'deviatesFromProposal', 'reasonCode'] },
   'claim.proposal_returned': { source: 'claims', subject: 'claimId', fields: ['proposalId'] },
-  'claim.decided': { source: 'claims', subject: 'claimId', fields: ['decisionId', 'seq', 'outcome', 'payout', 'currency', 'automated', 'deviatesFromProposal', 'reasonCode', 'reviewRequestId'] },
+  'claim.decided': { source: 'claims', subject: 'claimId', fields: ['decisionId', 'seq', 'outcome', 'payout', 'currency', 'automated', 'deviatesFromProposal', 'reasonCode', 'reviewRequestId', 'life'] },
   'claim.payout_ordered': { source: 'claims', subject: 'claimId', fields: ['payoutOrderId', 'decisionId', 'policyId', 'amount', 'currency', 'channel', 'clinicId'] },
   'claim.payout_reduced': { source: 'claims', subject: 'claimId', fields: ['payoutReductionId', 'decisionId', 'policyId', 'amount', 'currency', 'channel', 'clinicId'] },
   'claim.review_requested': { source: 'claims', subject: 'claimId', fields: ['reviewRequestId', 'decisionId', 'decisionSeq'] },

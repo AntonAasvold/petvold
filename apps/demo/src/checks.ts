@@ -12,7 +12,7 @@
 import { shortType } from './cloud-event.ts';
 import type { Rejected, StoredEvent } from './store.ts';
 
-export const CHECK_IDS = ['H1', 'H2', 'H3', 'P1', 'P2', 'P3', 'P4', 'P5', 'S1', 'S2', 'S3', 'M1'] as const;
+export const CHECK_IDS = ['H1', 'H2', 'H3', 'P1', 'P2', 'P3', 'P4', 'P5', 'S1', 'S2', 'S3', 'S4', 'M1'] as const;
 /** The bank's checks (bank-checks.ts) need what the bank sent and Petvold's money as well as the events. */
 export const BANK_CHECK_IDS = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'] as const;
 export type CheckId = (typeof CHECK_IDS)[number] | (typeof BANK_CHECK_IDS)[number];
@@ -363,6 +363,64 @@ function claims(x: Events): CheckResult[] {
   return [s1, s2, s3];
 }
 
+/** Half up, once: as Petvold rounds a share of an amount. */
+const shareOf = (amount: number, bp: number) => Math.floor((amount * bp + 5_000) / 10_000);
+
+/**
+ * S4: a life claim's payout (ADR 0043). The decision says the sum and the
+ * share for the age; the payout is the sum times the share. The sum is the
+ * policy's life sum on the day the animal died, from policy.issued,
+ * policy.renewed and policy.changed, or less within the waiting period of a raise.
+ */
+function s4(x: Events): CheckResult {
+  const out: CheckResult = { id: 'S4', checked: 0, findings: [] };
+  // The policy's life sum from each day on, in the order the events came; 0: none.
+  const lifeFrom = new Map<string, { from: string; sum: number }[]>();
+  for (const e of x.all) {
+    const day = e.type === 'policy.changed' ? str(e.data, 'from') : e.type === 'policy.issued' || e.type === 'policy.renewed' ? str(e.data, 'startDate') : undefined;
+    if (!day) continue;
+    const policyId = str(e.data, 'policyId') ?? e.s.event.subject;
+    const life = e.data.life as Data | undefined;
+    const list = (lifeFrom.get(policyId) ?? []).filter((l) => l.from < day);
+    list.push({ from: day, sum: (life && money(life, 'sum')?.amount) ?? 0 });
+    lifeFrom.set(policyId, list);
+  }
+  const registered = new Map(x.of('claim.registered').map((e) => [claimOf(e), e]));
+  for (const e of x.of('claim.decided')) {
+    const claimId = claimOf(e) ?? '';
+    const reg = registered.get(claimId);
+    const life = e.data.life as Data | undefined;
+    if (!life && str(reg?.data ?? {}, 'kind') !== 'life') continue;
+    out.checked++;
+    if (!reg) {
+      out.findings.push(finding(claimId, x.pending(e), e, { code: 'registered-missing', type: e.type }));
+      continue;
+    }
+    if (!life) {
+      out.findings.push(finding(claimId, 'fail', e, { code: 'life-basis-missing', decisionId: str(e.data, 'decisionId') ?? '' }));
+      continue;
+    }
+    const payout = int(e.data, 'payout') ?? 0;
+    const currency = str(e.data, 'currency') ?? '';
+    if (str(e.data, 'outcome') === 'rejected') {
+      if (payout !== 0) out.findings.push(finding(claimId, 'fail', e, { code: 'life-rejected-paid', amount: payout, currency }));
+      continue;
+    }
+    const sum = money(life, 'sum')?.amount ?? 0;
+    const valueBp = int(life, 'valueBp') ?? 0;
+    const died = str(reg.data, 'treatmentFrom') ?? '';
+    const policyId = str(reg.data, 'policyId') ?? '';
+    const onPolicy = [...(lifeFrom.get(policyId) ?? [])].reverse().find((l) => l.from <= died);
+    if (!onPolicy) out.findings.push(finding(claimId, x.pending(e), e, { code: 'life-policy-unknown', policyId }));
+    else if (onPolicy.sum === 0) out.findings.push(finding(claimId, 'fail', e, { code: 'life-without-cover', policyId, date: died }));
+    else if (sum > onPolicy.sum) out.findings.push(finding(claimId, 'fail', e, { code: 'life-sum-above-policy', amount: sum, expected: onPolicy.sum, currency }));
+    if (payout !== shareOf(sum, valueBp)) {
+      out.findings.push(finding(claimId, 'fail', e, { code: 'life-payout', amount: payout, expected: shareOf(sum, valueBp), percent: valueBp / 100, currency }));
+    }
+  }
+  return out;
+}
+
 /** M1: a notice is sent or fails; Petvold's own document comes before it is sent. */
 function m1(x: Events, today: string): CheckResult {
   const findings: Finding[] = [];
@@ -393,7 +451,7 @@ function m1(x: Events, today: string): CheckResult {
 export function runChecks(input: CheckInput): CheckResult[] {
   const x = new Events(input.events, input.now.getTime(), input.waitMs);
   const today = input.now.toISOString().slice(0, 10);
-  const results = [h1(x, input.rejected), h2(x), h3(x), p1(x), ...policies(x), ...claims(x), m1(x, today)];
+  const results = [h1(x, input.rejected), h2(x), h3(x), p1(x), ...policies(x), ...claims(x), s4(x), m1(x, today)];
   return CHECK_IDS.map((id) => results.find((r) => r.id === id)!);
 }
 

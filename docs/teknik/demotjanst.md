@@ -163,6 +163,7 @@ Tidsgränsen är en inställning med förvalet 2 minuter (`DEMO_CHECK_WAIT_SECON
 | S1 | Varje händelse om en skada kommer efter `claim.registered` för samma skada (efter `time`). | Skador |
 | S2 | Ett beslutsförslag (`claim.decision_proposed`) följs av `claim.decided` eller `claim.proposal_returned`. | Skador |
 | S3 | **Utbetalningsordrarna summerar rätt:** för varje beslut som höjer ersättningen finns exakt en `claim.payout_ordered` med ökningen, och för varje beslut som sänker den exakt en `claim.payout_reduced` med sänkningen (ADR 0040, punkt 8). Ett beslut som inte ändrar ersättningen har ingen. Summan av en skadas ordrar är då summan av alla höjningar mellan besluten i ordning (`seq`), och kan bli större än den sista ersättningen. | `claim.decided`, `claim.payout_ordered`, `claim.payout_reduced` |
+| S4 | **Livskadornas ersättning** (ADR 0043): ett beslut om en livskada har livets underlag, och utan avslag är `payout` beloppet gånger andelen för djurets ålder, avrundat en gång halvt uppåt. Beloppet får inte vara större än policyns livbelopp dagen djuret dog, som demon följer i `policy.issued`, `policy.renewed` och `policy.changed`. Det kan vara mindre under karensen för en höjning. Ett avslag betalar inget. | `claim.registered`, `claim.decided`, `policy.issued`, `policy.renewed`, `policy.changed` |
 | M1 | `notice.created` följs av `notice.delivered` eller `notice.failed` senast `dueBy`. Med `documentMaker: petvold` kommer `notice.document_made` före leveransen. | Meddelanden |
 
 **Fas 3, med stegen i ADR 0040:**
@@ -310,6 +311,7 @@ Demon ska bara använda kontraktet. Det här saknas eller behövde bekräftas i 
 | 5 | En mottagare för `fake`-adapterns aviseringar, och utbetalningar som banken ser | Låtsasbanken | Klart (PR #138, #146) |
 | 6 | Ett sätt att hämta utgående bankfiler och lämna in inkommande | Bankfiler i låtsasbanken | ADR 0040, steg 7 |
 | 7 | Testdatan prenumererar på demotjänsten innan något händer (`DEMO_WEBHOOK_URL`) | Demotjänsten får hela historiken | Klart (PR #148) |
+| 8 | Livets underlag i `claim.decided` (belopp, ålder och andel), och livet i `policy.changed` | Kontroll S4 | Klart (PR #NN, #197) |
 
 Körningar startas redan med `POST /v1/jobs/{job}/runs`, så det behöver inte ändras.
 
