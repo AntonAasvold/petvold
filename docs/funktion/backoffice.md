@@ -354,7 +354,7 @@ En part utan betalarkonto i SE kan inte få ett medgivande än. Kontot skapas me
 
 **Partens sida** visar partens betalarkonton, ett per marknad och valuta, med det som är kvar att betala och tillgodohavandet. Kortet kräver `billing:read`. En rad öppnar kontot (`/payer-accounts/bac_…`):
 
-- **Överst** står att betala och tillgodo.
+- **Överst** står att betala och tillgodo, och hur betalaren betalar, med faktura eller autogiro.
 - **Fakturorna** visas med den senaste först: nummer, förfallodag, summa, att betala och status. Har körningen för obetald premie gjort något visas det, till exempel *Påmind* eller *Uppsägning skickad*.
 - **En vald faktura** visar referensen (OCR eller RF), vad som är krediterat och betalt, och policyerna på den. Med `billing:credit` går det att ta ner den:
   - med en **kreditnota**, högst det som tidigare kreditnotor lämnat, också på en betald faktura (`KRED-06`)
@@ -362,6 +362,10 @@ En part utan betalarkonto i SE kan inte få ett medgivande än. Kontot skapas me
 
   Inom den egna gränsen görs den direkt. Över gränsen blir den ett förslag under **Pengar** (`KRED-08`).
 - **Återbetalningar** visas med datum, belopp och varför.
+- **Hur betalaren betalar** (ADR 0042) kan bytas med `billing:write` och ett skäl. Bytet gäller från nästa faktura.
+  - **Betala med autogiro** går när kontot har ett aktivt medgivande, i SE med SEK. Annars står det varför.
+  - **Betala med faktura** går alltid.
+- **En faktura med autogiro** visar dragningen: beställd, skickad till Bankgirot, dragen, misslyckad med Bankgirots kod, makulerad eller att Bankgirot försöker igen, med betalningsdagen. Det kräver `payments:read`.
 - **Betala tillbaka tillgodohavandet** finns med `billing:write` när kontot har ett tillgodohavande. Det gäller hela tillgodohavandet eller en del (`KRED-12`), och `payments` betalar ut det till betalaren.
 
 **Exempel:** Erik ringer om sin faktura på 3 600 kr. Ekonomi öppnar honom, öppnar kontot och väljer fakturan. En kreditnota på 10 kr med skälet "Goodwill efter klagomål" görs direkt. En avskrivning på 2 000 kr är över kontoristens gräns på 1 000 kr och hamnar under **Pengar** för ekonomichefen.

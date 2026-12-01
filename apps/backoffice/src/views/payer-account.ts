@@ -26,10 +26,12 @@ import { getLocale } from '../i18n.ts';
 import type { Me } from '../permissions.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
+import { switchBody, switchTo, type PaymentMethod } from '../payment-method-logic.ts';
 
 type PayerAccount = components['schemas']['PayerAccount'];
 type Invoice = components['schemas']['Invoice'];
 type Refund = components['schemas']['Refund'];
+type Collection = components['schemas']['Collection'];
 
 const value = (e: Event) => (e.target as HTMLInputElement).value;
 
@@ -50,6 +52,11 @@ export class PayerAccountView extends LitElement {
   @state() private notice: Notice | null = null;
   @state() private busy = '';
   @state() private payLink: { url: string; expiresAt: string } | null = null;
+  /** Autogiro (ADR 0042): the account's mandates, the selected invoice's draw, and the reason for a switch. */
+  @state() private mandates: { status: string }[] = [];
+  @state() private draw: Collection | null = null;
+  @state() private methodReason = '';
+  @state() private methodShown = false;
   private keys = new IdempotencyKeys();
 
   constructor() {
@@ -133,6 +140,10 @@ export class PayerAccountView extends LitElement {
       this.invoices = [...invoices.items].reverse();
       this.refunds = [...refunds.items].reverse();
       this.selected = this.selected ? (this.invoices.find((i) => i.id === this.selected!.id) ?? null) : null;
+      if (this.may('payments:read')) {
+        const m = await this.api.GET('/v1/mandates', { params: { query: { payerAccountId: this.accountId } } }).catch(() => ({ data: undefined }));
+        this.mandates = m.data?.items ?? [];
+      }
     } catch {
       this.missing = true;
     }
@@ -201,6 +212,12 @@ export class PayerAccountView extends LitElement {
 
   private select(i: Invoice) {
     this.selected = i;
+    this.draw = null;
+    if (i.paymentMethod === 'autogiro' && this.may('payments:read')) {
+      void this.api.GET('/v1/collections', { params: { query: { invoiceId: i.id } } }).then((r) => {
+        if (this.selected?.id === i.id) this.draw = r.data?.items[0] ?? null;
+      });
+    }
     this.credit = { kind: 'credit', amount: '', reason: '' };
     this.creditShown = [];
     this.notice = null;
@@ -295,6 +312,9 @@ export class PayerAccountView extends LitElement {
           ${row(msg('Paid', { id: 'invoice.paid' }), money(inv.paid))}
           ${row(msg('To pay', { id: 'account.open' }), money(inv.open))}
           ${row(msg('Policies', { id: 'invoice.policies' }), [...new Set(inv.lines.map((l) => l.policyId))].join(', '), true)}
+          ${inv.paymentMethod === 'autogiro'
+            ? row(msg('Autogiro', { id: 'account.autogiro' }), this.draw ? `${this.drawText(this.draw.status)}, ${formatDate(this.draw.paymentDate, lang)}${this.draw.result?.code ? ` (${this.draw.result.code})` : ''}` : msg('Drawn on the due date or the next bank day', { id: 'account.drawn' }))
+            : nothing}
         </dl>
         ${this.may('payments:checkout') && inv.open > 0
           ? html`<wa-button appearance="outlined" ?loading=${this.busy === 'paylink'} @click=${() => this.makePayLink(inv)}>${msg('Payment link (card, Swish)', { id: 'account.payLink' })}</wa-button>
@@ -327,6 +347,66 @@ export class PayerAccountView extends LitElement {
           : nothing}
       </div>
     </section>`;
+  }
+
+  private drawText(s: Collection['status']): string {
+    switch (s) {
+      case 'ordered':
+        return msg('Ordered', { id: 'draw.ordered' });
+      case 'sent':
+        return msg('Sent to Bankgirot', { id: 'draw.sent' });
+      case 'cancelled':
+        return msg('Called off', { id: 'draw.cancelled' });
+      case 'paid':
+        return msg('Drawn', { id: 'draw.paid' });
+      case 'failed':
+        return msg('Failed', { id: 'draw.failed' });
+      case 'retrying':
+        return msg('Bankgirot tries again', { id: 'draw.retrying' });
+    }
+  }
+
+  private methodText(m: PaymentMethod): string {
+    return m === 'autogiro' ? msg('Autogiro', { id: 'account.autogiro' }) : msg('Invoice', { id: 'money.invoice' });
+  }
+
+  /** How the account pays, and the switch (ADR 0042): to autogiro with an active mandate, back to invoice always. */
+  private methodCard(a: PayerAccount) {
+    const next = switchTo(a, this.mandates);
+    return html`<section class="pv-card" aria-labelledby="method">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="method">${msg('How the payer pays', { id: 'account.methodTitle' })}</h2></div>
+      <form class="pv-card__body" @submit=${(e: Event) => this.doSwitch(e, a, next)} novalidate>
+        <p>${msg('Now:', { id: 'account.methodNow' })} <strong>${this.methodText(a.paymentMethod)}</strong>. ${msg('A switch applies from the next invoice.', { id: 'account.methodHow' })}</p>
+        ${'blocked' in next
+          ? html`<p>${next.blocked === 'market' ? msg('Autogiro is only in SE with SEK.', { id: 'account.methodMarket' }) : msg('Autogiro needs an active mandate: register one on the party’s page, and wait for Bankgirot.', { id: 'account.methodNoMandate' })}</p>`
+          : html`<wa-textarea label=${msg('Reason', { id: 'claim.reason' })} rows="2" .value=${this.methodReason} @input=${(e: Event) => (this.methodReason = value(e))}></wa-textarea>
+              ${this.methodShown ? html`<wa-callout variant="danger" role="alert">${msg('Give a reason.', { id: 'account.methodReason' })}</wa-callout>` : nothing}
+              <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'method'}
+                >${next.to === 'autogiro' ? msg('Pay by Autogiro', { id: 'account.toAutogiro' }) : msg('Pay by invoice', { id: 'account.toInvoice' })}</wa-button
+              >`}
+      </form>
+    </section>`;
+  }
+
+  private async doSwitch(e: Event, a: PayerAccount, next: ReturnType<typeof switchTo>) {
+    e.preventDefault();
+    if ('blocked' in next) return;
+    const body = switchBody(next.to, this.methodReason);
+    this.methodShown = !body;
+    if (!body) return;
+    this.busy = 'method';
+    const key = `method:${a.id}`;
+    const { ok, notice } = await act(
+      () => this.api.POST('/v1/payer-accounts/{accountId}/payment-method-changes', { params: { path: { accountId: a.id }, header: { 'Idempotency-Key': this.keys.for(key) } }, body }),
+      () => ({ variant: 'success', text: msg('Switched. It applies from the next invoice.', { id: 'account.methodSaved' }) }),
+    );
+    this.busy = '';
+    this.notice = notice;
+    if (ok) {
+      this.keys.done(key);
+      this.methodReason = '';
+      await this.load();
+    }
   }
 
   private refundCard(a: PayerAccount) {
@@ -364,6 +444,7 @@ export class PayerAccountView extends LitElement {
         <h1>${msg('Payer account', { id: 'money.account' })}</h1>
         <span class="pv-badge pv-badge--id">${a.id}</span>
         <span class="pv-badge">${a.market} · ${a.currency}</span>
+        <span class="pv-badge">${a.paymentMethod === 'autogiro' ? msg('Pays by Autogiro', { id: 'account.paysAutogiro' }) : msg('Pays by invoice', { id: 'account.paysInvoice' })}</span>
       </div>
       <div class="pv-figures">
         <div class="pv-figure"><span class="pv-figure__label">${msg('To pay', { id: 'account.open' })}</span><span class="pv-figure__value">${formatMoney(a.balance.open, a.currency, lang)}</span></div>
@@ -394,6 +475,7 @@ export class PayerAccountView extends LitElement {
         </div>
         <div class="side">
           ${this.selected ? this.invoiceCard(this.selected) : html`<p>${msg('Choose an invoice to see it, or to credit it.', { id: 'account.choose' })}</p>`}
+          ${this.may('billing:write') ? this.methodCard(a) : nothing}
           ${this.may('billing:write') && a.balance.credit > 0 ? this.refundCard(a) : nothing}
         </div>
       </div>

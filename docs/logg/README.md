@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-01 | [Betalsätt och dragningar i back office](2026-12-01-backoffice-betalsatt.md) | #NN |
 | 2026-12-01 | [Autogiro i demon: låtsasbanken spelar Bankgirot](2026-12-01-demo-autogiro.md) | #207 |
 | 2026-12-01 | [Autogiro, steg 7f: återbetalningar vänder inbetalningen](2026-12-01-autogiro-7f-aterbetalning.md) | #206 |
 | 2026-12-01 | [Autogiro, steg 7f: Bankgirots rapporter in](2026-12-01-autogiro-7f-rapporter.md) | #205 |
