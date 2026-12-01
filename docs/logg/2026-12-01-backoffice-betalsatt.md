@@ -1,4 +1,4 @@
-# Betalsätt och dragningar i back office (PR #NN)
+# Betalsätt och dragningar i back office (PR #208)
 
 **Datum:** 2026-12-01 **ADR:** 0042 **Moduler:** `apps/backoffice`
 
