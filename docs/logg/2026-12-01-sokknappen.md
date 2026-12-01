@@ -1,4 +1,4 @@
-# Sökknappen i linje med fältet (PR #NN)
+# Sökknappen i linje med fältet (PR #198)
 
 **Datum:** 2026-12-01 **Moduler:** `apps/backoffice`
 
