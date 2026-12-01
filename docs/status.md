@@ -25,10 +25,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Typfel i medgivandenas API-test, PR #201: main var röd efter #200, som slogs ihop innan CI hade startat.
 - Autogiro, steg 7d (back office), PR #202: partens sida visar medgivandena, och de registreras och makuleras där. Steg 7d är klart.
 - Autogiro, steg 7e (filen), PR #203: Bankgirots Autogiro-format, dragningar per faktura och filen till Bankgirot med medgivanden, dragningar och makuleringar (`/v1/autogiro-files`, `/v1/collections`, migration 0076).
+- Autogiro, steg 7e (betalsätt), PR #NN: ett betalarkonto byter till autogiro med aktivt medgivande. Fakturan blir ett besked om dragningen, och `payments` drar den och makulerar vid betalning eller kreditering (migration 0077). Steg 7e är klart.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
-2. ADR 0042, steg 7e: betalsättet autogiro på betalarkontot, beskedet om dragningen, `collection.ordered` och filen till Bankgirot.
+2. ADR 0042, steg 7f: Bankgirots rapporter in, så att medgivanden blir aktiva och dragningar blir inbetalningar eller misslyckas. Sedan låtsasbanken som Bankgirot i demon.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

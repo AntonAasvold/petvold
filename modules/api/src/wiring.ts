@@ -440,6 +440,7 @@ export function invoiceSource(billing: BillingService): Required<InvoiceSource> 
         reference: { ...i.reference },
         total: i.total,
         lines: i.lines.map((l) => ({ policyId: l.policyId, periodStart: l.periodStart, periodEnd: l.periodEnd, premium: l.premium, tax: l.tax, fee: l.fee, amount: l.amount })),
+        ...(i.paymentMethod ? { paymentMethod: i.paymentMethod } : {}),
       };
     },
     async creditNote(id) {

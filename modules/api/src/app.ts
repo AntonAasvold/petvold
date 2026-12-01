@@ -1107,6 +1107,25 @@ export function createApp(d: AppDeps) {
     return send(c, a);
   });
 
+  app.post('/v1/payer-accounts/:accountId/payment-method-changes', async (c) => {
+    const id = c.req.param('accountId');
+    const r = await readJson(c, 'PaymentMethodChangeRequest');
+    if (!r.ok) return r.res;
+    const a = await billing.account(id);
+    if (!seesAccount(c.get('scope'), a.market)) throw new BillingError('not_found', `Payer account ${id} does not exist`);
+    return idempotent(c, r.body, async () => {
+      await billing.changePaymentMethod(id, r.body, c.get('principal').subject);
+      return { status: 200, body: await billing.account(id) };
+    });
+  });
+
+  app.get('/v1/payer-accounts/:accountId/payment-method-changes', async (c) => {
+    const id = c.req.param('accountId');
+    const a = await billing.account(id);
+    if (!seesAccount(c.get('scope'), a.market)) throw new BillingError('not_found', `Payer account ${id} does not exist`);
+    return sendPage(c, await billing.paymentMethodChanges(id));
+  });
+
   // An invoice may hold several of the payer's policies: a role bound to policies sees it only if it holds none but its own.
   const seesInvoice = (scope: Scope, i: { market: string; lines: { policyId: string }[] }) =>
     !scope.clinicId && inBillingMarket(scope, i.market) && (!scope.policyIds || i.lines.every((l) => scope.policyIds!.has(l.policyId)));

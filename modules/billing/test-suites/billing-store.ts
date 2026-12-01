@@ -62,6 +62,19 @@ export function billingStoreSuite(name: string, make: () => Promise<{ store: Bil
       assert.deepEqual(await store.plans({ policyId: 'pol_1' }), [planRecord()]);
     });
 
+    test('the payment method changes with its history, and an invoice keeps the one it was made with (ADR 0042)', async () => {
+      const { store } = await make();
+      await store.addPlan(payer(), planRecord());
+      const change = { accountId: 'bac_1', seq: 1, paymentMethod: 'autogiro' as const, reason: 'Paper mandate', changedBy: 'clerk', changedAt: '2026-11-21T12:00:00.000Z' };
+      await store.changePaymentMethod(change);
+      assert.equal((await store.account('bac_1'))?.paymentMethod, 'autogiro');
+      await assert.rejects(store.changePaymentMethod({ ...change, paymentMethod: 'invoice' }), InvoiceConflictError);
+      assert.deepEqual(await store.paymentMethodChanges('bac_1'), [change]);
+      const inv = { ...invoiceOf('inv_ag', 1, planRecord()), paymentMethod: 'autogiro' as const };
+      await store.addInvoice('SE', 2026, () => inv, (i) => issued(i));
+      assert.equal((await store.invoice('inv_ag'))?.paymentMethod, 'autogiro');
+    });
+
     test('one account per party, market and currency: a second plan joins it', async () => {
       const { store } = await make();
       await store.addPlan(payer(), planRecord());
