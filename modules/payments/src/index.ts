@@ -12,7 +12,7 @@
 import { isISODate, isMarketCode, marketDate, type ISODate, type Timestamp } from '@petvold/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { CANCELLATION_REASONS, cancellationDate, mandateStatusOn, mandateView, payerNumber, type Mandate, type MandateCancellationReason, type MandateSource } from './mandates.ts';
-import { collectionStatus, type AutogiroFile, type AutogiroReportRecord, type Collection, type CollectionStatus } from './collections.ts';
+import { collectionStatus, type AutogiroFile, type AutogiroReportRecord, type Collection, type CollectionStatus, type PaymentReversal } from './collections.ts';
 import { autogiroFile, AutogiroFileError, readAutogiroReport, type AutogiroOutgoing, type AutogiroPayee, type MandateNotice } from './autogiro-file.ts';
 import { nextSwedishBankDay } from '@petvold/common';
 import { agreementInForce, maskDetails, payeeDetailsProblem, payeeOf, payoutGate, type ClinicAgreement, type Payee, type PayeeAccount, type PayeeMethod, type Payout, type PayoutRequest, type PayoutResult, type PayoutStatus, type PayoutStep, type PayoutView } from './payouts.ts';
@@ -177,7 +177,7 @@ export interface Payment {
 
 export interface PaymentEvent {
   id: string;
-  type: 'payment.succeeded' | 'payout.paid' | 'payout.failed' | 'mandate.activated' | 'mandate.ended' | 'collection.failed';
+  type: 'payment.succeeded' | 'payout.paid' | 'payout.failed' | 'mandate.activated' | 'mandate.ended' | 'collection.failed' | 'payment.reversed';
   /** mandate.*: the mandate. */
   mandateId?: string;
   /** collection.*: the draw. */
@@ -273,6 +273,9 @@ export interface PaymentsStore {
   addAutogiroReport(r: AutogiroReportRecord): Promise<boolean>;
   /** Newest first. */
   autogiroReports(): Promise<AutogiroReportRecord[]>;
+  /** Adds the reversal with its events. false, and nothing added, if the payment is reversed already. */
+  addReversal(r: PaymentReversal, events: PaymentEvent[]): Promise<boolean>;
+  reversal(paymentId: string): Promise<PaymentReversal | null>;
 }
 
 export interface PayoutFilter {
@@ -888,7 +891,12 @@ export class PaymentsService {
     if (report.kind === 'mandate-notice') {
       for (const n of report.notices) outcome.mandates[await this.applyMandateNotice(n, now)]++;
     } else {
-      if (report.kind === 'payment-specification') outcome.refunds.push(...report.refunds);
+      if (report.kind === 'payment-specification') {
+        for (const r of report.refunds) {
+          const paymentId = await this.applyRefund(r, now);
+          outcome.refunds.push({ ...r, ...(paymentId ? { paymentId } : {}) });
+        }
+      }
       for (const c of report.collections) {
         const result = await this.applyCollectionResult(c, report.kind === 'rejected-payments' ? { status: 'failed', code: `rejected-${c.commentCode}` } : c.status === '0' ? { status: 'paid' } : c.status === '9' ? { status: 'retrying', code: 'status-9' } : { status: 'failed', code: `status-${c.status}` }, now);
         outcome.collections[result.counted]++;
@@ -901,6 +909,29 @@ export class PaymentsService {
       return { ...stored, duplicate: true };
     }
     return { ...record, duplicate: false };
+  }
+
+  /**
+   * A refund of a draw by the payer's bank (TK77): the payment the draw gave is
+   * reversed once (payment.reversed), and billing opens what it paid again.
+   * The payment is found by the draw's payer number, reference and day.
+   * Returns its id, or null when Petvold has no such payment.
+   */
+  private async applyRefund(r: { payerNumber: string; originalPaymentDate: string; amount: number; reference: string; refundedOn: string; reasonCode: string }, now: Timestamp): Promise<string | null> {
+    const payment = await this.d.store.byProviderRef('autogiro', `${r.payerNumber}:${r.reference}:${r.originalPaymentDate}`);
+    if (!payment) return null;
+    const amount = Math.min(r.amount, payment.amount);
+    await this.d.store.addReversal({ paymentId: payment.id, amount, reasonCode: r.reasonCode, reversedOn: r.refundedOn, at: now }, [
+      {
+        id: this.d.ids.next('pev'),
+        type: 'payment.reversed',
+        paymentId: payment.id,
+        market: payment.market,
+        occurredAt: now,
+        data: { provider: payment.provider, amount, currency: payment.currency, reference: payment.reference, reversedOn: r.refundedOn, reasonCode: r.reasonCode },
+      },
+    ]);
+    return payment.id;
   }
 
   /**
@@ -1283,6 +1314,17 @@ export class InMemoryPaymentsStore implements PaymentsStore {
     return f ? structuredClone(f) : null;
   }
   private readonly reports: AutogiroReportRecord[] = [];
+  private readonly reversals: PaymentReversal[] = [];
+  async addReversal(r: PaymentReversal, events: PaymentEvent[]) {
+    if (this.reversals.some((x) => x.paymentId === r.paymentId)) return false;
+    this.reversals.push(structuredClone(r));
+    this.outbox.push(...structuredClone(events));
+    return true;
+  }
+  async reversal(paymentId: string) {
+    const r = this.reversals.find((x) => x.paymentId === paymentId);
+    return r ? structuredClone(r) : null;
+  }
   async setMandateStatus(id: string, status: Mandate['status'], statusCode: string | undefined, events: PaymentEvent[]) {
     const m = this.mandateList.find((x) => x.id === id);
     if (!m) throw new Error(`Mandate ${id} does not exist`);

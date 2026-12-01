@@ -557,6 +557,9 @@ export async function compose(config: InstallationConfig): Promise<Installation>
           // Billing matches it to an invoice, or leaves it among the unmatched (ADR 0040).
           const received = await billing.handlePaymentEvent(e);
           if (received) log(`[billing] ${received.paymentId} ${received.status}${received.match ? ` to ${received.match.accountId}` : ''}`);
+          // A payment the payer's bank took back opens what it paid again (ADR 0042, punkt 6).
+          const reversed = await billing.handlePaymentReversal(e);
+          if (reversed) log(`[billing] ${reversed.paymentId} reversed: ${reversed.allocations.map((x) => x.invoiceId).join(', ') || 'no invoice'} open again`);
           // A mandate that ended sends the account back to invoices (ADR 0042, punkt 6).
           const back = await billing.handleMandateEvent(e);
           if (back) log(`[billing] ${back.id} pays by ${back.paymentMethod}: mandate ${e.mandateId} ended`);

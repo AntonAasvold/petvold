@@ -81,3 +81,21 @@ test('rejected payments fail their draws with the code; another bankgiro or a br
   await assert.rejects(service.importAutogiroReport(writeAutogiroReport({ ...PAYEE, bankgiro: '1234567' }, { kind: 'mandate-notice', writtenOn: '2026-12-02', bankgiro: '1234567', notices: [] }), 'job'), (e: unknown) => e instanceof PaymentsError && e.code === 'validation' && /bankgiro 1234567/.test(e.message));
   await assert.rejects(service.importAutogiroReport('not a report', 'job'), (e: unknown) => e instanceof PaymentsError && e.code === 'validation');
 });
+
+test("a refund by the payer's bank (TK77) reverses the draw's payment once; an unknown one is kept without a payment", async () => {
+  const { store, service, register } = await setup();
+  const m = await register('bac_1');
+  await read(service, { kind: 'mandate-notice', writtenOn: '2026-12-02', bankgiro: '9912346', notices: [notice(m.payerNumber, '04', '32')] });
+  const d = await service.orderCollection({ sourceEventId: 'e1', invoiceId: 'inv_1', payerAccountId: 'bac_1', partyId: 'pty_anna', market: 'SE', currency: 'SEK', amount: 41_200, dueDate: '2026-12-28', reference: '202600000121' });
+  const paid = await read(service, { kind: 'payment-specification', writtenOn: '2026-12-28', bankgiro: '9912346', collections: [{ payerNumber: m.payerNumber, paymentDate: d.paymentDate, amount: 41_200, reference: d.reference, status: '0' }], refunds: [] });
+  const refund = { payerNumber: m.payerNumber, originalPaymentDate: d.paymentDate, amount: 41_200, reference: d.reference, refundedOn: '2027-01-12', reasonCode: '02' };
+  const unknown = { ...refund, reference: '202600000999' };
+  const r = await read(service, { kind: 'payment-specification', writtenOn: '2027-01-12', bankgiro: '9912346', collections: [], refunds: [refund, unknown] });
+  assert.deepEqual(r.outcome.refunds.map((x) => x.paymentId), [paid.outcome.paymentIds[0], undefined]);
+  assert.deepEqual(await store.reversal(paid.outcome.paymentIds[0]!), { paymentId: paid.outcome.paymentIds[0], amount: 41_200, reasonCode: '02', reversedOn: '2027-01-12', at: now });
+  const reversed = (await store.pendingEvents(50)).filter((e) => e.type === 'payment.reversed');
+  assert.deepEqual(reversed.map((e) => [e.paymentId, e.data.amount, e.data.reasonCode]), [[paid.outcome.paymentIds[0], 41_200, '02']]);
+  // The same refund in another report reverses nothing more.
+  await read(service, { kind: 'payment-specification', writtenOn: '2027-01-13', bankgiro: '9912346', collections: [], refunds: [refund] });
+  assert.equal((await store.pendingEvents(50)).filter((e) => e.type === 'payment.reversed').length, 1);
+});

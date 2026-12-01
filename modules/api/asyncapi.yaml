@@ -77,6 +77,7 @@ channels:
       mandateActivated: { $ref: '#/components/messages/mandateActivated' }
       mandateEnded: { $ref: '#/components/messages/mandateEnded' }
       collectionFailed: { $ref: '#/components/messages/collectionFailed' }
+      paymentReversed: { $ref: '#/components/messages/paymentReversed' }
 
 operations:
   sendEvent:
@@ -135,6 +136,7 @@ operations:
       - { $ref: '#/channels/subscription/messages/mandateActivated' }
       - { $ref: '#/channels/subscription/messages/mandateEnded' }
       - { $ref: '#/channels/subscription/messages/collectionFailed' }
+      - { $ref: '#/channels/subscription/messages/paymentReversed' }
 
 components:
   messageTraits:
@@ -712,6 +714,18 @@ components:
             properties:
               type: { const: petvold.collection.failed.v1 }
               data: { $ref: '#/components/schemas/CollectionFailedData' }
+    paymentReversed:
+      name: petvold.payment.reversed.v1
+      title: payment.reversed
+      summary: "The payer's bank took a payment back, e.g. an Autogiro draw refunded (ADR 0042). What it paid opens again."
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.payment.reversed.v1 }
+              data: { $ref: '#/components/schemas/PaymentReversedData' }
     noticeCreated:
       name: petvold.notice.created.v1
       title: notice.created
@@ -1042,6 +1056,18 @@ components:
         currency: { $ref: '#/components/schemas/Currency' }
         paymentDate: { $ref: '#/components/schemas/Date' }
         code: { type: string, description: "Why: status-1 no funds, status-2 no connection, rejected-NN with Bankgirot's comment code." }
+    PaymentReversedData:
+      type: object
+      additionalProperties: false
+      required: [paymentId, provider, amount, currency, reversedOn, reasonCode]
+      properties:
+        paymentId: { type: string }
+        provider: { type: string }
+        amount: { type: integer, minimum: 1, description: Minor units taken back. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        reference: { type: [string, 'null'], description: "The payment's reference, e.g. the invoice's OCR." }
+        reversedOn: { $ref: '#/components/schemas/Date' }
+        reasonCode: { type: string, description: "Bankgirot's refund code: 01 no mandate, 02 mandate withdrawn, 03 amount above what was expected." }
     PolicyChangedData:
       type: object
       additionalProperties: false

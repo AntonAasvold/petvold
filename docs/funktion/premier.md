@@ -294,10 +294,18 @@ Bankgirots rapporter läses in med `POST /v1/autogiro-reports` (multipart, fält
 - **Okända poster:** en dragning som går igenom men som Petvold inte känner till blir ändå en inbetalning, eftersom pengarna har kommit.
 - **Rapporterna:** `GET /v1/autogiro-reports` listar dem med vad varje rapport gav.
 
+**Återbetalning (TK77):** kundens bank kan betala tillbaka en dragning, till exempel när medgivandet har återkallats. Bankgirot anger då en orsakskod: 01 medgivande saknas, 02 medgivandet återkallat eller 03 beloppet var högre än väntat. Det som händer:
+- **Inbetalningen vänds** en gång (`payment.reversed`), men själva inbetalningen ändras aldrig.
+- **`billing` tar tillbaka** det inbetalningen betalade, de senaste fakturorna först. Fakturorna blir öppna igen och påminnelserna följer. Det som återstår dras från kundens tillgodohavande.
+- **Bokföringen vänder inbetalningen:** banken krediteras, och kundfordran debiteras. En inbetalning som aldrig kopplades vänds mot de okopplade inbetalningarna.
+- **En vänd inbetalning** kan inte kopplas för hand efteråt.
+
+**Exempel:** Annas dragning på 412 kr den 28 december betalas tillbaka av hennes bank den 12 januari med kod 02. Inbetalningen vänds, decemberfakturan blir öppen igen, och hon får en påminnelse när fakturan är förfallen.
+
 **Exempel:** Annas medgivande står som "Väntar på Bankgirot". Nästa dag läses medgivandeaviseringen in med kod 04/32, och medgivandet blir aktivt. Ekonomiavdelningen byter hennes betalarkonto till autogiro. Den 28 december läses betalningsspecifikationen in med hennes dragning på 412 kr och status 0, och fakturan blir betald.
 
 *Inte byggt än:*
-- Återbetalningar från betalarens bank (TK77). De sparas med rapporten, men vänds inte än.
+- Rapporten om makuleringar och ändringar från Bankgirot, som behövs först om bolaget ändrar dragningar på andra sätt än med Petvold.
 - Att byta betalsätt i back office. Det görs med API:t.
 - Meddelandet till kunden när bolaget makulerar.
 - Medgivanden från internetbanken.

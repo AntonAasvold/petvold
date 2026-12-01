@@ -123,9 +123,19 @@ test("Bankgirot's reports through the API: the mandate becomes active, the draw 
   assert.deepEqual([paid.status, paid.body.outcome.collections.paid], [201, 1]);
   assert.equal((await call('GET', '/v1/collections?invoiceId=inv_1', 'clerk')).body.items[0].status, 'paid');
   assert.equal((await call('GET', '/v1/autogiro-reports', 'accountant')).body.items.length, 2);
+  // The payer's bank refunds the draw: the payment is reversed, billing takes it back, accounting books it.
+  const refund = writeAutogiroReport(payee, {
+    kind: 'payment-specification', writtenOn: '2027-01-12', bankgiro: '9912346', collections: [],
+    refunds: [{ payerNumber: m.body.payerNumber, originalPaymentDate: d.paymentDate, amount: d.amount, reference: d.reference, refundedOn: '2027-01-12', reasonCode: '02' }],
+  });
+  const back = await upload('/v1/autogiro-reports', 'clerk', refund);
+  assert.equal(back.body.outcome.refunds[0].paymentId, paid.body.outcome.paymentIds[0]);
+  const events = await inst.stores.payments.pendingEvents(20);
+  while ((await inst.relay.tick()) > 0);
+  assert.equal((await inst.stores.billing.reversal(paid.body.outcome.paymentIds[0]))?.amount, d.amount);
   // The events are public and follow asyncapi.yaml.
   const { toCloudEvent } = await import('@petvold/webhooks');
-  for (const e of await inst.stores.payments.pendingEvents(20)) {
+  for (const e of events) {
     const ce = toCloudEvent({ ...e } as never);
     if (!ce) continue;
     const v = eventValidator(e.type);

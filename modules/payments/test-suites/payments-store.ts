@@ -262,6 +262,19 @@ export function paymentsStoreSuite(name: string, make: () => Promise<{ store: Pa
       assert.equal(await store.addAutogiroReport({ ...report, id: 'agr_2' }), false, 'the same checksum');
       assert.deepEqual(await store.autogiroReports(), [report]);
     });
+
+    test("a payment is reversed once, with its event; the payment never changes (ADR 0042)", async () => {
+      const { store } = await make();
+      const p = paymentOf(1);
+      await store.addPayment(p, succeeded('evt_1', p));
+      const r = { paymentId: p.id, amount: p.amount, reasonCode: '02', reversedOn: '2027-01-12', at: '2027-01-12T10:00:00.000Z' };
+      const e = { id: 'pev_rev', type: 'payment.reversed' as const, paymentId: p.id, market: 'SE', occurredAt: r.at, data: { amount: p.amount } };
+      assert.equal(await store.addReversal(r, [e]), true);
+      assert.equal(await store.addReversal(r, [{ ...e, id: 'pev_rev2' }]), false);
+      assert.deepEqual(await store.reversal(p.id), r);
+      assert.deepEqual(await store.payment(p.id), p);
+      assert.deepEqual((await store.pendingEvents(10)).map((x) => x.type), ['payment.succeeded', 'payment.reversed']);
+    });
   });
 }
 
