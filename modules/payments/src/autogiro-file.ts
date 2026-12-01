@@ -241,3 +241,29 @@ export function writeAutogiroReport(p: AutogiroPayee, report: AutogiroReport, wr
   }
   return lines.map((l) => `${l}\r\n`).join('');
 }
+
+/**
+ * Reads a file to Bankgirot as Bankgirot would (TK01, TK03, TK04, TK82,
+ * TK25), for the demo's fake bank that plays Bankgirot. The clearing number
+ * comes back as the four digits written. Throws AutogiroFileError on what it
+ * does not know.
+ */
+export function readAutogiroFile(content: string): AutogiroOutgoing & { bankgiro: string } {
+  const lines = content.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const out: AutogiroOutgoing & { bankgiro: string } = { writtenOn: '', bankgiro: '', mandates: [], mandateCancellations: [], collections: [], collectionCancellations: [] };
+  for (const [i, l] of lines.entries()) {
+    if (l.length !== LINE) throw new AutogiroFileError(`Line ${i + 1} has ${l.length} characters, not ${LINE}`);
+    const tk = field(l, 1, 2);
+    if (tk === '01') {
+      if (field(l, 11, 18) !== 'AUTOGIRO') throw new AutogiroFileError(`Line ${i + 1}: not an Autogiro opening record`);
+      out.writtenOn = isoOf(field(l, 3, 10));
+      out.bankgiro = trimNum(field(l, 69, 78));
+    } else if (tk === '04') out.mandates.push({ payerNumber: field(l, 13, 28), clearing: field(l, 29, 32), account: trimNum(field(l, 33, 44)), personalNumber: field(l, 45, 56) });
+    else if (tk === '03') out.mandateCancellations.push({ payerNumber: field(l, 13, 28) });
+    else if (tk === '82') out.collections.push({ payerNumber: field(l, 16, 31), paymentDate: isoOf(field(l, 3, 10)), amount: Number(field(l, 32, 43)), reference: reference(field(l, 54, 69)) });
+    else if (tk === '25') out.collectionCancellations.push({ payerNumber: field(l, 13, 28), paymentDate: isoOf(field(l, 29, 36)), amount: Number(field(l, 37, 48)), reference: reference(field(l, 59, 74)) });
+    else throw new AutogiroFileError(`Line ${i + 1}: unexpected record TK${tk}`);
+  }
+  if (!out.writtenOn) throw new AutogiroFileError('No opening record');
+  return out;
+}

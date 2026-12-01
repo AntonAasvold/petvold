@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compose } from '../src/composition.ts';
-import { DemoClock, demoIds, random, runDemo } from '../src/demo-data.ts';
+import { DEMO_AUTOGIRO, DemoClock, demoIds, random, runDemo } from '../src/demo-data.ts';
 import { claimsEventForWebhooks } from '../src/wiring.ts';
 
 const SECRET = `whsec_${Buffer.alloc(32, 'demo-test').toString('base64')}`;
@@ -76,4 +76,23 @@ test('a dog with life cover dies: the life claim is decided, paid out and the po
     assert.equal(d.payout, Math.floor((life.sum.amount * life.valueBp + 5_000) / 10_000));
   }
   assert.equal(inst.relay.deadLetters().length, 0);
+});
+
+test('Autogiro in the demo: mandates from BankID, draws Bankgirot answers, and invoices paid by them (ADR 0042)', async () => {
+  const clock = new DemoClock('2026-06-01T06:00:00.000Z');
+  const inst = await compose({ databases: {}, engineVersion: 'test', clock, ids: demoIds(7), payments: { fake: { secret: SECRET, markets: [{ market: 'SE', currency: 'SEK' }] }, newPayeeHoldDays: 2, autogiro: DEMO_AUTOGIRO } });
+  const sum = await runDemo(inst, clock, { from: '2026-06-01', to: '2026-10-15', seed: 7, customersPerDay: 0.6, bankSecret: SECRET });
+  assert.ok(sum.mandates > 0 && sum.draws > 0, JSON.stringify(sum));
+  assert.equal(inst.relay.deadLetters().length, 0);
+  // Every draw Bankgirot paid paid its invoice.
+  const payments = inst.deps.payments!;
+  const billing = inst.deps.billing!;
+  const paid = (await payments.collections({})).filter((c) => c.status === 'paid');
+  assert.equal(paid.length, sum.draws);
+  for (const c of paid) {
+    // Its payment has the invoice's OCR, and billing matched it to that invoice.
+    const r = await inst.stores.billing.receipt(c.result!.paymentId!);
+    assert.equal(r?.match?.invoiceId, c.invoiceId, `draw ${c.id}`);
+  }
+  assert.ok((await billing.invoices({})).some((i) => i.paymentMethod === 'autogiro'));
 });

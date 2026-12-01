@@ -8,7 +8,7 @@
  * streets are invented, and no one has a personal number. The same seed gives
  * the same data.
  */
-import { signNotification, FAKE_NOTIFICATION_SCHEMA } from '@petvold/payments';
+import { readAutogiroFile, signNotification, writeAutogiroReport, FAKE_NOTIFICATION_SCHEMA, type CollectionRefund, type CollectionResult, type MandateNotice } from '@petvold/payments';
 import { createHash } from 'node:crypto';
 import { addDays } from '@petvold/common';
 import type { Installation } from './composition.ts';
@@ -17,6 +17,18 @@ import { createApp } from './app.ts';
 import { demoAuthenticator } from './demo-tokens.ts';
 import noticeTexts from '../seed/demo-notice-texts.json' with { type: 'json' };
 import chartOfAccounts from '../seed/demo-chart-of-accounts.json' with { type: 'json' };
+
+/** The demo insurer at Bankgirot, made up (ADR 0009). */
+export const DEMO_AUTOGIRO = { customerNumber: '123456', bankgiro: '9912346' };
+
+/**
+ * Personal numbers for the demo's customers with Autogiro, which Bankgirot's
+ * file needs (TK04). They are Skatteverket's test persons for its test
+ * environment ("Testfall inkomstar 2025", Skatteverket's developer portal),
+ * never numbers that may be someone's. Unique in the register, so at most
+ * this many customers get Autogiro.
+ */
+export const TEST_PERSONAL_NUMBERS = '192411119213,192807269234,193206127874,193512208194,193912312380,194001279050,194410119046,194707193290,194711222192,194711302267,194901262172,194901272247,194903012658,195003162384,195109261494,196206193143,196207243046,196408233234,196605253225,196612193273,197011299281,197107049301,197206179298,197210119280,197505055207,197605159404,197907079508,197908122380,197908302388,198101042383,198101072380,198406112394,198504292387,198702152391,199503232390,199905232386,199906272381,199910112391,199912312387,200007172380,200106092398,200201192382'.split(',');
 
 export interface DemoOptions {
   /** The chance a day that a dog with life cover dies (ADR 0043). Default 1/600; a test sets more. */
@@ -57,6 +69,11 @@ export interface DemoSummary {
   /** Policies with life cover, and life claims (ADR 0043). */
   lifePolicies: number;
   lifeClaims: number;
+  /** Autogiro (ADR 0042): mandates registered, draws paid and failed, and draws the payer's bank took back. */
+  mandates: number;
+  draws: number;
+  drawsFailed: number;
+  drawRefunds: number;
   payments: number;
   payouts: number;
   writeOffs: number;
@@ -189,8 +206,12 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
   // Life cover has its own stream, so that the rest of the demo stays the same for a seed.
   const lifeRnd = random(o.seed + 7919);
   const lifeChance = (p: number) => lifeRnd() < p;
+  // So has Autogiro.
+  const agRnd = random(o.seed + 104729);
+  const agChance = (p: number) => agRnd() < p;
+  const agBetween = (lo: number, hi: number) => lo + Math.floor(agRnd() * (hi - lo + 1));
   const log = o.log ?? (() => {});
-  const sum: DemoSummary = { days: 0, customers: 0, dogs: 0, policies: 0, applications: 0, claims: 0, decisions: 0, approvals: 0, changes: 0, cancellations: 0, lifePolicies: 0, lifeClaims: 0, payments: 0, payouts: 0, writeOffs: 0, notices: 0 };
+  const sum: DemoSummary = { days: 0, customers: 0, dogs: 0, policies: 0, applications: 0, claims: 0, decisions: 0, approvals: 0, changes: 0, cancellations: 0, lifePolicies: 0, lifeClaims: 0, mandates: 0, draws: 0, drawsFailed: 0, drawRefunds: 0, payments: 0, payouts: 0, writeOffs: 0, notices: 0 };
 
   const app = createApp({ ...inst.deps, auth: demoAuthenticator() });
   let key = 0;
@@ -253,6 +274,115 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
 
   const dogs: Dog[] = [];
   const bank: Bank = { plan: new Map(), paid: new Set(), n: 0 };
+  // The fake bank also plays Bankgirot for Autogiro (ADR 0042): it reads Petvold's file and answers with reports.
+  const ag = {
+    next: 0,
+    /** partyId -> the day the customer signs a mandate with BankID, once billing has the payer account. */
+    want: new Map<string, string>(),
+    /** partyId -> the payer account to switch to autogiro when the mandate is active. */
+    switchDue: new Map<string, string>(),
+    notices: [] as { on: string; notice: MandateNotice }[],
+    results: [] as { on: string; result: CollectionResult }[],
+    refunds: [] as { on: string; refund: CollectionRefund }[],
+  };
+  const upload = async (path: string, token: string, content: string) => {
+    const form = new FormData();
+    form.set('file', new File([Buffer.from(content, 'latin1')], 'bankgirot.txt', { type: 'text/plain' }));
+    const res = await app.request(path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'idempotency-key': `demo-${o.seed}-${++key}` }, body: form });
+    if (res.status >= 300) throw new Error(`POST ${path} gave ${res.status}: ${await res.text()}`);
+  };
+  // Whether the installation has Autogiro: without its settings the file answers 404, and the demo leaves Autogiro out.
+  const autogiroOn = (await call('POST', '/v1/autogiro-files', 'dev-billing', {})).status !== 404;
+  const autogiroDay = async (day: string, invoices: any[]) => {
+    if (!autogiroOn) return;
+    // The customer's channel registers the mandate once billing has the payer account.
+    for (const [partyId, on] of ag.want) {
+      if (on > day) continue;
+      const [account] = await all(`/v1/payer-accounts?partyId=${partyId}&market=SE`, 'dev-billing');
+      if (!account) {
+        ag.want.set(partyId, addDays(day, 1));
+        continue;
+      }
+      ag.want.delete(partyId);
+      const r = await call('POST', '/v1/mandates', 'dev-billing', {
+        partyId,
+        payerAccountId: account.id,
+        market: 'SE',
+        scheme: 'autogiro',
+        account: { clearing: String(agBetween(8000, 8999)), account: String(agBetween(1_000_000, 9_999_999)) },
+        source: 'channel',
+        signedAt: clock.now(),
+      });
+      if (r.status >= 300) continue;
+      sum.mandates++;
+      ag.switchDue.set(partyId, account.id);
+    }
+    // When Bankgirot has approved it, finance lets the account pay by autogiro from its next invoice.
+    for (const [partyId, accountId] of ag.switchDue) {
+      const mandates = await all(`/v1/mandates?partyId=${partyId}`, 'dev-billing');
+      if (mandates.some((m: any) => m.status === 'active')) {
+        await must('POST', `/v1/payer-accounts/${accountId}/payment-method-changes`, 'dev-billing', { paymentMethod: 'autogiro', reason: 'The customer signed a mandate with BankID.' });
+        ag.switchDue.delete(partyId);
+      } else if (mandates.every((m: any) => m.status === 'rejected' || m.status === 'cancelled')) ag.switchDue.delete(partyId);
+    }
+    // Bankgirot reads Petvold's file: mandates are answered the next day, draws on their payment day.
+    const made = await call('POST', '/v1/autogiro-files', 'dev-billing', {});
+    if (made.status === 201) {
+      const res = await app.request(`/v1/autogiro-files/${made.body.id}/file`, { headers: { authorization: 'Bearer dev-billing' } });
+      const file = readAutogiroFile(Buffer.from(await res.arrayBuffer()).toString('latin1'));
+      const next = addDays(day, 1);
+      for (const m of file.mandates) ag.notices.push({ on: next, notice: { payerNumber: m.payerNumber, infoCode: '04', commentCode: agChance(0.95) ? '32' : '23', actionDate: next } });
+      for (const m of file.mandateCancellations) ag.notices.push({ on: next, notice: { payerNumber: m.payerNumber, infoCode: '03', commentCode: '33', actionDate: next } });
+      for (const c of file.collections) {
+        const r = agRnd();
+        ag.results.push({ on: c.paymentDate, result: { ...c, status: r < 0.9 ? '0' : r < 0.97 ? '1' : '9' } });
+      }
+      // A draw called off is not drawn.
+      for (const x of file.collectionCancellations) ag.results = ag.results.filter((r) => !(r.result.payerNumber === x.payerNumber && r.result.reference === x.reference && r.result.paymentDate === x.paymentDate));
+    } else if (made.status !== 409) throw new Error(`POST /v1/autogiro-files gave ${made.status}: ${JSON.stringify(made.body)}`);
+    // Bankgirot's reports of the day.
+    const byReference = new Map(invoices.map((i: any) => [i.reference.value, i]));
+    const notices = ag.notices.filter((x) => x.on <= day);
+    if (notices.length) {
+      ag.notices = ag.notices.filter((x) => x.on > day);
+      await upload('/v1/autogiro-reports', 'dev-billing', writeAutogiroReport(DEMO_AUTOGIRO, { kind: 'mandate-notice', writtenOn: day, bankgiro: DEMO_AUTOGIRO.bankgiro, notices: notices.map((x) => x.notice) }));
+    }
+    const results = ag.results.filter((x) => x.on <= day);
+    const refunds = ag.refunds.filter((x) => x.on <= day);
+    if (results.length || refunds.length) {
+      ag.results = ag.results.filter((x) => x.on > day);
+      ag.refunds = ag.refunds.filter((x) => x.on > day);
+      await upload(
+        '/v1/autogiro-reports',
+        'dev-billing',
+        writeAutogiroReport(DEMO_AUTOGIRO, { kind: 'payment-specification', writtenOn: day, bankgiro: DEMO_AUTOGIRO.bankgiro, collections: results.map((x) => x.result), refunds: refunds.map((x) => x.refund) }),
+      );
+      for (const { result } of results) {
+        const inv = byReference.get(result.reference);
+        if (result.status === '0') {
+          sum.draws++;
+          // Now and then the payer's bank pays a draw back, e.g. the customer disputes it.
+          if (agChance(0.02)) ag.refunds.push({ on: addDays(day, agBetween(7, 20)), refund: { payerNumber: result.payerNumber, originalPaymentDate: result.paymentDate, amount: result.amount, reference: result.reference, refundedOn: addDays(day, 7), reasonCode: '02' } });
+        } else if (result.status === '9') {
+          // Bankgirot checks again the next day, and this time the money is there.
+          ag.results.push({ on: addDays(day, 1), result: { ...result, status: '0' } });
+        } else {
+          sum.drawsFailed++;
+          // No funds: the customer pays the invoice by bank instead, a while later.
+          if (inv) bank.plan.set(inv.id, { on: addDays(day, agBetween(5, 15)), amount: result.amount, reference: result.reference });
+        }
+      }
+      for (const { refund } of refunds) {
+        sum.drawRefunds++;
+        const inv = byReference.get(refund.reference);
+        // The invoice is open again: the customer pays it by bank.
+        if (inv) {
+          bank.plan.set(inv.id, { on: addDays(day, agBetween(5, 15)), amount: refund.amount, reference: refund.reference });
+          bank.paid.delete(inv.id);
+        }
+      }
+    }
+  };
   const pendingDecisions = new Map<string, { on: string; proposed: 'approved' | 'rejected' }>(); // claimId -> the day a handler looks at it
   const pendingApprovals = new Map<string, string>();
   const bankAccount = () => ({ market: 'SE', method: 'se-bank', details: { clearing: String(between(8000, 8999)), account: String(between(100_000_000, 999_999_999)) } });
@@ -290,8 +420,11 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
         email: `${given}.${family}.${sum.customers + 1}@example.test`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''),
         address: { street: `${pick(STREETS)} ${between(1, 80)}`, postalCode: `${place.postalCode}${between(100, 999)}`, city: place.city, country: 'SE' },
         language: 'sv',
+        // A few sign up for Autogiro, with one of Skatteverket's test persons as personal number.
+        ...(autogiroOn && ag.next < TEST_PERSONAL_NUMBERS.length && agChance(0.3) ? { identifiers: [{ type: 'personal-number', country: 'SE', value: TEST_PERSONAL_NUMBERS[ag.next++]! }] } : {}),
       });
       sum.customers++;
+      if (party.identifiers?.length) ag.want.set(party.id, addDays(day, agBetween(2, 5)));
       // Most give the account their claims are paid to when they sign up (ADR 0040, punkt 8).
       if (chance(0.8)) await must('POST', `/v1/payees/${party.id}/accounts`, 'dev-all', bankAccount());
       const count = chance(0.7) ? 1 : chance(0.7) ? 2 : 3;
@@ -572,7 +705,10 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
     // The bank: customers pay their invoices, most on time, some late and a few never. Late ones get a
     // reminder, and after three weeks notice of cancellation, which paying within it reverses (ADR 0040, punkt 7).
     at(15);
-    for (const inv of await all('/v1/invoices?market=SE', 'dev-all')) {
+    const invoicesNow = await all('/v1/invoices?market=SE', 'dev-all');
+    for (const inv of invoicesNow) {
+      // Bankgirot draws an invoice with autogiro; the customer pays it only if the draw fails.
+      if (inv.paymentMethod === 'autogiro') continue;
       if (!bank.plan.has(inv.id)) {
         const r = rnd();
         const on = r < 0.85 ? addDays(inv.issueDate, between(2, Math.max(2, daysBetween(inv.issueDate, inv.dueDate)))) : r < 0.95 ? addDays(inv.dueDate, between(3, 30)) : null;
@@ -580,6 +716,10 @@ export async function runDemo(inst: Installation, clock: DemoClock, o: DemoOptio
         bank.plan.set(inv.id, { on, amount: inv.total, reference: rnd() < 0.03 ? null : inv.reference.value });
       }
     }
+    // Autogiro (ADR 0042): customers sign a mandate with BankID, finance switches their account when
+    // Bankgirot approves it, and Bankgirot reads Petvold's file and answers with its reports.
+    await autogiroDay(day, invoicesNow);
+
     // Invoices never paid: when the cancellation has taken effect, finance writes off what is left.
     // Above the clerk's limit it is a proposal the head of finance approves (ADR 0040, punkt 10).
     for (const [id, p] of bank.plan) {
