@@ -23,10 +23,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Demotjänstens kontroll S4, PR #199: `claim.decided` har livets underlag, och S4 räknar om livskadans ersättning och jämför beloppet med policyns livbelopp på dödsdagen.
 - Autogiro, steg 7d (API), PR #200: ADR 0042 beslutad. Svenska bankdagar i `common`. Medgivanden med betalarnummer registreras, visas och makuleras med `/v1/mandates` (migration 0075, rättigheten `payments:mandates`).
 - Typfel i medgivandenas API-test, PR #201: main var röd efter #200, som slogs ihop innan CI hade startat.
+- Autogiro, steg 7d (back office), PR #202: partens sida visar medgivandena, och de registreras och makuleras där. Steg 7d är klart.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
-2. ADR 0042, steg 7d: medgivandet på partens sida i back office. Sedan 7e: betalsättet autogiro, beskedet om dragningen och filen till Bankgirot.
+2. ADR 0042, steg 7e: betalsättet autogiro på betalarkontot, beskedet om dragningen, `collection.ordered` och filen till Bankgirot.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

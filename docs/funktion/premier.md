@@ -234,8 +234,9 @@ Ett medgivande makuleras en gång. Tills makuleringen gäller står medgivandet 
 
 **Bankdagar:** Petvold har en kalender för svenska bankdagar. Den räknar bort lördagar, söndagar, allmänna helgdagar, midsommarafton, julafton och nyårsafton. Kalendern används för tidsgränserna mot Bankgirot från steg 7e.
 
+I back office visas medgivandena på partens sida, där de också registreras och makuleras ([Back office](backoffice.md#medgivanden-för-autogiro)).
+
 *Inte byggt än:*
-- Medgivandet på partens sida i back office.
 - Betalsättet autogiro på betalarkontot, filen till Bankgirot och svaren därifrån (steg 7e och 7f).
 - Meddelandet till kunden när bolaget makulerar.
 - Medgivanden från internetbanken.

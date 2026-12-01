@@ -338,6 +338,18 @@ Nya uppgifter ersätter de gamla. Om marknaden spärrar nya uppgifter väntar n�
 
 **Exempel:** Sara ringer och ger sitt konto, 8327-9 123 456 789. Kundservice skriver in det. Raden visar kontot med bara de fyra sista siffrorna, märkt som det som används.
 
+### Medgivanden för Autogiro
+
+**Partens sida** visar medgivandena för en part i SE för den som har `payments:read` (ADR 0042). Kolumnerna är betalarnumret i grupper om fyra, kontot med de fyra sista siffrorna, status och när och hur det signerades. En makulering som gäller senare visas med sin dag.
+
+Med `payments:mandates` går det att:
+- **Registrera ett medgivande**, till exempel ett på papper. Välj partens betalarkonto, ange clearing- och kontonummer, hur det kom in och när kunden signerade. Det inskannade medgivandet laddas först upp bland partens dokument, och dess id anges. Medgivandet väntar sedan på Bankgirot.
+- **Makulera** ett medgivande med ett skäl. Kundens begäran, upprepat utan täckning och avslutat konto gäller i dag. Bolagets eget skäl kräver en anteckning och gäller tidigast om 30 dagar.
+
+En part utan betalarkonto i SE kan inte få ett medgivande än. Kontot skapas med den första premieplanen.
+
+**Exempel:** Anna skickar in ett medgivande på papper. Ekonomiavdelningen registrerar det på hennes betalarkonto. Raden visar betalarnumret `0000 0000 0000 0018` och "Väntar på Bankgirot".
+
 ### Betalarens konto
 
 **Partens sida** visar partens betalarkonton, ett per marknad och valuta, med det som är kvar att betala och tillgodohavandet. Kortet kräver `billing:read`. En rad öppnar kontot (`/payer-accounts/bac_…`):
