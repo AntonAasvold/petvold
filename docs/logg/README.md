@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-01 | [Sökknappen i linje med fältet](2026-12-01-sokknappen.md) | #198 |
 | 2026-12-01 | [Livförsäkring, steg F4d: ändra livet under termen](2026-12-01-livforsakring-f4d.md) | #197 |
 | 2026-11-30 | [Livförsäkring, steg F4c: livet i back office och i demodatan](2026-11-30-livforsakring-f4c.md) | #196 |
 | 2026-11-30 | [Livförsäkring, steg F4b: livskadan](2026-11-30-livforsakring-f4b.md) | #195 |

@@ -69,12 +69,16 @@ export class PoliciesSearch extends LitElement {
     form {
       display: flex;
       gap: var(--wa-space-s);
-      align-items: end;
+      align-items: start;
       margin-bottom: var(--wa-space-m);
       max-width: 40rem;
     }
     wa-input {
       flex: 1;
+    }
+    /* Level with the field, not its hint: as far down as the label above it (Web Awesome's label line and 0.5em). */
+    form wa-button {
+      margin-block-start: calc(var(--wa-form-control-label-line-height) * 1em + 0.5em);
     }
   `;
 
