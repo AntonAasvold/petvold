@@ -1,7 +1,7 @@
 /** Bankgirot's Autogiro files, checked against the positions in the technical manual (November 2021). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AutogiroFileError, autogiroClearing, autogiroFile, readAutogiroReport, writeAutogiroReport } from '../src/autogiro-file.ts';
+import { AutogiroFileError, autogiroClearing, autogiroFile, readAutogiroFile, readAutogiroReport, writeAutogiroReport } from '../src/autogiro-file.ts';
 
 const PAYEE = { customerNumber: '123456', bankgiro: '9912346' };
 
@@ -112,4 +112,16 @@ test('the report writer for tests and the demo writes what the reader reads, all
     { kind: 'rejected-payments' as const, writtenOn: '2026-12-02', bankgiro: '9912346', collections: [{ payerNumber: '0000000000000018', paymentDate: '2026-12-28', amount: 41_200, reference: '202600000121', commentCode: '01' }] },
   ];
   for (const r of reports) assert.deepEqual(readAutogiroReport(writeAutogiroReport(PAYEE, r)), r);
+});
+
+test("the demo's Bankgirot reads Petvold's file back: what was written, the clearing number as four digits", () => {
+  const out = {
+    writtenOn: '2026-12-01',
+    mandates: [{ payerNumber: '0000000000000018', clearing: '83279', account: '9417628', personalNumber: '198001011231' }],
+    mandateCancellations: [{ payerNumber: '0000000000000026' }],
+    collections: [{ payerNumber: '0000000000000018', paymentDate: '2026-12-28', amount: 41_200, reference: '202600000121' }],
+    collectionCancellations: [{ payerNumber: '0000000000000034', paymentDate: '2026-12-28', amount: 30_000, reference: '202600000139' }],
+  };
+  assert.deepEqual(readAutogiroFile(autogiroFile(PAYEE, out)), { ...out, bankgiro: '9912346', mandates: [{ ...out.mandates[0]!, clearing: '8327' }] });
+  assert.throws(() => readAutogiroFile('77'.padEnd(80, ' ')), /TK77/);
 });

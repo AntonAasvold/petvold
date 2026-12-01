@@ -9,8 +9,8 @@
  * Gotenberg), and PETVOLD_FAKE_BANK_SECRET. With DEMO_WEBHOOK_URL the demo
  * service is subscribed to every event first.
  */
-import { compose, databasesFromEnv, documentsFromEnv, fakeBankFromEnv, newPayeeHoldDaysFromEnv, webhooksFromEnv } from '../src/composition.ts';
-import { DemoClock, demoIds, runDemo } from '../src/demo-data.ts';
+import { autogiroFromEnv, compose, databasesFromEnv, documentsFromEnv, fakeBankFromEnv, newPayeeHoldDaysFromEnv, webhooksFromEnv } from '../src/composition.ts';
+import { DEMO_AUTOGIRO, DemoClock, demoIds, runDemo } from '../src/demo-data.ts';
 import { marketDate, addDays } from '@petvold/common';
 
 const arg = (name: string, fallback: number) => {
@@ -36,7 +36,7 @@ const inst = await compose({
   log: () => {},
   documents: documentsFromEnv(process.env),
   webhooks: webhooksFromEnv(process.env),
-  payments: { fake, newPayeeHoldDays: newPayeeHoldDaysFromEnv(process.env) },
+  payments: { fake, newPayeeHoldDays: newPayeeHoldDaysFromEnv(process.env), autogiro: autogiroFromEnv(process.env) ?? DEMO_AUTOGIRO },
 });
 try {
   await inst.ping();

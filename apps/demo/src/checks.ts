@@ -12,7 +12,7 @@
 import { shortType } from './cloud-event.ts';
 import type { Rejected, StoredEvent } from './store.ts';
 
-export const CHECK_IDS = ['H1', 'H2', 'H3', 'P1', 'P2', 'P3', 'P4', 'P5', 'S1', 'S2', 'S3', 'S4', 'M1'] as const;
+export const CHECK_IDS = ['H1', 'H2', 'H3', 'P1', 'P2', 'P3', 'P4', 'P5', 'S1', 'S2', 'S3', 'S4', 'A1', 'M1'] as const;
 /** The bank's checks (bank-checks.ts) need what the bank sent and Petvold's money as well as the events. */
 export const BANK_CHECK_IDS = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'] as const;
 export type CheckId = (typeof CHECK_IDS)[number] | (typeof BANK_CHECK_IDS)[number];
@@ -421,6 +421,39 @@ function s4(x: Events): CheckResult {
   return out;
 }
 
+/** Days a draw may take after the due date: the next bank day over a long weekend, and Bankgirot's report. */
+export const DRAW_DAYS = 5;
+
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * A1: every invoice drawn by Autogiro (invoice.issued with paymentMethod
+ * autogiro, ADR 0042) is answered: paid by the draw (invoice.paid), failed
+ * (collection.failed) or credited first. It waits until a few days after the
+ * due date. A failed draw is of an invoice drawn by Autogiro.
+ */
+function a1(x: Events, today: string): CheckResult {
+  const out: CheckResult = { id: 'A1', checked: 0, findings: [] };
+  const issued = new Map(x.of('invoice.issued').map((e) => [e.s.event.subject, e]));
+  const answered = new Set([...x.of('invoice.paid'), ...x.of('invoice.credited')].map((e) => e.s.event.subject));
+  for (const e of x.of('collection.failed')) {
+    const invoiceId = str(e.data, 'invoiceId') ?? '';
+    answered.add(invoiceId);
+    const inv = issued.get(invoiceId);
+    if (!inv) out.findings.push(finding(invoiceId, x.pending(e), e, { code: 'draw-invoice-unknown', collectionId: e.s.event.subject }));
+    else if (str(inv.data, 'paymentMethod') !== 'autogiro') out.findings.push(finding(invoiceId, 'fail', e, { code: 'draw-not-autogiro', collectionId: e.s.event.subject }));
+  }
+  for (const [invoiceId, e] of issued) {
+    if (str(e.data, 'paymentMethod') !== 'autogiro') continue;
+    out.checked++;
+    if (answered.has(invoiceId)) continue;
+    const dueDate = str(e.data, 'dueDate') ?? '';
+    const last = plusDays(dueDate, DRAW_DAYS);
+    out.findings.push(finding(invoiceId, today > last ? 'fail' : 'waiting', e, { code: today > last ? 'draw-unanswered' : 'draw-waiting', dueDate, last }));
+  }
+  return out;
+}
+
 /** M1: a notice is sent or fails; Petvold's own document comes before it is sent. */
 function m1(x: Events, today: string): CheckResult {
   const findings: Finding[] = [];
@@ -451,7 +484,7 @@ function m1(x: Events, today: string): CheckResult {
 export function runChecks(input: CheckInput): CheckResult[] {
   const x = new Events(input.events, input.now.getTime(), input.waitMs);
   const today = input.now.toISOString().slice(0, 10);
-  const results = [h1(x, input.rejected), h2(x), h3(x), p1(x), ...policies(x), ...claims(x), s4(x), m1(x, today)];
+  const results = [h1(x, input.rejected), h2(x), h3(x), p1(x), ...policies(x), ...claims(x), s4(x), a1(x, today), m1(x, today)];
   return CHECK_IDS.map((id) => results.find((r) => r.id === id)!);
 }
 

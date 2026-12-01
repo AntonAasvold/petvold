@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { runChecks, statusOf, type CheckId, type CheckResult } from '../src/checks.ts';
 import type { Rejected, StoredEvent } from '../src/store.ts';
 
-const SOURCE: Record<string, string> = { policy: 'policies', application: 'policies', claim: 'claims', notice: 'communications', invoice: 'billing', payout: 'payments' };
+const SOURCE: Record<string, string> = { policy: 'policies', application: 'policies', claim: 'claims', notice: 'communications', invoice: 'billing', payout: 'payments', collection: 'payments' };
 const NOW = new Date('2026-11-29T12:00:00Z');
 const WAIT = 120_000;
 const LONG_AGO = '2026-11-29T11:00:00.000Z';
@@ -48,7 +48,7 @@ const issued = (policyId = 'pol_1', o: Record<string, unknown> = {}) =>
 
 test('every check holds with no events', () => {
   const results = runChecks({ events: [], rejected: [], now: NOW, waitMs: WAIT });
-  assert.equal(results.length, 13);
+  assert.equal(results.length, 14);
   assert.ok(results.every((r) => statusOf(r) === 'ok'));
 });
 
@@ -139,6 +139,17 @@ test('S4: a life claim pays the policy\'s life sum times the share for the age; 
   assert.deepEqual(codes(check('S4', bad)), ['fail:life-without-cover', 'fail:life-sum-above-policy', 'fail:life-payout']);
   const noBasis = [...policy, registered('clm_g', '2026-08-10'), ev('claim.decided', 'clm_g', { claimId: 'clm_g', decisionId: 'dec_g', seq: 1, outcome: 'approved', payout: 2_000_000, currency: 'SEK' })];
   assert.deepEqual(codes(check('S4', noBasis)), ['fail:life-basis-missing']);
+});
+
+test('A1: an invoice drawn by Autogiro is paid, failed or credited within days of its due date; a failed draw is of one (ADR 0042)', () => {
+  const issued = (invoiceId: string, dueDate: string, paymentMethod = 'autogiro') => ev('invoice.issued', invoiceId, { invoiceNo: invoiceId, accountId: 'bac_1', partyId: 'pty_1', issueDate: '2026-11-01', dueDate, total: 41_200, currency: 'SEK', reference: '202600000121', policyIds: ['pol_1'], paymentMethod });
+  const paid = (invoiceId: string) => ev('invoice.paid', invoiceId, { invoiceNo: invoiceId });
+  const failed = (invoiceId: string) => ev('collection.failed', 'col_1', { invoiceId, payerAccountId: 'bac_1', partyId: 'pty_1', amount: 41_200, currency: 'SEK', paymentDate: '2026-11-20', code: 'status-1' });
+  // NOW is 29 November: due on the 20th is past its five days, due on the 27th waits.
+  const ok = check('A1', [issued('inv_a', '2026-11-20'), paid('inv_a'), issued('inv_b', '2026-11-20'), failed('inv_b'), issued('inv_c', '2026-11-20', 'invoice')]);
+  assert.deepEqual([statusOf(ok), ok.checked], ['ok', 2]);
+  assert.deepEqual(codes(check('A1', [issued('inv_d', '2026-11-20'), issued('inv_e', '2026-11-27')])), ['fail:draw-unanswered', 'waiting:draw-waiting']);
+  assert.deepEqual(codes(check('A1', [issued('inv_f', '2026-11-20', 'invoice'), failed('inv_f')])), ['fail:draw-not-autogiro']);
 });
 
 test('S2: a proposal is decided or returned; an open one waits, an unknown return fails', () => {

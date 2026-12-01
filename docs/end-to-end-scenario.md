@@ -138,6 +138,18 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 **Demotjänsten:** kontroll S4 räknar om livskadans ersättning från beloppet och andelen i `claim.decided`, och jämför beloppet med policyns livbelopp dagen hunden dog.
 
+## Scenario 6b: Autogiro
+
+**Mål:** ett medgivande blir aktivt hos Bankgirot, och en faktura dras med Autogiro (ADR 0042).
+
+| # | Gör (token) | Förväntat |
+| --- | --- | --- |
+| 1 | `dev-billing`: öppna en kund från testdatan med personnummer, alltså en av Skatteverkets testpersoner. Partens sida → **Medgivanden för Autogiro**. | Medgivandet är aktivt, med betalarnummer och maskerat konto. Betalarkontot betalar med autogiro. |
+| 2 | Kundens betalarkonto → fakturorna. | En faktura har `paymentMethod: autogiro`, och meddelandet till kunden säger "… dras via Autogiro den …". |
+| 3 | `GET /v1/collections?partyId=…` och `GET /v1/autogiro-reports`. | Dragningarna är betalda eller misslyckade, och rapporterna från låtsasbanken visar vad varje rapport gav. |
+
+**Demotjänsten:** kontroll A1 följer att varje faktura med autogiro blir betald, misslyckas eller krediteras inom fem dagar efter förfallodagen. `mandate.activated`, `collection.failed` och `payment.reversed` syns bland händelserna.
+
 ## Scenario 5: kunden lämnar
 
 | # | Gör (token) | Förväntat |
