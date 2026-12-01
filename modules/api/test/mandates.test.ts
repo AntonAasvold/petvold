@@ -7,11 +7,12 @@ import { createApp, validatorFor, type Principal } from '../src/index.ts';
 const NOW = '2026-12-01T10:00:00.000Z';
 
 async function setup() {
-  const inst = await compose({ databases: {}, engineVersion: 'test', clock: { now: () => NOW } });
+  const inst = await compose({ databases: {}, engineVersion: 'test', clock: { now: () => NOW }, payments: { autogiro: { customerNumber: '123456', bankgiro: '9912346' } } });
   const tokens: Record<string, Principal> = {
     clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] },
     clerkDe: { subject: 'finance-de@example.test', roles: ['billing-clerk'], markets: ['DE'] },
     accountant: { subject: 'accountant@example.test', roles: ['accountant'], markets: ['SE'] },
+    registrar: { subject: 'registrar@example.test', roles: ['party-registrar'], markets: ['SE'] },
   };
   const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let key = 0;
@@ -21,9 +22,10 @@ async function setup() {
       headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json', 'idempotency-key': `key-${String(++key).padStart(8, '0')}` } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    return { status: res.status, body: (await res.json()) as any };
+    const text = await res.text();
+    return { status: res.status, body: (res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text) as any, headers: res.headers };
   };
-  return { call };
+  return { call, inst };
 }
 
 const mandate = (o: Record<string, unknown> = {}) => ({
@@ -61,4 +63,33 @@ test('a mandate is registered, listed, read and cancelled through the API, maske
   assert.ok(validatorFor('Mandate')(structuredClone(cancelled.body)));
   assert.deepEqual([cancelled.body.status, cancelled.body.cancellation.effectiveDate], ['cancelled', '2026-12-01']);
   assert.equal((await call('POST', `/v1/mandates/${res.body.id}/cancellations`, 'clerk', { reason: 'payer-request' })).status, 409);
+});
+
+test('the file to Bankgirot through the API: a new mandate with the personal number, a draw, ISO 8859-1 and its checksum (ADR 0042, 7e)', async () => {
+  const { call, inst } = await setup();
+  const party = await call('POST', '/v1/parties', 'registrar', {
+    kind: 'person', market: 'SE', givenName: 'Asa', familyName: 'Example', language: 'sv',
+    identifiers: [{ type: 'personal-number', country: 'SE', value: '19800101-1231' }],
+  });
+  assert.equal(party.status, 201, JSON.stringify(party.body));
+  const m = await call('POST', '/v1/mandates', 'clerk', mandate({ partyId: party.body.id }));
+  assert.equal(m.status, 201);
+  const made = await call('POST', '/v1/autogiro-files', 'clerk', {});
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.ok(validatorFor('AutogiroFile')(structuredClone(made.body)), JSON.stringify(validatorFor('AutogiroFile').errors));
+  assert.deepEqual([made.body.mandateIds, made.body.erased], [[m.body.id], false]);
+  const file = await call('GET', `/v1/autogiro-files/${made.body.id}/file`, 'clerk');
+  assert.equal(file.status, 200);
+  assert.match(file.headers.get('content-type')!, /iso-8859-1/);
+  assert.match(file.body, /^04000991234600000000000000188327000009417628198001011231/m);
+  assert.equal(file.headers.get('x-content-sha256'), made.body.sha256);
+  assert.equal((await call('GET', `/v1/autogiro-files/${made.body.id}/file`, 'accountant')).status, 403, 'the file holds personal numbers');
+  assert.equal((await call('POST', '/v1/autogiro-files', 'clerk', {})).status, 409, 'nothing waits');
+
+  // The draws are listed; billing orders them (step 7e, next PR), here the service directly.
+  await inst.deps.payments!.orderCollection({ sourceEventId: 'evt_1', invoiceId: 'inv_1', payerAccountId: 'bac_1', partyId: party.body.id, market: 'SE', currency: 'SEK', amount: 41_200, dueDate: '2026-12-26', reference: '202600000121' });
+  const draws = await call('GET', '/v1/collections?payerAccountId=bac_1', 'accountant');
+  assert.equal(draws.status, 200);
+  assert.ok(validatorFor('Collection')(structuredClone(draws.body.items[0])), JSON.stringify(validatorFor('Collection').errors));
+  assert.deepEqual([draws.body.items[0].status, draws.body.items[0].result.code], ['failed', 'no-mandate'], 'the mandate waits for Bankgirot');
 });

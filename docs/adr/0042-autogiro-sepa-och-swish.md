@@ -71,7 +71,7 @@ Varje betalarkonto med autogiro får ett betalarnummer ur en nummerserie per ins
 
 - **Faktureringen gör samma faktura** som förut (ADR 0040, punkt 5). För ett konto med autogiro är meddelandet till kunden ett besked om dragningen, med texten "Beloppet dras via Autogiro" och dagen. Fakturans framförhållning (förval 20 dagar) ger det minst åtta bankdagar före.
 - **`billing` beställer dragningen** när fakturan görs (`collection.ordered`): belopp, förfallodag och fakturans OCR. `payments` lägger in den i nästa betalningsunderlag. En dragning per faktura, som engångsbetalning (periodkod 0) med OCR som referens. Ingen självförnyande dragning används, eftersom beloppen ändras med delbetalningar, ändringar och tillgodohavanden.
-- **En faktura som krediteras eller betalas** innan dragningen gjorts ger en makulering (TK23) i nästa fil.
+- **En faktura som krediteras eller betalas** innan dragningen gjorts ger en makulering av just den dragningen (TK25, med betalningsdag, belopp och referens) i nästa fil. TK23 makulerar alla betalningar för betalarnumret och används inte. *Rättat 2026-12-01 när filen byggdes.*
 - **Betalningsdagen** är förfallodagen, eller närmast följande bankdag.
 
 ### 5. Filerna
@@ -151,6 +151,7 @@ Inga nya kontoslag. En dragning är en inbetalning, och en återbetalning (TK77)
 
 - Bankgirot, *Bg Autogiro Teknisk manual*, november 2021. bankgirot.se/globalassets/dokument/tekniska-manualer/autogiro_tekniskmanual_sv.pdf
 - Bankgirot, *Bg Autogiro Användarmanual*, december 2025. bankgirot.se/globalassets/dokument/anvandarmanualer/autogiro_anvandarmanual_sv.pdf
+- Bankgirot, *Medgivande till betalning via Autogiro* (blanketten), och *Bankernas kontonummeruppbyggnad*, användarmanual: Swedbanks femsiffriga clearingnummer anges med de fyra första siffrorna. bankgirot.se/globalassets/dokument/anvandarmanualer/bankernaskontonummeruppbyggnad_anvandarmanual_sv.pdf
 - Bankgirot, *Teknisk manual Förändringsskydd*, juli 2020. bankgirot.se/globalassets/dokument/tekniska-manualer/forandringsskydd_tekniskmanual_sv.pdf
 - Lagen (1989:253) om allmänna helgdagar. riksdagen.se
 - Lagen (2010:751) om betaltjänster. riksdagen.se

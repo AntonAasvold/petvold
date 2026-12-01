@@ -35,7 +35,7 @@
 import { serve } from '@hono/node-server';
 import { bankFileFromEnv } from '@petvold/payments/bank-file';
 import { stripeFromEnv } from '@petvold/payments/stripe';
-import { claimNumberPrefixFromEnv, compose, fakeBankFromEnv, newPayeeHoldDaysFromEnv, DATABASE_ENV, DATABASES, databasesFromEnv, documentsFromEnv, webhooksFromEnv } from './composition.ts';
+import { autogiroFromEnv, claimNumberPrefixFromEnv, compose, fakeBankFromEnv, newPayeeHoldDaysFromEnv, DATABASE_ENV, DATABASES, databasesFromEnv, documentsFromEnv, webhooksFromEnv } from './composition.ts';
 import { authenticatorFromEnv } from './auth.ts';
 import { demoAuthenticator } from './demo-tokens.ts';
 import { docsPage } from './docs.ts';
@@ -67,12 +67,14 @@ let fake: ReturnType<typeof fakeBankFromEnv>;
 let bankFile: ReturnType<typeof bankFileFromEnv>;
 let stripe: ReturnType<typeof stripeFromEnv>;
 let holdDays: number;
+let autogiro: ReturnType<typeof autogiroFromEnv>;
 try {
   claimNumberPrefix = claimNumberPrefixFromEnv(process.env);
   fake = fakeBankFromEnv(process.env);
   bankFile = bankFileFromEnv(process.env);
   stripe = stripeFromEnv(process.env);
   holdDays = newPayeeHoldDaysFromEnv(process.env);
+  autogiro = autogiroFromEnv(process.env);
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);
@@ -84,10 +86,11 @@ const inst = await compose({
   webhooks: webhooksFromEnv(process.env),
   documents: documentsFromEnv(process.env),
   claimNumberPrefix,
-  payments: { ...(fake ? { fake } : {}), ...(bankFile ? { bankFile } : {}), ...(stripe ? { stripe } : {}), newPayeeHoldDays: holdDays },
+  payments: { ...(fake ? { fake } : {}), ...(bankFile ? { bankFile } : {}), ...(stripe ? { stripe } : {}), ...(autogiro ? { autogiro } : {}), newPayeeHoldDays: holdDays },
 });
 if (stripe) log(`Stripe takes card and Swish in ${stripe.markets.map((m) => `${m.market}:${m.currency}`).join(', ')}${stripe.secretKey.startsWith('sk_test_') ? ' in its sandbox (sk_test_)' : ' with real money (sk_live_)'}; its webhook to POST /provider-notifications/stripe.`);
 if (bankFile) log(`Bank files (camt.054) are read for ${bankFile.accounts.map((a) => `${a.market}:${a.currency}`).join(', ')} at POST /v1/payment-files.`);
+if (autogiro) log(`Autogiro files for Bankgirot, customer number ${autogiro.customerNumber}, at POST /v1/autogiro-files.`);
 if (fake) log(`The fake bank takes payments in ${fake.markets.map((m) => `${m.market}:${m.currency}`).join(', ')} at POST /provider-notifications/fake. Not for real money.`);
 await inst.ping().catch((err: Error) => {
   console.error(`A database does not answer: ${err.message}`);

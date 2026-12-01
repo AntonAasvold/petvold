@@ -11,10 +11,15 @@
  */
 import { isISODate, isMarketCode, marketDate, type ISODate, type Timestamp } from '@petvold/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { CANCELLATION_REASONS, cancellationDate, mandateView, payerNumber, type Mandate, type MandateCancellationReason, type MandateSource } from './mandates.ts';
+import { CANCELLATION_REASONS, cancellationDate, mandateStatusOn, mandateView, payerNumber, type Mandate, type MandateCancellationReason, type MandateSource } from './mandates.ts';
+import { collectionStatus, type AutogiroFile, type Collection, type CollectionStatus } from './collections.ts';
+import { autogiroFile, AutogiroFileError, type AutogiroOutgoing, type AutogiroPayee } from './autogiro-file.ts';
+import { nextSwedishBankDay } from '@petvold/common';
 import { agreementInForce, maskDetails, payeeDetailsProblem, payeeOf, payoutGate, type ClinicAgreement, type Payee, type PayeeAccount, type PayeeMethod, type Payout, type PayoutRequest, type PayoutResult, type PayoutStatus, type PayoutStep, type PayoutView } from './payouts.ts';
 export * from './payouts.ts';
 export * from './mandates.ts';
+export * from './collections.ts';
+export * from './autogiro-file.ts';
 
 /** What an adapter can do, per market and currency (ADR 0017, punkt 5). */
 export interface ProviderCapability {
@@ -243,6 +248,19 @@ export interface PaymentsStore {
   cancelMandate(id: string, cancellation: NonNullable<Mandate['cancellation']>): Promise<void>;
   /** Erases the party's account numbers on mandates, keeping the rows. The number erased now. */
   eraseMandates(partyId: string, at: Timestamp): Promise<number>;
+  /** Adds a draw. false, and nothing added, if the invoice has one already. */
+  addCollection(c: Collection): Promise<boolean>;
+  collection(id: string): Promise<Collection | null>;
+  /** Oldest first. */
+  collections(filter: { invoiceId?: string; payerAccountId?: string; partyId?: string }): Promise<Collection[]>;
+  /** Adds the cancellation. Throws PayoutConflictError if the draw has one, or a result. */
+  cancelCollection(id: string, cancellation: NonNullable<Collection['cancellation']>): Promise<void>;
+  addAutogiroFile(file: AutogiroFile): Promise<void>;
+  /** Newest first. */
+  autogiroFiles(): Promise<AutogiroFile[]>;
+  autogiroFile(id: string): Promise<AutogiroFile | null>;
+  /** Empties the content of the files with the party in them. The number emptied now. */
+  eraseAutogiroFiles(partyId: string): Promise<number>;
 }
 
 export interface PayoutFilter {
@@ -284,6 +302,10 @@ export interface PaymentsDeps {
   newPayeeHoldDays?: number;
   /** The payee's name, for a payout file (pain.001 needs it): the party's from the parties module, a clinic's id. null if there is none, e.g. anonymized. */
   payeeNames?: { nameOf(payee: Payee): Promise<string | null> };
+  /** The insurer's customer number and bankgiro number at Bankgirot, for Autogiro (ADR 0042). Without them no Autogiro file is made. */
+  autogiro?: AutogiroPayee;
+  /** A party's Swedish personal number, which a new mandate in the Autogiro file needs (TK04). null if there is none. */
+  personalNumbers?: { personalNumberOf(partyId: string): Promise<string | null> };
 }
 
 /** A file read into payments, e.g. a bank's camt.054 (ADR 0040, punkt 12). Never changes. */
@@ -612,6 +634,7 @@ export class PaymentsService {
     if (blocker) throw new PaymentsError('conflict', blocker);
     const n = await this.d.store.erasePayeeAccounts(partyId, this.d.clock.now());
     await this.d.store.erasePayoutFiles(partyId);
+    await this.d.store.eraseAutogiroFiles(partyId);
     // The mandates' bank accounts go too (ADR 0042, punkt 2).
     return n + (await this.d.store.eraseMandates(partyId, this.d.clock.now()));
   }
@@ -660,6 +683,145 @@ export class PaymentsService {
     const m = await this.d.store.mandate(id);
     if (!m) throw new PaymentsError('not_found', `Mandate ${id} does not exist`);
     return mandateView(m, marketDate(m.market, this.d.clock.now()));
+  }
+
+  /**
+   * A draw for an invoice of a payer account with autogiro (ADR 0042, punkt
+   * 4), from billing's collection.ordered. On the due date, or the next bank
+   * day, with the invoice's OCR. Without an active mandate the draw is failed
+   * at once, with the code no-mandate, so billing sends the invoice instead.
+   * An invoice gets one draw: the same order again gives the one there is.
+   */
+  async orderCollection(input: { sourceEventId: string; invoiceId: string; payerAccountId: string; partyId: string; market: string; currency: string; amount: number; dueDate: ISODate; reference: string }): Promise<Collection & { status: CollectionStatus }> {
+    const existing = (await this.d.store.collections({ invoiceId: input.invoiceId }))[0];
+    if (existing) return this.collectionView(existing);
+    if (input.market !== 'SE' || input.currency !== 'SEK') throw new PaymentsError('validation', 'Autogiro draws are in SE and SEK');
+    if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new PaymentsError('validation', 'A draw is a positive amount');
+    if (!/^\d{1,16}$/.test(input.reference)) throw new PaymentsError('validation', 'The reference is the invoice OCR, at most 16 digits');
+    const now = this.d.clock.now();
+    const today = marketDate(input.market, now);
+    const mandate = (await this.d.store.mandates({ payerAccountId: input.payerAccountId })).find((m) => mandateStatusOn(m, today) === 'active');
+    const c: Collection = {
+      id: this.d.ids.next('col'),
+      invoiceId: input.invoiceId,
+      payerAccountId: input.payerAccountId,
+      partyId: input.partyId,
+      market: input.market,
+      currency: input.currency,
+      amount: input.amount,
+      dueDate: input.dueDate,
+      paymentDate: nextSwedishBankDay(input.dueDate),
+      reference: input.reference,
+      ...(mandate ? { mandateId: mandate.id, payerNumber: mandate.payerNumber } : { result: { status: 'failed' as const, code: 'no-mandate', at: now } }),
+      sourceEventId: input.sourceEventId,
+      createdAt: now,
+    };
+    if (!(await this.d.store.addCollection(c))) return this.collectionView((await this.d.store.collections({ invoiceId: input.invoiceId }))[0]!);
+    return this.collectionView(c);
+  }
+
+  /** Calls off an invoice's draw, e.g. it was paid or credited first. A draw already sent goes as a cancellation (TK25) in the next file. */
+  async cancelCollectionFor(invoiceId: string, reason: string): Promise<(Collection & { status: CollectionStatus }) | null> {
+    const c = (await this.d.store.collections({ invoiceId }))[0];
+    if (!c || c.cancellation || c.result) return c ? this.collectionView(c) : null;
+    try {
+      await this.d.store.cancelCollection(c.id, { at: this.d.clock.now(), reason });
+    } catch (err) {
+      if (!(err instanceof PayoutConflictError)) throw err;
+    }
+    return this.collectionView((await this.d.store.collection(c.id))!);
+  }
+
+  async collections(filter: { invoiceId?: string; payerAccountId?: string; partyId?: string }): Promise<(Collection & { status: CollectionStatus })[]> {
+    const sent = await this.sentCollections();
+    return (await this.d.store.collections(filter)).map((c) => ({ ...c, status: collectionStatus(c, sent) }));
+  }
+
+  private async collectionView(c: Collection): Promise<Collection & { status: CollectionStatus }> {
+    return { ...c, status: collectionStatus(c, await this.sentCollections()) };
+  }
+
+  private async sentCollections(): Promise<Set<string>> {
+    return new Set((await this.d.store.autogiroFiles()).flatMap((f) => f.collectionIds));
+  }
+
+  /**
+   * The file to Bankgirot (ADR 0042, punkt 5) with what waits: new mandates
+   * (TK04), cancelled ones (TK03), draws (TK82) and draws called off after
+   * they were sent (TK25). Kept, so it can be fetched again. The insurer's
+   * file transfer seals and sends it.
+   */
+  async makeAutogiroFile(by: string): Promise<AutogiroFile> {
+    const payee = this.d.autogiro;
+    if (!payee) throw new PaymentsError('not_found', 'The installation has no Autogiro customer number and bankgiro number');
+    const files = await this.d.store.autogiroFiles();
+    const done = (k: 'mandateIds' | 'mandateCancellationIds' | 'collectionIds' | 'collectionCancellationIds') => new Set(files.flatMap((f) => f[k]));
+    const [sentMandates, sentCancellations, sentCollections, sentCollectionCancellations] = [done('mandateIds'), done('mandateCancellationIds'), done('collectionIds'), done('collectionCancellationIds')];
+    const now = this.d.clock.now();
+    const today = marketDate('SE', now);
+    const mandates = (await this.d.store.mandates({})).filter((m) => m.scheme === 'autogiro' && !m.erasedAt);
+    const out: AutogiroOutgoing = { writtenOn: today, mandates: [], mandateCancellations: [], collections: [], collectionCancellations: [] };
+    const ids = { mandateIds: [] as string[], mandateCancellationIds: [] as string[], collectionIds: [] as string[], collectionCancellationIds: [] as string[] };
+    const parties = new Set<string>();
+    for (const m of mandates) {
+      // A new mandate goes once; one cancelled before it was sent never goes.
+      if (m.status === 'pending' && !sentMandates.has(m.id) && !(m.cancellation && m.cancellation.effectiveDate <= today)) {
+        const personalNumber = await this.d.personalNumbers?.personalNumberOf(m.partyId);
+        if (!personalNumber) throw new PaymentsError('conflict', `Mandate ${m.id}: the party has no Swedish personal number, which Bankgirot needs`);
+        out.mandates.push({ payerNumber: m.payerNumber, clearing: m.account.clearing, account: m.account.account, personalNumber });
+        ids.mandateIds.push(m.id);
+        parties.add(m.partyId);
+      }
+      // A cancellation goes on its day, for a mandate Bankgirot has.
+      if (m.cancellation && m.cancellation.effectiveDate <= today && sentMandates.has(m.id) && !sentCancellations.has(m.id) && m.status !== 'rejected') {
+        out.mandateCancellations.push({ payerNumber: m.payerNumber });
+        ids.mandateCancellationIds.push(m.id);
+        parties.add(m.partyId);
+      }
+    }
+    for (const c of await this.d.store.collections({})) {
+      if (!c.payerNumber || c.result) continue;
+      if (!c.cancellation && !sentCollections.has(c.id)) {
+        out.collections.push({ payerNumber: c.payerNumber, paymentDate: c.paymentDate, amount: c.amount, reference: c.reference });
+        ids.collectionIds.push(c.id);
+        parties.add(c.partyId);
+      } else if (c.cancellation && sentCollections.has(c.id) && !sentCollectionCancellations.has(c.id)) {
+        out.collectionCancellations.push({ payerNumber: c.payerNumber, paymentDate: c.paymentDate, amount: c.amount, reference: c.reference });
+        ids.collectionCancellationIds.push(c.id);
+        parties.add(c.partyId);
+      }
+    }
+    if (!ids.mandateIds.length && !ids.mandateCancellationIds.length && !ids.collectionIds.length && !ids.collectionCancellationIds.length) {
+      throw new PaymentsError('conflict', 'Nothing waits for Bankgirot');
+    }
+    let content: string;
+    try {
+      content = autogiroFile(payee, out);
+    } catch (err) {
+      if (err instanceof AutogiroFileError) throw new PaymentsError('conflict', err.message);
+      throw err;
+    }
+    const file: AutogiroFile = {
+      id: this.d.ids.next('agf'),
+      ...ids,
+      partyIds: [...parties].sort(),
+      sha256: createHash('sha256').update(Buffer.from(content, 'latin1')).digest('hex'),
+      createdBy: by,
+      createdAt: now,
+      content,
+    };
+    await this.d.store.addAutogiroFile(file);
+    return file;
+  }
+
+  autogiroFiles(): Promise<AutogiroFile[]> {
+    return this.d.store.autogiroFiles();
+  }
+
+  async autogiroFile(id: string): Promise<AutogiroFile> {
+    const f = await this.d.store.autogiroFile(id);
+    if (!f) throw new PaymentsError('not_found', `Autogiro file ${id} does not exist`);
+    return f;
   }
 
   /** A party's or a payer account's mandates, oldest first, with the account masked. */
@@ -939,6 +1101,42 @@ export class InMemoryPaymentsStore implements PaymentsStore {
 
   async nextPayerNumber() {
     return ++this.payerNumbers;
+  }
+  private readonly collectionList: Collection[] = [];
+  private readonly agFiles: AutogiroFile[] = [];
+  async addCollection(c: Collection) {
+    if (this.collectionList.some((x) => x.invoiceId === c.invoiceId)) return false;
+    this.collectionList.push(structuredClone(c));
+    return true;
+  }
+  async collection(id: string) {
+    const c = this.collectionList.find((x) => x.id === id);
+    return c ? structuredClone(c) : null;
+  }
+  async collections(filter: { invoiceId?: string; payerAccountId?: string; partyId?: string }) {
+    return structuredClone(
+      this.collectionList.filter((c) => (!filter.invoiceId || c.invoiceId === filter.invoiceId) && (!filter.payerAccountId || c.payerAccountId === filter.payerAccountId) && (!filter.partyId || c.partyId === filter.partyId)),
+    );
+  }
+  async cancelCollection(id: string, cancellation: NonNullable<Collection['cancellation']>) {
+    const c = this.collectionList.find((x) => x.id === id);
+    if (!c || c.cancellation || c.result) throw new PayoutConflictError(`Collection ${id} cannot be cancelled`);
+    c.cancellation = structuredClone(cancellation);
+  }
+  async addAutogiroFile(f: AutogiroFile) {
+    this.agFiles.push(structuredClone(f));
+  }
+  async autogiroFiles() {
+    return structuredClone([...this.agFiles].reverse());
+  }
+  async autogiroFile(id: string) {
+    const f = this.agFiles.find((x) => x.id === id);
+    return f ? structuredClone(f) : null;
+  }
+  async eraseAutogiroFiles(partyId: string) {
+    const todo = this.agFiles.filter((f) => f.content !== null && f.partyIds.includes(partyId));
+    for (const f of todo) f.content = null;
+    return todo.length;
   }
   async addMandate(m: Mandate) {
     this.mandateList.push(structuredClone(m));

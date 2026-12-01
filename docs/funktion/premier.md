@@ -236,8 +236,39 @@ Ett medgivande makuleras en gång. Tills makuleringen gäller står medgivandet 
 
 I back office visas medgivandena på partens sida, där de också registreras och makuleras ([Back office](backoffice.md#medgivanden-för-autogiro)).
 
+## Dragningar och filen till Bankgirot
+
+En dragning är en betalning med Autogiro för en faktura (ADR 0042). Den beställs för ett betalarkonto som betalar med autogiro.
+
+**En dragning:**
+- **Gäller en faktura.** En faktura har en dragning, och samma beställning igen ger samma dragning.
+- **Betalningsdagen** är fakturans förfallodag, eller nästa bankdag om förfallodagen inte är en.
+- **Referensen** är fakturans OCR.
+- **Medgivandet:** dragningen görs med betalarkontots aktiva medgivande. Finns inget aktivt medgivande misslyckas dragningen direkt med koden `no-mandate`.
+- **Status:** `ordered`, `sent` när den har skickats till Bankgirot, `cancelled`, och senare `paid`, `failed` eller `retrying` när Bankgirot svarar.
+
+`GET /v1/collections?invoiceId=…`, `?payerAccountId=…` eller `?partyId=…` listar dragningarna med `payments:read`.
+
+**Filen till Bankgirot** görs med `POST /v1/autogiro-files` och rättigheten `payments:export`. Den tar med allt som väntar, i Bankgirots Autogiro-format med poster på 80 tecken i ISO 8859-1:
+
+| Post | Innehåll |
+| --- | --- |
+| TK04 | Nya medgivanden, med betalarnummer, clearing- och kontonummer och kundens personnummer. Swedbanks femsiffriga clearingnummer skrivs med de fyra första siffrorna. |
+| TK03 | Makulerade medgivanden, när makuleringen gäller och Bankgirot har medgivandet |
+| TK82 | Dragningarna, en gång var (periodkod 0), med belopp i öre och OCR som referens |
+| TK25 | Dragningar som makulerats efter att de skickats, med samma dag, belopp och referens |
+
+- **Varje post skickas en gång.** Det som inget väntar ger `409`.
+- **Inget sigill från Petvold.** Bolagets filöverföring lägger på förändringsskyddet och skickar filen.
+- **Hämta filen** med `GET /v1/autogiro-files/{id}/file`. Den kontrollsumma som också står i svaret skickas med i `x-content-sha256`.
+- **Personuppgifter:** filen har personnummer och kontonummer. Den töms när en part i den raderas, och hämtningen ger då `410`.
+- **Inställningar:** bolagets kundnummer och bankgironummer hos Bankgirot ges i `PETVOLD_AUTOGIRO_CUSTOMER_NUMBER` och `PETVOLD_AUTOGIRO_BANKGIRO`.
+
+**Exempel:** Annas faktura på 412 kr förfaller lördagen den 26 december 2026, som är annandag jul. Dragningen får betalningsdagen måndag 28 december. I nästa fil står den som en TK82-post med beloppet `000000041200` och fakturans OCR.
+
 *Inte byggt än:*
-- Betalsättet autogiro på betalarkontot, filen till Bankgirot och svaren därifrån (steg 7e och 7f).
+- Betalsättet autogiro på betalarkontot, och att faktureringen beställer och makulerar dragningarna (steg 7e, nästa PR).
+- Svaren från Bankgirot (steg 7f).
 - Meddelandet till kunden när bolaget makulerar.
 - Medgivanden från internetbanken.
 
