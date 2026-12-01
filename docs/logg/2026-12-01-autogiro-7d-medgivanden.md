@@ -1,4 +1,4 @@
-# Autogiro, steg 7d: bankdagar, medgivanden och betalarnummer (PR #NN)
+# Autogiro, steg 7d: bankdagar, medgivanden och betalarnummer (PR #200)
 
 **Datum:** 2026-12-01 **ADR:** 0042 (beslutad i den här PR:en), 0040, 0038 **Moduler:** `common`, `payments`, `api`
 
