@@ -221,7 +221,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
     - [x] 7b: utbetalningar som `pain.001`, och bankens bekräftelse i `camt.054`
     - [x] 7c: Stripe Checkout för kort och Swish, en betalsida per faktura
     - [ ] Autogiro via Bankgirot och SEPA-autogiro, och Swish direkt utan Stripe (ADR 0042):
-      - [ ] 7d: bankdagar, medgivanden och betalarnummer
+      - [ ] 7d: bankdagar, medgivanden och betalarnummer (API:t klart, back office återstår)
       - [ ] 7e: betalsätt autogiro, besked om dragningen och filen till Bankgirot
       - [ ] 7f: Bankgirots rapporter in: medgivanden, dragningar, avvisade och återbetalningar
       - [ ] 7g: SEPA-autogiro (`pain.008`, `pain.002`)

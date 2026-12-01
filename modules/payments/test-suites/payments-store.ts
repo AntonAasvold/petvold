@@ -1,7 +1,7 @@
 /** The PaymentsStore contract, run against every implementation. */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PayoutConflictError, succeeded, type PayeeAccount, type Payment, type PaymentsStore, type Payout } from '../src/index.ts';
+import { PayoutConflictError, succeeded, type Mandate, type PayeeAccount, type Payment, type PaymentsStore, type Payout } from '../src/index.ts';
 
 export function paymentOf(n = 1, o: Partial<Payment> = {}): Payment {
   return {
@@ -160,6 +160,43 @@ export function paymentsStoreSuite(name: string, make: () => Promise<{ store: Pa
       assert.deepEqual((await store.agreement('cag_1'))?.ended, ended);
       assert.deepEqual((await store.agreements({ clinicId: 'clinic_002' })).map((x) => [x.id, x.validTo]), [['cag_2', '2027-01-01']]);
       assert.deepEqual((await store.agreements({})).map((x) => x.id), ['cag_1', 'cag_2']);
+    });
+
+    test('mandates: stored and read back, cancelled once, erased with the party, and the payer number series counts (ADR 0042)', async () => {
+      const { store } = await make();
+      const first = await store.nextPayerNumber();
+      assert.equal(await store.nextPayerNumber(), first + 1);
+      const m = (n: number, o: Partial<Mandate> = {}): Mandate => ({
+        id: `mnd_${n}`,
+        partyId: 'pty_anna',
+        payerAccountId: 'bac_1',
+        market: 'SE',
+        scheme: 'autogiro',
+        payerNumber: '0000000000000018',
+        account: { clearing: '8327', account: '9417628' },
+        source: 'channel',
+        signedAt: '2026-12-01T09:00:00.000Z',
+        documentId: 'doc_1',
+        status: 'pending',
+        createdAt: '2026-12-01T10:00:00.000Z',
+        createdBy: 'channel',
+        ...o,
+      });
+      await store.addMandate(m(1));
+      await store.addMandate(m(2, { partyId: 'pty_bo', payerAccountId: 'bac_2', payerNumber: '0000000000000026', source: 'paper', documentId: undefined }));
+      assert.deepEqual(await store.mandate('mnd_1'), m(1));
+      assert.equal(await store.mandate('mnd_x'), null);
+      assert.deepEqual((await store.mandates({ partyId: 'pty_anna' })).map((x) => x.id), ['mnd_1']);
+      assert.deepEqual((await store.mandates({ payerAccountId: 'bac_2' })).map((x) => x.id), ['mnd_2']);
+      const cancellation = { reason: 'payer-request' as const, effectiveDate: '2026-12-01', by: 'clerk', at: '2026-12-01T11:00:00.000Z' };
+      await store.cancelMandate('mnd_1', cancellation);
+      assert.deepEqual((await store.mandate('mnd_1'))?.cancellation, cancellation);
+      await assert.rejects(store.cancelMandate('mnd_1', cancellation), PayoutConflictError);
+      assert.equal(await store.eraseMandates('pty_anna', '2026-12-02T10:00:00.000Z'), 1);
+      assert.equal(await store.eraseMandates('pty_anna', '2026-12-03T10:00:00.000Z'), 0, 'again: nothing left');
+      const erased = await store.mandate('mnd_1');
+      assert.deepEqual([erased?.account, erased?.erasedAt, erased?.payerNumber], [{ clearing: '', account: '' }, '2026-12-02T10:00:00.000Z', '0000000000000018']);
+      assert.deepEqual((await store.mandate('mnd_2'))?.account, { clearing: '8327', account: '9417628' }, "another party's is left");
     });
   });
 }

@@ -1,7 +1,7 @@
 # 0042. Autogiro, SEPA-autogiro och Swish direkt
 
-- Status: Föreslagen
-- Datum: 2026-11-30
+- Status: Beslutad
+- Datum: 2026-11-30, beslutad 2026-12-01
 
 ## Sammanhang
 

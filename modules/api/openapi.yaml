@@ -4821,6 +4821,119 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PayeeAccount' }
 
+  /v1/mandates:
+    get:
+      tags: [payments]
+      operationId: listMandates
+      x-permission: payments:read
+      summary: Mandates for direct debit, oldest first
+      description: Requires the permission `payments:read` (ADR 0042). A party's or a payer account's mandates, with the account number masked but for the last four. `status` is as of today in the market, a cancellation counting from its day.
+      parameters:
+        - { name: partyId, in: query, schema: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' } }
+        - { name: payerAccountId, in: query, schema: { type: string, pattern: '^bac_[A-Za-z0-9]+$' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The mandates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Mandate' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    post:
+      tags: [payments]
+      operationId: registerMandate
+      x-permission: payments:mandates
+      summary: Register a mandate for Autogiro
+      description: |
+        Requires the permission `payments:mandates` (ADR 0042). The insurer's
+        channel registers a mandate it collected, for example signed with BankID,
+        or a person one on paper. The signed mandate goes in the archive first,
+        and `documentId` names it, so it can be shown within two working days.
+        The mandate is `pending` until Bankgirot approves it. A payer account has
+        one mandate at a time (`409` otherwise) and keeps its payer number: 16
+        digits from the installation's series, with a check digit, never the
+        personal number.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MandateInput' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '201':
+          description: The mandate, masked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+
+  /v1/mandates/{mandateId}:
+    parameters:
+      - { name: mandateId, in: path, required: true, schema: { type: string, pattern: '^mnd_[A-Za-z0-9]+$' } }
+    get:
+      tags: [payments]
+      operationId: getMandate
+      x-permission: payments:read
+      summary: A mandate
+      description: Requires the permission `payments:read` (ADR 0042). The account number is masked but for the last four.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: The mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+
+  /v1/mandates/{mandateId}/cancellations:
+    parameters:
+      - { name: mandateId, in: path, required: true, schema: { type: string, pattern: '^mnd_[A-Za-z0-9]+$' } }
+    post:
+      tags: [payments]
+      operationId: cancelMandate
+      x-permission: payments:mandates
+      summary: Cancel a mandate
+      description: |
+        Requires the permission `payments:mandates` (ADR 0042). The payer's
+        request (`payer-request`) applies today, and so does the insurer's for
+        repeated missing funds or a closed account. The insurer's for another
+        reason (`insurer-other`) needs a note and applies from a day at least 30
+        days ahead, by default the 30th. It goes to Bankgirot in the next file.
+        A mandate is cancelled once (`409`).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelMandateRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '200':
+          description: The mandate with its cancellation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+
   /v1/clinic-agreements:
     get:
       tags: [payments]
@@ -8071,6 +8184,75 @@ components:
       properties:
         amount: { type: integer, minimum: 1, description: 'Minor units, at most the credit. Omitted: all of it.' }
         note: { type: string, minLength: 1, maxLength: 2000, description: How the payer asked. }
+
+    MandateInput:
+      type: object
+      additionalProperties: false
+      required: [partyId, payerAccountId, market, scheme, account, source, signedAt]
+      properties:
+        partyId: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$', description: The payer. }
+        payerAccountId: { type: string, pattern: '^bac_[A-Za-z0-9]+$', description: "The payer account in billing the mandate pays for. Billing switches it to autogiro." }
+        market: { $ref: '#/components/schemas/Market' }
+        scheme: { type: string, enum: [autogiro], description: 'Autogiro in SE. SEPA comes later (ADR 0042, step 7g).' }
+        account:
+          type: object
+          additionalProperties: false
+          required: [clearing, account]
+          description: The bank account the premium is drawn from.
+          properties:
+            clearing: { type: string, pattern: '^[0-9]{4,5}$' }
+            account: { type: string, pattern: '^[0-9]{6,12}$' }
+        source: { type: string, enum: [channel, internetbank, paper], description: "How the mandate came: the insurer's channel, the customer's internet bank, or on paper." }
+        signedAt: { $ref: '#/components/schemas/DateTime', description: When the customer signed it. Not in the future. }
+        documentId: { type: string, pattern: '^doc_[A-Za-z0-9]+$', description: The signed mandate in the archive (ADR 0038). }
+
+    CancelMandateRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, enum: [payer-request, insufficient-funds-repeated, account-closed, insurer-other] }
+        effectiveDate: { $ref: '#/components/schemas/Date', description: 'Only for insurer-other: at least 30 days ahead.' }
+        note: { type: string, minLength: 1, maxLength: 2000 }
+
+    Mandate:
+      type: object
+      additionalProperties: false
+      required: [id, partyId, payerAccountId, market, scheme, payerNumber, account, source, signedAt, status, createdAt, createdBy]
+      description: "A mandate for direct debit (ADR 0042): the customer's consent that the insurer draws the premium from a bank account."
+      properties:
+        id: { type: string, pattern: '^mnd_[A-Za-z0-9]+$' }
+        partyId: { type: string }
+        payerAccountId: { type: string }
+        market: { $ref: '#/components/schemas/Market' }
+        scheme: { type: string, enum: [autogiro] }
+        payerNumber: { type: string, pattern: '^[0-9]{16}$', description: "The payer number at Bankgirot: the installation's series and a Luhn check digit. The same for every mandate of a payer account." }
+        account:
+          type: object
+          additionalProperties: false
+          required: [clearing, account]
+          description: Masked but for the last four. Empty when erased with the party.
+          properties:
+            clearing: { type: string }
+            account: { type: string }
+        source: { type: string, enum: [channel, internetbank, paper] }
+        signedAt: { $ref: '#/components/schemas/DateTime' }
+        documentId: { type: string }
+        status: { type: string, enum: [pending, active, rejected, cancelled], description: 'pending until Bankgirot approves it; cancelled from the day a cancellation applies.' }
+        statusCode: { type: string, description: "Bankgirot's code when it rejected or cancelled the mandate." }
+        cancellation:
+          type: object
+          additionalProperties: false
+          required: [reason, effectiveDate, by, at]
+          properties:
+            reason: { type: string, enum: [payer-request, insufficient-funds-repeated, account-closed, insurer-other] }
+            effectiveDate: { $ref: '#/components/schemas/Date' }
+            note: { type: string }
+            by: { type: string }
+            at: { $ref: '#/components/schemas/DateTime' }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        createdBy: { type: string }
+        erasedAt: { $ref: '#/components/schemas/DateTime', description: When the account was erased with the party. }
 
     PayeeAccount:
       type: object

@@ -11,8 +11,10 @@
  */
 import { isISODate, isMarketCode, marketDate, type ISODate, type Timestamp } from '@petvold/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { CANCELLATION_REASONS, cancellationDate, mandateView, payerNumber, type Mandate, type MandateCancellationReason, type MandateSource } from './mandates.ts';
 import { agreementInForce, maskDetails, payeeDetailsProblem, payeeOf, payoutGate, type ClinicAgreement, type Payee, type PayeeAccount, type PayeeMethod, type Payout, type PayoutRequest, type PayoutResult, type PayoutStatus, type PayoutStep, type PayoutView } from './payouts.ts';
 export * from './payouts.ts';
+export * from './mandates.ts';
 
 /** What an adapter can do, per market and currency (ADR 0017, punkt 5). */
 export interface ProviderCapability {
@@ -231,6 +233,16 @@ export interface PaymentsStore {
   payout(id: string): Promise<PayoutView | null>;
   /** Oldest first. */
   payouts(filter: PayoutFilter): Promise<PayoutView[]>;
+  /** The next number in the installation's payer number series, from 1 (ADR 0042, punkt 3). */
+  nextPayerNumber(): Promise<number>;
+  addMandate(mandate: Mandate): Promise<void>;
+  mandate(id: string): Promise<Mandate | null>;
+  /** Oldest first. */
+  mandates(filter: { partyId?: string; payerAccountId?: string }): Promise<Mandate[]>;
+  /** Adds the cancellation. Throws PayoutConflictError if the mandate has one already. */
+  cancelMandate(id: string, cancellation: NonNullable<Mandate['cancellation']>): Promise<void>;
+  /** Erases the party's account numbers on mandates, keeping the rows. The number erased now. */
+  eraseMandates(partyId: string, at: Timestamp): Promise<number>;
 }
 
 export interface PayoutFilter {
@@ -600,7 +612,85 @@ export class PaymentsService {
     if (blocker) throw new PaymentsError('conflict', blocker);
     const n = await this.d.store.erasePayeeAccounts(partyId, this.d.clock.now());
     await this.d.store.erasePayoutFiles(partyId);
-    return n;
+    // The mandates' bank accounts go too (ADR 0042, punkt 2).
+    return n + (await this.d.store.eraseMandates(partyId, this.d.clock.now()));
+  }
+
+  /**
+   * Registers a mandate for direct debit (ADR 0042, punkt 2): from the insurer's
+   * channel, the customer's internet bank or on paper. It is pending until
+   * Bankgirot approves it (step 7f). A payer account has one mandate at a time,
+   * and keeps its payer number across mandates.
+   */
+  async registerMandate(
+    input: { partyId: string; payerAccountId: string; market: string; scheme: 'autogiro'; account: Record<string, unknown>; source: MandateSource; signedAt: Timestamp; documentId?: string },
+    by: string,
+  ): Promise<Mandate> {
+    if (input.scheme !== 'autogiro') throw new PaymentsError('validation', `Unknown scheme '${input.scheme}'`);
+    if (input.market !== 'SE') throw new PaymentsError('validation', 'Autogiro is for the SE market');
+    const problem = payeeDetailsProblem('se-bank', input.account);
+    if (problem) throw new PaymentsError('validation', problem);
+    const now = this.d.clock.now();
+    if (!(Date.parse(input.signedAt) <= Date.parse(now))) throw new PaymentsError('validation', 'signedAt must be a time, not in the future');
+    const today = marketDate(input.market, now);
+    const earlier = await this.d.store.mandates({ payerAccountId: input.payerAccountId });
+    if (earlier.some((m) => m.partyId !== input.partyId)) throw new PaymentsError('conflict', `The payer account ${input.payerAccountId} belongs to another party`);
+    const open = earlier.find((m) => m.status !== 'rejected' && !(m.cancellation && m.cancellation.effectiveDate <= today));
+    if (open) throw new PaymentsError('conflict', `The payer account has the mandate ${open.id}; cancel it first`);
+    const mandate: Mandate = {
+      id: this.d.ids.next('mnd'),
+      partyId: input.partyId,
+      payerAccountId: input.payerAccountId,
+      market: input.market,
+      scheme: 'autogiro',
+      payerNumber: earlier[0]?.payerNumber ?? payerNumber(await this.d.store.nextPayerNumber()),
+      account: { clearing: String(input.account.clearing), account: String(input.account.account) },
+      source: input.source,
+      signedAt: input.signedAt,
+      ...(input.documentId ? { documentId: input.documentId } : {}),
+      status: 'pending',
+      createdAt: now,
+      createdBy: by,
+    };
+    await this.d.store.addMandate(mandate);
+    return mandateView(mandate, today);
+  }
+
+  async mandate(id: string): Promise<Mandate> {
+    const m = await this.d.store.mandate(id);
+    if (!m) throw new PaymentsError('not_found', `Mandate ${id} does not exist`);
+    return mandateView(m, marketDate(m.market, this.d.clock.now()));
+  }
+
+  /** A party's or a payer account's mandates, oldest first, with the account masked. */
+  async mandates(filter: { partyId?: string; payerAccountId?: string }): Promise<Mandate[]> {
+    return (await this.d.store.mandates(filter)).map((m) => mandateView(m, marketDate(m.market, this.d.clock.now())));
+  }
+
+  /**
+   * Cancels a mandate (ADR 0042, punkt 2). The payer's request, and the
+   * insurer's for repeated missing funds or a closed account, apply today; the
+   * insurer's for another reason from a day at least 30 days ahead. It is sent
+   * to Bankgirot in the next file (step 7e).
+   */
+  async cancelMandate(id: string, input: { reason: MandateCancellationReason; effectiveDate?: ISODate; note?: string }, by: string): Promise<Mandate> {
+    if (!CANCELLATION_REASONS.includes(input.reason)) throw new PaymentsError('validation', `Unknown reason '${input.reason}'`);
+    if (input.effectiveDate !== undefined && !isISODate(input.effectiveDate)) throw new PaymentsError('validation', 'effectiveDate must be YYYY-MM-DD');
+    const m = await this.d.store.mandate(id);
+    if (!m) throw new PaymentsError('not_found', `Mandate ${id} does not exist`);
+    if (m.status === 'rejected') throw new PaymentsError('conflict', `Mandate ${id} was rejected`);
+    if (m.cancellation) throw new PaymentsError('conflict', `Mandate ${id} is cancelled from ${m.cancellation.effectiveDate}`);
+    if (input.reason === 'insurer-other' && !input.note?.trim()) throw new PaymentsError('validation', 'The insurer gives a note with its reason');
+    const now = this.d.clock.now();
+    const when = cancellationDate(input.reason, marketDate(m.market, now), input.effectiveDate);
+    if ('problem' in when) throw new PaymentsError('validation', when.problem);
+    try {
+      await this.d.store.cancelMandate(id, { reason: input.reason, effectiveDate: when.date, ...(input.note?.trim() ? { note: input.note.trim() } : {}), by, at: now });
+    } catch (err) {
+      if (err instanceof PayoutConflictError) throw new PaymentsError('conflict', `Mandate ${id} was cancelled by someone else`);
+      throw err;
+    }
+    return this.mandate(id);
   }
 
   /**
@@ -844,6 +934,35 @@ export class InMemoryPaymentsStore implements PaymentsStore {
   private readonly accounts: PayeeAccount[] = [];
   private readonly payoutList: Payout[] = [];
   private readonly steps = new Map<string, PayoutStep[]>();
+  private readonly mandateList: Mandate[] = [];
+  private payerNumbers = 0;
+
+  async nextPayerNumber() {
+    return ++this.payerNumbers;
+  }
+  async addMandate(m: Mandate) {
+    this.mandateList.push(structuredClone(m));
+  }
+  async mandate(id: string) {
+    const m = this.mandateList.find((x) => x.id === id);
+    return m ? structuredClone(m) : null;
+  }
+  async mandates(filter: { partyId?: string; payerAccountId?: string }) {
+    return structuredClone(this.mandateList.filter((m) => (!filter.partyId || m.partyId === filter.partyId) && (!filter.payerAccountId || m.payerAccountId === filter.payerAccountId)));
+  }
+  async cancelMandate(id: string, cancellation: NonNullable<Mandate['cancellation']>) {
+    const m = this.mandateList.find((x) => x.id === id);
+    if (!m || m.cancellation) throw new PayoutConflictError(`Mandate ${id} is cancelled already`);
+    m.cancellation = structuredClone(cancellation);
+  }
+  async eraseMandates(partyId: string, at: Timestamp) {
+    const todo = this.mandateList.filter((m) => m.partyId === partyId && !m.erasedAt);
+    for (const m of todo) {
+      m.account = { clearing: '', account: '' };
+      m.erasedAt = at;
+    }
+    return todo.length;
+  }
 
   async addPayeeAccount(account: PayeeAccount) {
     this.accounts.push(structuredClone(account));

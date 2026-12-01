@@ -1442,6 +1442,36 @@ export function createApp(d: AppDeps) {
     });
   });
 
+  // Mandates for direct debit (ADR 0042). Same scope as payments.
+  app.get('/v1/mandates', async (c) => {
+    const partyId = c.req.query('partyId');
+    const payerAccountId = c.req.query('payerAccountId');
+    if (!partyId && !payerAccountId) return problem(c, 422, 'Unprocessable', 'Give partyId or payerAccountId');
+    const items = await payments.mandates({ ...(partyId ? { partyId } : {}), ...(payerAccountId ? { payerAccountId } : {}) });
+    return sendPage(c, items.filter((m) => seesPayment(c.get('scope'), m.market)));
+  });
+
+  app.post('/v1/mandates', async (c) => {
+    const r = await readJson(c, 'MandateInput');
+    if (!r.ok) return r.res;
+    if (!seesPayment(c.get('scope'), r.body.market)) return problem(c, 403, 'Not permitted', "The market is outside the caller's scope");
+    return idempotent(c, r.body, async () => ({ status: 201, body: await payments.registerMandate(r.body, c.get('principal').subject) }));
+  });
+
+  app.get('/v1/mandates/:mandateId', async (c) => {
+    const m = await payments.mandate(c.req.param('mandateId'));
+    if (!seesPayment(c.get('scope'), m.market)) throw new PaymentsError('not_found', `Mandate ${m.id} does not exist`);
+    return send(c, m);
+  });
+
+  app.post('/v1/mandates/:mandateId/cancellations', async (c) => {
+    const r = await readJson(c, 'CancelMandateRequest');
+    if (!r.ok) return r.res;
+    const m = await payments.mandate(c.req.param('mandateId'));
+    if (!seesPayment(c.get('scope'), m.market)) throw new PaymentsError('not_found', `Mandate ${m.id} does not exist`);
+    return idempotent(c, r.body, async () => ({ status: 200, body: await payments.cancelMandate(m.id, r.body, c.get('principal').subject) }));
+  });
+
   // A clinic with an agreement on direct settlement is paid like a party (ADR 0040, punkt 8).
   app.get('/v1/clinics/:clinicId/accounts', async (c) => {
     const items = await payments.payeeAccounts({ clinicId: c.req.param('clinicId') });

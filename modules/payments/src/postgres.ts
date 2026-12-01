@@ -5,7 +5,7 @@
  */
 import type pg from 'pg';
 import type { Timestamp } from '@petvold/common';
-import { PayoutConflictError, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
+import { PayoutConflictError, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -214,6 +214,48 @@ export class PostgresPaymentsStore implements PaymentsStore {
     return rows[0] ? account(rows[0]) : null;
   }
 
+  async nextPayerNumber(): Promise<number> {
+    const { rows } = await this.pool.query(
+      `insert into payments.payer_number_series (id, last_no) values (true, 1)
+       on conflict (id) do update set last_no = payments.payer_number_series.last_no + 1
+       returning last_no`,
+    );
+    return Number(rows[0].last_no);
+  }
+
+  async addMandate(m: Mandate): Promise<void> {
+    await this.pool.query(
+      `insert into payments.mandate (mandate_id, party_id, payer_account_id, market, scheme, payer_number, account, source, signed_at, document_id, status, status_code, cancellation, created_at, created_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+      [m.id, m.partyId, m.payerAccountId, m.market, m.scheme, m.payerNumber, m.account, m.source, m.signedAt, m.documentId ?? null, m.status, m.statusCode ?? null, m.cancellation ?? null, m.createdAt, m.createdBy],
+    );
+  }
+
+  async mandate(id: string): Promise<Mandate | null> {
+    const { rows } = await this.pool.query(`select ${MANDATE} from payments.mandate where mandate_id = $1`, [id]);
+    return rows[0] ? mandate(rows[0]) : null;
+  }
+
+  async mandates(filter: { partyId?: string; payerAccountId?: string }): Promise<Mandate[]> {
+    const { rows } = await this.pool.query(
+      `select ${MANDATE} from payments.mandate
+       where ($1::text is null or party_id = $1) and ($2::text is null or payer_account_id = $2)
+       order by created_at, mandate_id collate "C"`,
+      [filter.partyId ?? null, filter.payerAccountId ?? null],
+    );
+    return rows.map(mandate);
+  }
+
+  async cancelMandate(id: string, cancellation: NonNullable<Mandate['cancellation']>): Promise<void> {
+    const { rowCount } = await this.pool.query(`update payments.mandate set cancellation = $2 where mandate_id = $1 and cancellation is null`, [id, cancellation]);
+    if (rowCount !== 1) throw new PayoutConflictError(`Mandate ${id} is cancelled already`);
+  }
+
+  async eraseMandates(partyId: string, at: Timestamp): Promise<number> {
+    const { rowCount } = await this.pool.query(`update payments.mandate set account = '{}'::jsonb, erased_at = $2 where party_id = $1 and erased_at is null`, [partyId, at]);
+    return rowCount ?? 0;
+  }
+
   async erasePayeeAccounts(partyId: string, at: Timestamp): Promise<number> {
     const { rowCount } = await this.pool.query(`update payments.payee_account set details = '{}'::jsonb, erased_at = $2 where party_id = $1 and erased_at is null`, [partyId, at]);
     return rowCount ?? 0;
@@ -329,6 +371,29 @@ function payoutFile(r: Record<string, any>): PayoutFile {
     createdBy: r.created_by,
     createdAt: iso(r.created_at),
     content: r.content,
+  };
+}
+
+const MANDATE = `mandate_id, party_id, payer_account_id, market, scheme, payer_number, account, source, signed_at, document_id, status, status_code, cancellation, created_at, created_by, erased_at`;
+
+function mandate(r: Record<string, any>): Mandate {
+  return {
+    id: r.mandate_id,
+    partyId: r.party_id,
+    payerAccountId: r.payer_account_id,
+    market: r.market,
+    scheme: r.scheme,
+    payerNumber: r.payer_number,
+    account: r.erased_at ? { clearing: '', account: '' } : r.account,
+    source: r.source,
+    signedAt: iso(r.signed_at),
+    ...(r.document_id ? { documentId: r.document_id } : {}),
+    status: r.status,
+    ...(r.status_code ? { statusCode: r.status_code } : {}),
+    ...(r.cancellation ? { cancellation: r.cancellation } : {}),
+    createdAt: iso(r.created_at),
+    createdBy: r.created_by,
+    ...(r.erased_at ? { erasedAt: iso(r.erased_at) } : {}),
   };
 }
 
