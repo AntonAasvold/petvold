@@ -1,4 +1,4 @@
-# Autogiro i demon: låtsasbanken spelar Bankgirot (PR #NN)
+# Autogiro i demon: låtsasbanken spelar Bankgirot (PR #207)
 
 **Datum:** 2026-12-01 **ADR:** 0042, 0041, 0009 **Moduler:** `payments`, `api` (demodatan), `apps/demo`, `deploy/demo`
 
