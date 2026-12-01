@@ -48,7 +48,7 @@ const issued = (policyId = 'pol_1', o: Record<string, unknown> = {}) =>
 
 test('every check holds with no events', () => {
   const results = runChecks({ events: [], rejected: [], now: NOW, waitMs: WAIT });
-  assert.equal(results.length, 12);
+  assert.equal(results.length, 13);
   assert.ok(results.every((r) => statusOf(r) === 'ok'));
 });
 
@@ -122,6 +122,23 @@ test('S1: a claim begins with claim.registered; an event before it fails', () =>
   assert.equal(statusOf(check('S1', [registered('2026-11-10T09:00:00Z'), decided])), 'ok');
   assert.deepEqual(codes(check('S1', [registered('2026-11-10T11:00:00Z'), decided])), ['fail:before-registered']);
   assert.deepEqual(codes(check('S1', [decided])), ['fail:registered-missing']);
+});
+
+test('S4: a life claim pays the policy\'s life sum times the share for the age; more, no cover or a wrong amount fails (ADR 0043)', () => {
+  const life = (sum: number) => ({ sum: SEK(sum), coverFrom: '2026-01-01', coverTo: '2027-01-01' });
+  const registered = (claimId: string, died: string) => ev('claim.registered', claimId, { claimId, policyId: 'pol_1', treatmentFrom: died, treatmentTo: died, kind: 'life' });
+  const decided = (claimId: string, payout: number, sum: number, valueBp: number, outcome = 'partial') =>
+    ev('claim.decided', claimId, { claimId, decisionId: `dec_${claimId}`, seq: 1, outcome, payout, currency: 'SEK', life: { sum: SEK(sum), ageYears: 7, valueBp } });
+  const policy = [issued('pol_1', { life: life(2_000_000) }), ev('policy.changed', 'pol_1', { policyId: 'pol_1', transactionId: 'ptx_2', termNo: 1, changeNo: 1, from: '2026-09-01', premiumAdjustment: -1000, currency: 'SEK' })];
+  // 20 000 kr at 75 % in August; a raise in its waiting period may pay less; a rejection pays nothing.
+  const good = [...policy, registered('clm_a', '2026-08-10'), decided('clm_a', 1_500_000, 2_000_000, 7_500), registered('clm_b', '2026-08-11'), decided('clm_b', 750_000, 1_000_000, 7_500), registered('clm_c', '2026-08-12'), decided('clm_c', 0, 2_000_000, 7_500, 'rejected')];
+  const ok = check('S4', good);
+  assert.deepEqual([statusOf(ok), ok.checked], ['ok', 3]);
+  // The change in September removed the life cover; 30 000 kr is above the policy's sum; 7 500 kr is not 75 % of 20 000 kr.
+  const bad = [...policy, registered('clm_d', '2026-09-10'), decided('clm_d', 750_000, 1_000_000, 7_500), registered('clm_e', '2026-08-10'), decided('clm_e', 2_250_000, 3_000_000, 7_500), registered('clm_f', '2026-08-10'), decided('clm_f', 750_000, 2_000_000, 7_500)];
+  assert.deepEqual(codes(check('S4', bad)), ['fail:life-without-cover', 'fail:life-sum-above-policy', 'fail:life-payout']);
+  const noBasis = [...policy, registered('clm_g', '2026-08-10'), ev('claim.decided', 'clm_g', { claimId: 'clm_g', decisionId: 'dec_g', seq: 1, outcome: 'approved', payout: 2_000_000, currency: 'SEK' })];
+  assert.deepEqual(codes(check('S4', noBasis)), ['fail:life-basis-missing']);
 });
 
 test('S2: a proposal is decided or returned; an open one waits, an unknown return fails', () => {

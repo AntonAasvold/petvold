@@ -125,6 +125,19 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 **Demotjänsten:** policyns sida visar terminerna i ordning (kontroll P2), ägarbytet från rätt försäkringstagare (P5), uppsägningen med premie tillbaka inom terminens premie (P3) och att den ångrats en gång (P4). Varje ändring, förnyelse och avslut ger en ny premieplan eller en kreditnota (B1, B2).
 
+## Scenario 4b: livförsäkring
+
+**Mål:** en hund med livförsäkring får livet ändrat, dör, och livskadan regleras (ADR 0043).
+
+| # | Gör (token) | Förväntat |
+| --- | --- | --- |
+| 1 | `dev-seller`: öppna en policy på `SE-HUND-VV-LIV` från testdatan som började för mer än 30 dagar sedan, med livförsäkring 10 000 kr. Den syns i kolumnen Livförsäkring i terminstabellen. En ny policy med liv går att teckna för en hund som är högst sex år, men har då 30 dagars karens vid sjukdom. | Terminen på policyns sida visar livet med period, andel efter ålder och karens. |
+| 2 | Policyns sida → **Ändra valen** → höj livet till 20 000 kr från i dag, med en ny premie. | Terminen visar 20 000 kr och höjningen, med 10 000 kr under karensen. |
+| 3 | `dev-handler`: **Registrera skada** → Livförsäkring, dödsdag i dag, sjukdom, avlivad utan veterinärens bedömning. | Inom karensen för höjningen bygger beräkningen på 10 000 kr. Regeln `VET_STATEMENT` kräver granskning, så skadan går till en handläggare. |
+| 4 | **Besluta** och godkänn. | Ersättningen är 10 000 kr gånger andelen för hundens ålder, med en utbetalningsorder. |
+
+**Demotjänsten:** kontroll S4 räknar om livskadans ersättning från beloppet och andelen i `claim.decided`, och jämför beloppet med policyns livbelopp dagen hunden dog.
+
 ## Scenario 5: kunden lämnar
 
 | # | Gör (token) | Förväntat |

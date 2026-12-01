@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compose } from '../src/composition.ts';
 import { DemoClock, demoIds, random, runDemo } from '../src/demo-data.ts';
+import { claimsEventForWebhooks } from '../src/wiring.ts';
 
 const SECRET = `whsec_${Buffer.alloc(32, 'demo-test').toString('base64')}`;
 
@@ -67,5 +68,12 @@ test('a dog with life cover dies: the life claim is decided, paid out and the po
   // Decided, and the payouts ordered.
   const decided = (await Promise.all(life.map((c) => service.getDecisions(c.id)))).filter((d) => d.length > 0);
   assert.ok(decided.length > 0 && decided.every((d) => d.at(-1)!.payout > 0), JSON.stringify(decided.map((d) => d.at(-1)!.payout)));
+  // claim.decided carries the life basis, and the payout is the sum times the share (the demo service's check S4).
+  for (const d of decided.map((x) => x.at(-1)!)) {
+    const e = await claimsEventForWebhooks({ id: '1', event: { type: 'claim.decided', occurredAt: d.decidedAt, decision: d } as never }, async () => ({ market: 'SE', currency: 'SEK' }));
+    const life = (e.data as { life: { sum: { amount: number; currency: string }; valueBp: number } }).life;
+    assert.equal(life.sum.currency, 'SEK');
+    assert.equal(d.payout, Math.floor((life.sum.amount * life.valueBp + 5_000) / 10_000));
+  }
   assert.equal(inst.relay.deadLetters().length, 0);
 });

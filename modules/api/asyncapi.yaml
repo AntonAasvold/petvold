@@ -816,6 +816,15 @@ components:
         deviatesFromProposal: { type: boolean }
         reasonCode: { type: string }
         reviewRequestId: { type: string }
+        life:
+          type: object
+          additionalProperties: false
+          required: [sum, ageYears, valueBp]
+          description: 'For a life claim (ADR 0043): the sum the decision is based on, the animal''s age on the day it died, and the share of the sum paid. Without a rejection, payout is sum times valueBp, rounded half up once.'
+          properties:
+            sum: { $ref: '#/components/schemas/Money' }
+            ageYears: { type: integer, minimum: 0 }
+            valueBp: { type: integer, minimum: 0, maximum: 10000 }
     ClaimPayoutOrderedData:
       type: object
       additionalProperties: false

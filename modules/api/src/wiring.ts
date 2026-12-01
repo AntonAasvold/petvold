@@ -275,6 +275,9 @@ export async function claimsEventForWebhooks(
           deviatesFromProposal: d.deviatesFromProposal,
           ...(d.reasonCode ? { reasonCode: d.reasonCode } : {}),
           ...(d.reviewRequestId ? { reviewRequestId: d.reviewRequestId } : {}),
+          ...(d.assessment.calculation?.life
+            ? { life: { sum: { amount: d.assessment.calculation.life.sum, currency: claim.currency }, ageYears: d.assessment.calculation.life.ageYears, valueBp: d.assessment.calculation.life.valueBp } }
+            : {}),
         },
       };
     }

@@ -102,6 +102,10 @@ export const T = {
       'Utbetalningsordrarna summerar rätt',
       'Ett beslut som höjer ersättningen ger en utbetalningsorder med höjningen, och ett som sänker den ger en sänkning med skillnaden. Ordrarna summerar då till alla höjningar.',
     ],
+    S4: [
+      'Livskadornas ersättning',
+      'En livskadas beslut är livbeloppet gånger andelen för djurets ålder. Beloppet är policyns livbelopp dagen djuret dog, eller mindre under karensen för en höjning. Ett avslag betalar inget.',
+    ],
     B1: ['Premieplanerna stämmer', 'Varje termin i händelserna har en premieplan med terminens premie, och delbetalningarna summerar exakt till den.'],
     B2: ['Fakturorna stämmer', 'Varje faktura summerar till sina rader, varje rad är en delbetalning i en plan, och det krediterade är kreditnotorna i händelserna.'],
     B3: [
@@ -147,6 +151,12 @@ export const T = {
     unexpected: (r: R) => `Beslutet ${r.decisionId} ändrar inte ersättningen åt det hållet, men har en ${kind(r.type)}`,
     'wrong-amount': (r: R) => `Beslutet ${r.decisionId}: ${kind(r.type)} är ${kr(r, 'amount')}, men skillnaden är ${kr(r, 'expected')}`,
     'decision-unknown': (r: R) => `${r.type} pekar på beslutet ${r.decisionId}, som inte har kommit`,
+    'life-basis-missing': (r: R) => `Beslutet ${r.decisionId} gäller en livskada, men saknar livets underlag`,
+    'life-rejected-paid': (r: R) => `Avslaget betalar ${kr(r, 'amount')}`,
+    'life-policy-unknown': (r: R) => `Livbeloppet på policyn ${r.policyId} är okänt: policy.issued har inte kommit`,
+    'life-without-cover': (r: R) => `Policyn ${r.policyId} hade ingen livförsäkring ${r.date}`,
+    'life-sum-above-policy': (r: R) => `Beslutet bygger på ${kr(r, 'amount')}, men policyns livbelopp var ${kr(r, 'expected')}`,
+    'life-payout': (r: R) => `Ersättningen är ${kr(r, 'amount')}, men ${r.percent} % av beloppet är ${kr(r, 'expected')}`,
     'notice-open': (r: R) => `Inte skickat än, senast ${r.dueBy}`,
     'notice-not-sent': (r: R) => `Inte skickat, sista dagen var ${r.dueBy}`,
     'document-missing': () => 'Skickat utan notice.document_made, fast Petvold gör dokumentet',
