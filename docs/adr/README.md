@@ -45,5 +45,6 @@
 | [0041](0041-demoinstallation.md) | Demon: en installation på en egen server, med demoanvändare och testdata | Beslutad |
 | [0042](0042-autogiro-sepa-och-swish.md) | Autogiro, SEPA-autogiro och Swish direkt | Beslutad |
 | [0043](0043-livforsakring.md) | Livförsäkring som moment | Beslutad |
+| [0044](0044-sjalvrisk-och-forsakringsbelopp-over-termgransen.md) | Självriskperiod och försäkringsbelopp över termgränsen | Föreslagen |
 
 Nytt beslut: kopiera `0000-mall.md`, nästa lediga nummer, och lägg till raden här.
