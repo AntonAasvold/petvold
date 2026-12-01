@@ -1,4 +1,4 @@
-# Autogiro, steg 7f: Bankgirots rapporter in (PR #NN)
+# Autogiro, steg 7f: Bankgirots rapporter in (PR #205)
 
 **Datum:** 2026-12-01 **ADR:** 0042 **Moduler:** `payments`, `billing`, `api`, `webhooks`
 
