@@ -92,6 +92,12 @@ async function setup() {
     [],
     { seq: 1, partyId: 'pty_bo', validFrom: '2023-08-01', recordedBy: 't', recordedAt: clock.now() },
   );
+  // Sam is 6 when a policy from 2026-12-01 starts, and 7 from July 2027 (ADR 0043).
+  await animalStore.register(
+    { id: 'ani_sam', revision: 1, market: 'SE', species: 'dog', sex: 'male', neutered: false, name: 'Sam', birthDate: '2020-07-01', allowLookup: false, changedBy: 't', changedAt: clock.now() },
+    [],
+    { seq: 1, partyId: 'pty_anna', validFrom: '2020-09-01', recordedBy: 't', recordedAt: clock.now() },
+  );
   const policies = new PolicyService({
     store: new InMemoryPolicyStore(),
     products: productPort(products),
@@ -466,4 +472,52 @@ test('life cover through the API: chosen at issue, in the term and the quote, ch
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...body, animalId: 'ani_lo', life: { sum: 1_500_000 } })).status, 422);
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...body, animalId: 'ani_lo', life: {} })).status, 422, 'the contract needs a sum');
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_lo', life: { sum: 1_000_000 } })).status, 422, 'SE-HUND has no life cover');
+});
+
+test('life cover is lowered, raised, removed and added again during the term (ADR 0043, F4d)', async () => {
+  const call = await setup();
+  const p = (await call('POST', '/v1/policies', 'seller', { ...issueBody, productVersion: 'SE-HUND-LIV@1', life: { sum: 2_000_000 } })).body;
+  const change = async (on: string, sum: number) => {
+    call.clock.set(`${on}T10:00:00.000Z`);
+    return call('POST', `/v1/policies/${p.id}/changes`, 'seller', { from: on, vetCare: { annualLimit: 3_000_000 }, life: { sum }, reason: 'The customer changed the life cover.' });
+  };
+  const lifeOn = async (date: string) => (await call('GET', `/v1/policies/${p.id}/snapshot?date=${date}`, 'handler')).body.life;
+
+  const lower = await change('2027-06-01', 1_000_000);
+  assert.equal(lower.status, 201, JSON.stringify(lower.body));
+  assert.ok(validatorFor('PolicyTransaction')(structuredClone(lower.body)), JSON.stringify(validatorFor('PolicyTransaction').errors));
+  assert.deepEqual([lower.body.change.lifeSum, lower.body.change.premiumAdjustment < 0], [1_000_000, true]);
+  assert.deepEqual([(await lifeOn('2027-05-15')).sum, (await lifeOn('2027-06-15')).sum], [2_000_000, 1_000_000]);
+
+  // A raise keeps the cover's first day, and an illness within its waiting period gets the sum before.
+  assert.equal((await change('2027-07-01', 2_000_000)).status, 201);
+  const raised = await lifeOn('2027-07-15');
+  assert.ok(validatorFor('PolicySnapshot')(structuredClone((await call('GET', `/v1/policies/${p.id}/snapshot?date=2027-07-15`, 'handler')).body)));
+  assert.deepEqual([raised.sum, raised.coverFrom, raised.raises], [2_000_000, '2026-12-01', [{ from: '2027-07-01', previousSum: 1_000_000 }]]);
+
+  const removed = await change('2027-08-01', 0);
+  assert.deepEqual([removed.status, removed.body.change.lifeSum], [201, 0]);
+  assert.equal(await lifeOn('2027-08-15'), undefined);
+  // Added again: a new first day, from which the waiting period counts.
+  assert.equal((await change('2027-09-01', 1_000_000)).status, 201);
+  assert.deepEqual([(await lifeOn('2027-09-15')).coverFrom, (await lifeOn('2027-09-15')).sum], ['2027-09-01', 1_000_000]);
+
+  const record = (await call('GET', `/v1/policies/${p.id}`, 'handler')).body;
+  assert.ok(validatorFor('PolicyRecord')(structuredClone(record)), JSON.stringify(validatorFor('PolicyRecord').errors));
+  assert.deepEqual(record.terms[0].changes.map((c: { lifeRemoved?: boolean; life?: { sum: number } }) => c.lifeRemoved ?? c.life?.sum), [1_000_000, 2_000_000, true, 1_000_000]);
+  assert.equal((await change('2027-10-01', 1_500_000)).status, 422, 'a sum the product does not offer');
+  assert.equal((await change('2027-10-01', 1_000_000)).status, 409, 'the same sum changes nothing');
+});
+
+test('life cover cannot be added or raised above the entry age, but can be lowered and removed (ADR 0043, F4d)', async () => {
+  const call = await setup();
+  const p = (await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_sam', productVersion: 'SE-HUND-LIV@1', life: { sum: 1_000_000 } })).body;
+  assert.ok(p.id, JSON.stringify(p));
+  call.clock.set('2027-07-15T10:00:00.000Z');
+  const change = (sum: number) => call('POST', `/v1/policies/${p.id}/changes`, 'seller', { from: '2027-07-15', vetCare: { annualLimit: 3_000_000 }, life: { sum }, reason: 'Changed' });
+  const raise = await change(2_000_000);
+  assert.equal(raise.status, 422);
+  assert.match(JSON.stringify(raise.body), /up to 6 years; the animal is 7/, JSON.stringify(raise.body));
+  assert.equal((await change(0)).status, 201);
+  assert.equal((await change(1_000_000)).status, 422, 'not added again at 7');
 });

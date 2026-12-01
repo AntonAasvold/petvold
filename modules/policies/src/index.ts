@@ -148,6 +148,11 @@ export interface LifeTerms {
   waitingPeriodDays: number;
   /** The share of the sum paid by age in whole years on the day of death. */
   valueByAge: { fromYears: number; bp: number }[];
+  /**
+   * Raises of the sum during a term, oldest first (ADR 0043): an illness within
+   * the waiting period from `from` gets the sum before it, `previousSum`.
+   */
+  raises?: { from: ISODate; previousSum: number }[];
 }
 
 /**
@@ -173,6 +178,10 @@ export interface TermChange {
   premium: number;
   transactionId: string;
   pricing?: TermPricing;
+  /** New life cover from `from` (ADR 0043). Omitted with lifeRemoved unset: the life cover is as before. */
+  life?: LifeTerms;
+  /** The life cover ends from `from`. */
+  lifeRemoved?: boolean;
 }
 
 export interface PolicyVersion {
@@ -238,6 +247,8 @@ export interface PolicyTransaction {
     premium: { amount: number; currency: string };
     /** What the change costs for the rest of the term: positive to pay, negative to refund (M5). */
     premiumAdjustment: number;
+    /** The life sum after the change, when it changed it; 0: removed (ADR 0043). */
+    lifeSum?: number;
     reason: string;
   };
   /** A reinstatement: the cancellation it reverses. */
@@ -843,6 +854,17 @@ function lifeEventData(l: LifeTerms, currency: string) {
   return { sum: { amount: l.sum, currency }, coverFrom: l.coverFrom, coverTo: l.coverTo };
 }
 
+/** The life cover a version follows (ADR 0043): the term's, as the changes up to the version's left it. Pure. */
+export function effectiveLife(t: Term, v: Pick<PolicyVersion, 'changeNo'>): LifeTerms | undefined {
+  let life = t.life;
+  for (const c of t.changes ?? []) {
+    if (v.changeNo === undefined || c.changeNo > v.changeNo) break;
+    if (c.lifeRemoved) life = undefined;
+    else if (c.life) life = c.life;
+  }
+  return life;
+}
+
 /** The choices and premium a version follows: the term's, or a change's. Pure. */
 export function effectiveTerms(t: Term, v: Pick<PolicyVersion, 'changeNo'>): { vetCare: VetCareTerms; deductibleOption: string; premium: number } {
   const c = v.changeNo === undefined ? undefined : t.changes?.find((x) => x.changeNo === v.changeNo);
@@ -866,10 +888,22 @@ export function toSnapshot(p: Policy, term: Term, v: PolicyVersion, animalBirthD
     policyYearStart: term.startDate,
     policyYearEnd: term.endDate,
     vetCare: structuredClone(effectiveTerms(term, v).vetCare),
-    ...(term.life
-      ? { life: { sum: term.life.sum, coverFrom: term.life.coverFrom, coverTo: term.life.coverTo, waitingPeriodDays: term.life.waitingPeriodDays, valueByAge: structuredClone(term.life.valueByAge) } }
-      : {}),
+    ...lifeSnapshot(effectiveLife(term, v)),
     riders: structuredClone(term.riders),
+  };
+}
+
+function lifeSnapshot(l: LifeTerms | undefined) {
+  if (!l) return {};
+  return {
+    life: {
+      sum: l.sum,
+      coverFrom: l.coverFrom,
+      coverTo: l.coverTo,
+      waitingPeriodDays: l.waitingPeriodDays,
+      valueByAge: structuredClone(l.valueByAge),
+      ...(l.raises?.length ? { raises: structuredClone(l.raises) } : {}),
+    },
   };
 }
 
@@ -1227,11 +1261,15 @@ export class PolicyService implements PolicyPort {
     const { deductibleOption, ...terms } = vetCare;
     const end = addMonths(start, offer.termMonths);
     // Life cover follows with the same sum (ADR 0043), unless the animal has reached the age or the new version lacks it.
+    // The changes of the term count: a removed cover does not follow, a changed sum does (F4d).
     let life: LifeTerms | undefined;
-    if (prev.life && offer.life) {
-      const l = lifeTermsFor(offer.life, animal, prev.life.sum, start, end, prev.life.coverFrom);
-      if (l === 'not-offered') return { issue: 'option-not-offered', detail: `${productVersion} has no life sum ${prev.life.sum}` };
-      if (l !== 'too-old') life = l;
+    const prevLife = effectiveLife(prev, last);
+    if (prevLife && offer.life) {
+      const l = lifeTermsFor(offer.life, animal, prevLife.sum, start, end, prevLife.coverFrom);
+      if (l === 'not-offered') return { issue: 'option-not-offered', detail: `${productVersion} has no life sum ${prevLife.sum}` };
+      // A raise still in its waiting period on the renewal day keeps it.
+      const raises = (prevLife.raises ?? []).filter((r) => addDays(r.from, prevLife.waitingPeriodDays) > start);
+      if (l !== 'too-old') life = raises.length ? { ...l, raises } : l;
     }
     // A product with a tariff gets a new price: the tariff in force on the renewal day and the animal's new age.
     let premium: { amount: number; pricing?: TermPricing };
@@ -1460,6 +1498,8 @@ export class PolicyService implements PolicyPort {
     input: {
       from: ISODate;
       vetCare: { annualLimit?: number; deductible?: string };
+      /** New life sum (ADR 0043); 0 removes the life cover. Omitted: as before. */
+      life?: { sum: number };
       /** Omitted: the tariff prices the term at the new choices. */
       premium?: { amount: number; currency: string };
       priceOverride?: { reason: string };
@@ -1495,6 +1535,9 @@ export class PolicyService implements PolicyPort {
     // The tariff prices the whole term at the new choices, with the animal's age at the term's start.
     const animal = await this.d.animals.get(p.animalId);
     if (!animal) throw new PolicyError('conflict', `The animal ${p.animalId} is gone`);
+    const lifeBefore = effectiveLife(term, holderAt);
+    const lifeAfter = input.life === undefined ? lifeBefore : this.changedLife(offer, animal, lifeBefore, input.life.sum, input.from, term);
+    const lifeChanged = (lifeBefore?.sum ?? 0) !== (lifeAfter?.sum ?? 0);
     const postalCode = (await this.d.parties.postalCodeOf?.(holderAt.policyholderPartyId)) ?? undefined;
     const group = await this.placeInGroup(policyId, input.from);
     const pricing = await this.priceFor(offer, {
@@ -1508,11 +1551,11 @@ export class PolicyService implements PolicyPort {
       newPolicy: false,
       annualLimit: terms.annualLimit,
       deductibleOption,
-      // Life cover is not changed here (ADR 0043, F4d), but it is part of the term's price.
-      ...(term.life ? { life: term.life } : {}),
+      // The whole term at the new choices, life cover included (ADR 0043).
+      ...(lifeAfter ? { life: lifeAfter } : {}),
     });
     const newPremium = this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, term.currency);
-    if (deductibleOption === before.deductibleOption && terms.annualLimit === before.vetCare.annualLimit && newPremium.amount === before.premium) {
+    if (!lifeChanged && deductibleOption === before.deductibleOption && terms.annualLimit === before.vetCare.annualLimit && newPremium.amount === before.premium) {
       throw new PolicyError('conflict', 'The change changes nothing');
     }
 
@@ -1527,6 +1570,7 @@ export class PolicyService implements PolicyPort {
       premium: newPremium.amount,
       transactionId: txId,
       ...(newPremium.pricing ? { pricing: newPremium.pricing } : {}),
+      ...(lifeChanged ? (lifeAfter ? { life: lifeAfter } : { lifeRemoved: true }) : {}),
     };
     const add: PolicyVersion[] = [];
     for (const v of affected) {
@@ -1561,6 +1605,7 @@ export class PolicyService implements PolicyPort {
         deductibleOption,
         premium: { amount: newPremium.amount, currency: term.currency },
         premiumAdjustment,
+        ...(lifeChanged ? { lifeSum: lifeAfter?.sum ?? 0 } : {}),
         reason,
       },
     };
@@ -1571,7 +1616,16 @@ export class PolicyService implements PolicyPort {
         add,
         tx,
         [
-          this.event('policy.changed', policyId, now, { transactionId: txId, termNo: term.termNo, changeNo, from: input.from, premiumAdjustment, currency: term.currency }),
+          this.event('policy.changed', policyId, now, {
+            transactionId: txId,
+            termNo: term.termNo,
+            changeNo,
+            from: input.from,
+            premiumAdjustment,
+            currency: term.currency,
+            // The life cover after the change, as policy.issued carries it; omitted: none (ADR 0043).
+            ...(lifeAfter ? { life: lifeEventData(lifeAfter, term.currency) } : {}),
+          }),
           ...this.superseded(policyId, now, tx.supersedes!, add),
         ],
         { changes: [{ ...change, policyId, termNo: term.termNo }] },
@@ -1734,6 +1788,32 @@ export class PolicyService implements PolicyPort {
       price: pricing.result,
       ...(underwriting ? { underwriting } : {}),
     };
+  }
+
+  /**
+   * The life cover after a change from a day (ADR 0043). It can always be
+   * removed or lowered. It can be added or raised only up to the entry age;
+   * an added one counts its waiting period from the day, and a raise keeps the
+   * sum before it for an illness within the waiting period.
+   */
+  private changedLife(offer: ProductOffer, animal: { breed?: string; birthDate: ISODate }, before: LifeTerms | undefined, sum: number, from: ISODate, term: Term): LifeTerms | undefined {
+    if (sum === 0) return undefined;
+    if (!offer.life) throw new PolicyError('validation', `${term.productVersion} has no life cover`);
+    if (!offer.life.sums.includes(sum)) throw new PolicyError('validation', `${term.productVersion} has no life sum ${sum}; it offers ${offer.life.sums.join(', ')}`);
+    if (before && sum === before.sum) return before;
+    if (before && before.coverTo <= from) throw new PolicyError('validation', `The life cover ended on ${before.coverTo}`);
+    if (before && sum < before.sum) {
+      // Lower: a raise before it cannot give more than the new sum.
+      const raises = (before.raises ?? []).map((r) => ({ ...r, previousSum: Math.min(r.previousSum, sum) })).filter((r) => r.previousSum < sum);
+      const { raises: _r, ...rest } = before;
+      return { ...rest, sum, ...(raises.length ? { raises } : {}) };
+    }
+    const age = ageOn(animal.birthDate, from);
+    if (age > offer.life.maxEntryAgeYears) throw new PolicyError('validation', `Life cover can be added or raised up to ${offer.life.maxEntryAgeYears} years; the animal is ${age}`);
+    if (before) return { ...before, sum, raises: [...(before.raises ?? []), { from, previousSum: before.sum }] };
+    const life = lifeTermsFor(offer.life, animal, sum, from, term.endDate);
+    if (life === 'not-offered' || life === 'too-old') throw new PolicyError('validation', 'The animal is too old for life cover');
+    return life;
   }
 
   /** Life cover for a new policy (ADR 0043): a sum the product offers, for an animal no older than its entry age. */

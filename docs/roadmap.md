@@ -106,7 +106,7 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
   - [x] F4a: katalogen, tariffen, tecknande och förnyelse med livbelopp, kontrakten och händelserna
   - [x] F4b: livskadan, med bedömning av dödsfall och avlivning
   - [x] F4c: livet i back office och i demons testdata
-  - [ ] F4d: ändring av livet under termen
+  - [x] F4d: ändring av livet under termen
 
 **Skadeprocessen hela vägen** (före M5)
 - [x] Registrera skada i back office, med förhandsbedömning innan den sparas

@@ -312,6 +312,8 @@ export interface LifeCoverTerms {
   waitingPeriodDays: number;
   /** The share of the sum paid by age in whole years on the day of death, in basis points. */
   valueByAge: { fromYears: number; bp: number }[];
+  /** Raises during the term, oldest first: an illness within the waiting period from `from` gets `previousSum`. */
+  raises?: { from: ISODate; previousSum: MinorUnits }[];
 }
 
 // ---------------------------------------------------------------------------

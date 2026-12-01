@@ -324,7 +324,20 @@ function assessLife(input: AssessmentInput): Assessment {
 
   // An illness only after the waiting period; an accident at once.
   const waitingEnds = addDays(cover.coverFrom, cover.waitingPeriodDays);
+  // A raised sum has its own waiting period: an illness within it gets the sum before (ADR 0043).
+  let sum = cover.sum;
+  let raisedEnds = '';
+  if (life.cause === 'illness') {
+    for (const r of [...(cover.raises ?? [])].sort((a, b) => (a.from < b.from ? 1 : -1))) {
+      const ends = addDays(r.from, cover.waitingPeriodDays);
+      if (dateLt(day, ends)) {
+        sum = r.previousSum;
+        raisedEnds = ends;
+      }
+    }
+  }
   if (life.cause === 'illness' && dateLt(day, waitingEnds)) rule('WAITING_PERIOD', 'fail', 'waiting.within', { endsOn: waitingEnds });
+  else if (raisedEnds) rule('WAITING_PERIOD', 'pass', 'waiting.raised', { sum, currency: claim.currency, endsOn: raisedEnds });
   else rule('WAITING_PERIOD', 'pass', life.cause === 'accident' ? 'waiting.accident' : 'waiting.passed');
 
   if (!diagnosisGroup) rule('DIAGNOSIS_KNOWN', 'review', 'diagnosis.unknown', { diagnosisCode: claim.diagnosisCode });
@@ -335,7 +348,7 @@ function assessLife(input: AssessmentInput): Assessment {
 
   const ageYears = ageInYears(policy.animalBirthDate, day);
   const valueBp = lifeValueBp(cover.valueByAge, ageYears);
-  const payout = applyBp(cover.sum, valueBp);
+  const payout = applyBp(sum, valueBp);
   const calculation: Calculation = {
     currency: claim.currency,
     billed: 0,
@@ -347,13 +360,13 @@ function assessLife(input: AssessmentInput): Assessment {
     deductibleFixed: 0,
     deductibleVariable: 0,
     payableBeforeLimit: payout,
-    annualLimit: cover.sum,
+    annualLimit: sum,
     consumedBefore: 0,
-    remainingBefore: cover.sum,
+    remainingBefore: sum,
     payout,
     customerShare: 0,
     cappedByLimit: false,
-    life: { sum: cover.sum, ageYears, valueBp },
+    life: { sum, ageYears, valueBp },
   };
   const proposedOutcome: Outcome = out.some((r) => r.status === 'fail') || payout === 0 ? 'rejected' : valueBp < 10_000 ? 'partial' : 'approved';
   const allClear = out.every((r) => r.status === 'pass' || r.status === 'info');

@@ -254,7 +254,7 @@ En livskada (ADR 0043) gäller livförsäkringen på en policy: djuret har dött
 | Regel | Stämmer | Stämmer inte |
 | --- | --- | --- |
 | `COVERAGE` | Policyn har livförsäkring den dagen (`coverage.life_ok`) | Ingen livförsäkring (`coverage.life_missing`), eller dagen ligger utanför `coverFrom`–`coverTo` (`coverage.life_ended`), till exempel efter att djuret fyllt åldern. Avslag. |
-| `WAITING_PERIOD` | Karensen räknad från `coverFrom` har gått, eller olycksfall (`waiting.accident`) | Sjukdom inom karensen. Avslag. |
+| `WAITING_PERIOD` | Karensen räknad från `coverFrom` har gått, eller olycksfall (`waiting.accident`). Vid sjukdom inom karensen för en höjning betalas det tidigare beloppet (`waiting.raised`). | Sjukdom inom karensen. Avslag. |
 | `VET_STATEMENT` | Vid avlivning: veterinärens bedömning finns | Den saknas: skadan går till en handläggare |
 | `RIDER`, `DIAGNOSIS_KNOWN`, `POLICY_ACTIVE` | Som för veterinärvård. Ett förbehåll för dödsorsaken gäller också livet. | |
 

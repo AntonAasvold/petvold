@@ -969,6 +969,7 @@ components:
         from: { $ref: '#/components/schemas/Date' }
         premiumAdjustment: { type: integer, description: Minor units; negative is money back. }
         currency: { $ref: '#/components/schemas/Currency' }
+        life: { $ref: '#/components/schemas/LifeCover', description: 'The life cover from the change on (ADR 0043). Omitted: none.' }
     PolicyRenewedData:
       type: object
       additionalProperties: false

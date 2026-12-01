@@ -80,7 +80,24 @@ En produkt med livförsäkring (ADR 0043) låter kunden välja ett livbelopp nä
 
 Skademotorn ser livet i policyns bild (`GET /v1/policies/{id}/snapshot`), och en livskada bedöms enligt [Skadereglering](skadereglering.md#livskada).
 
-*Inte byggt än:* att ändra livet under termen.
+### Ändra livet under termen
+
+Livet ändras med samma anrop som andra val, `POST /v1/policies/{id}/changes`, med `"life": { "sum": … }` från en dag. Utan `life` är livet som förut. Bara ändringar som rör livet räknas här:
+
+| Ändring | Gör så här | Villkor | Karens |
+| --- | --- | --- | --- |
+| Ta bort | `"sum": 0` | Går alltid | |
+| Sänka | Ett lägre av produktens belopp | Går alltid | |
+| Lägga till | Ett belopp när policyn inte har liv | Djuret är högst `maxEntryAgeYears` på dagen | Ny karens från dagen: `coverFrom` blir dagen |
+| Höja | Ett högre belopp | Djuret är högst `maxEntryAgeYears` på dagen | Bara för höjningen: under karensen betalas det tidigare beloppet vid sjukdom |
+
+- **En höjning** sparas i livet som `raises` med dagen och beloppet före. Dör djuret av sjukdom inom karensen från dagen, betalas det tidigare beloppet. Ett olycksfall får det nya beloppet. `coverFrom` är kvar, så resten av karensen räknas som förut.
+- **Premien:** tariffen prissätter termen med det nya livet, och dagarna som är kvar räknas med den nya premien, som för andra val. En produkt utan tariff får premien från anroparen.
+- **Svaret:** transaktionens `change.lifeSum` är beloppet efter ändringen, med 0 för inget. Ändringen i termen har `life` eller `lifeRemoved`.
+- **Händelsen** `policy.changed` har `life` när policyn har liv efter ändringen. Saknas `life` har policyn inget liv.
+- **Förnyelse** tar med livet som ändringarna lämnade det. Ett borttaget liv följer inte med, och en höjning som fortfarande är i sin karens följer med.
+
+**Exempel:** Rex har 20 000 kr i liv. 1 juni sänks det till 10 000 kr, och 1 juli höjs det igen till 20 000 kr. Dör Rex av sjukdom 15 juli betalas 10 000 kr gånger andelen för hans ålder, eftersom karensen för höjningen är 30 dagar. Från 31 juli gäller 20 000 kr.
 
 ## Förnyelse
 
@@ -243,4 +260,4 @@ Svaret har en term från 1 december 2026 till 1 december 2027 (slutdagen räknas
 
 Dev-servern lägger in Bellas policy `pol_bella` första gången, med ägaren `pty_owner001` och förbehållet för hälta. Lenas tre ansökningar på `SE-HUND-PLUS@2026.1` finns också, en med varje utfall (se [Utvecklingsmiljö](../teknik/utvecklingsmiljo.md)). Exemplet har bara den gällande termen. Token `dev-seller` tecknar policyer. Skademotorn läser policyerna från modulen.
 
-*Inte byggt än:* ny karenstid för ett höjt försäkringsbelopp, gemensam faktura (M5), och att teckna en hel kull i ett anrop.
+*Inte byggt än:* ny karenstid för ett höjt försäkringsbelopp i veterinärvården (livet har det), gemensam faktura (M5), och att teckna en hel kull i ett anrop.

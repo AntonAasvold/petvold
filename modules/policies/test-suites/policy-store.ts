@@ -262,6 +262,28 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       assert.equal((await store.versionAt('pol_t1', '2027-07-01'))?.changeNo, 1);
     });
 
+    it('a change keeps the life cover it set, or that it removed it (ADR 0043)', async (store) => {
+      const t = issued();
+      await store.issue(t.policy, t.term, t.version, t.transaction, []);
+      const at = (n: number) => `2027-0${n}-01T10:00:00.000Z`;
+      const life = { sum: 2_000_000, coverFrom: '2026-12-01', coverTo: '2027-12-01', endsAtAgeYears: 10, waitingPeriodDays: 30, valueByAge: [{ fromYears: 0, bp: 10_000 }], raises: [{ from: '2027-06-01', previousSum: 1_000_000 }] };
+      const changes = [
+        { changeNo: 1, from: '2027-06-01', vetCare: t.term.vetCare, deductibleOption: t.term.deductibleOption, premium: 300_000, transactionId: 'ptx_l1', life },
+        { changeNo: 2, from: '2027-07-01', vetCare: t.term.vetCare, deductibleOption: t.term.deductibleOption, premium: 280_000, transactionId: 'ptx_l2', lifeRemoved: true },
+      ];
+      let supersede = ['pv_t1'];
+      for (const [i, c] of changes.entries()) {
+        const tx: PolicyTransaction = { id: c.transactionId, policyId: 'pol_t1', type: 'change', steps: [{ step: 'issued', at: at(6 + i) }], requestedBy: 'cs', requestedAt: at(6 + i), supersedes: supersede,
+          change: { termNo: 1, changeNo: c.changeNo, from: c.from, annualLimit: t.term.vetCare.annualLimit, deductibleOption: t.term.deductibleOption, premium: { amount: c.premium, currency: 'SEK' }, premiumAdjustment: 0, lifeSum: c.life?.sum ?? 0, reason: 'x' } };
+        const cur = (await store.get('pol_t1'))!.versions.at(-1)!;
+        const cut: PolicyVersion = { ...cur, id: `pv_l${i}a`, validTo: c.from, sysFrom: at(6 + i), transactionId: c.transactionId };
+        const next: PolicyVersion = { ...cur, id: `pv_l${i}b`, validFrom: c.from, changeNo: c.changeNo, sysFrom: at(6 + i), transactionId: c.transactionId };
+        await store.apply('pol_t1', [cur.id], [cut, next], tx, [], { changes: [{ ...c, policyId: 'pol_t1', termNo: 1 }] });
+        supersede = [next.id];
+      }
+      assert.deepEqual((await store.get('pol_t1'))!.terms[0]!.changes, changes);
+    });
+
     it('groups keep their members over time, and a policy is in one group at a time', async (store) => {
       const t = issued();
       await store.issue(t.policy, t.term, t.version, t.transaction, []);
