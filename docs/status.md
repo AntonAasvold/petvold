@@ -30,7 +30,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Autogiro, steg 7f (återbetalning), PR #206: TK77 vänder inbetalningen (`payment.reversed`). `billing` öppnar fakturorna igen med negativa fördelningar, och `accounting` bokför tillbaka (migration 0079). Steg 7f är klart.
 - Autogiro i demon, PR #207: kunder med Skatteverkets testpersoner skriver under medgivanden. Låtsasbanken läser Petvolds fil och svarar som Bankgirot, och demotjänstens kontroll A1 följer dragningarna.
 - Betalsätt i back office, PR #208: betalarkontots sida byter mellan faktura och autogiro (med aktivt medgivande), och en faktura med autogiro visar sin dragning.
-- En hel kull i ett anrop, PR #NN: `POST /v1/litters/{id}/policies` ger en policy per valp hos uppfödaren, i en kullgrupp med grupprabatt. Allt kontrolleras först.
+- En hel kull i ett anrop, PR #209: `POST /v1/litters/{id}/policies` ger en policy per valp hos uppfödaren, i en kullgrupp med grupprabatt. Allt kontrolleras först.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
