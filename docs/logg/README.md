@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-01 | [Ändring i fel ordning](2026-12-01-andring-fel-ordning.md) | #210 |
 | 2026-12-01 | [En hel kull i ett anrop](2026-12-01-kull-i-ett-anrop.md) | #209 |
 | 2026-12-01 | [Betalsätt och dragningar i back office](2026-12-01-backoffice-betalsatt.md) | #208 |
 | 2026-12-01 | [Autogiro i demon: låtsasbanken spelar Bankgirot](2026-12-01-demo-autogiro.md) | #207 |

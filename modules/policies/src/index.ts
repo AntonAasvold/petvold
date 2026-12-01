@@ -247,6 +247,11 @@ export interface PolicyTransaction {
     premium: { amount: number; currency: string };
     /** What the change costs for the rest of the term: positive to pay, negative to refund (M5). */
     premiumAdjustment: number;
+    /**
+     * Later changes this one came before (ADR 0006): each is laid on top again
+     * from its day as a new change, keeping what it changed. `as` is its new number.
+     */
+    rebased?: { changeNo: number; from: ISODate; as: number }[];
     /** The life sum after the change, when it changed it; 0: removed (ADR 0043). */
     lifeSum?: number;
     reason: string;
@@ -1574,17 +1579,92 @@ export class PolicyService implements PolicyPort {
       ...(newPremium.pricing ? { pricing: newPremium.pricing } : {}),
       ...(lifeChanged ? (lifeAfter ? { life: lifeAfter } : { lifeRemoved: true }) : {}),
     };
+    // Later changes registered before this one (ADR 0006): each is laid on top again from its day,
+    // keeping what it changed, and the tariff prices it with the choices it now stands on.
+    const later = (term.changes ?? [])
+      .filter((c) => c.from > input.from && affected.some((v) => v.changeNo === c.changeNo && v.validFrom === c.from))
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.changeNo - b.changeNo));
+    const changes: TermChange[] = [change];
+    const rebased: { changeNo: number; from: ISODate; as: number }[] = [];
+    if (later.length) {
+      if (!pricing) throw new PolicyError('conflict', `Policy ${policyId} has later changes from ${later.map((c) => c.from).join(', ')}; without a tariff their premium cannot be worked out again. Change from ${later.at(-1)!.from} or later, or cancel and register them again`);
+      if (later.some((c) => c.pricing?.override)) throw new PolicyError('conflict', `A later change has a manual price; register this change from ${later.at(-1)!.from} or later`);
+      // The new change states its life cover outright, so the versions after it never take it from a change before it in number.
+      change.life = lifeAfter;
+      if (!lifeAfter) {
+        delete change.life;
+        change.lifeRemoved = true;
+      }
+      let current = { annualLimit: terms.annualLimit, deductible: deductibleOption, life: lifeAfter };
+      for (const [i, l] of later.entries()) {
+        const before = affected.find((v) => v.validTo === l.from && v.validFrom < l.from) ?? holderAt;
+        const was = effectiveTerms(term, before);
+        const wasLife = effectiveLife(term, before);
+        const lLife = effectiveLife(term, { changeNo: l.changeNo });
+        // What the later change changed, on top of what it now stands on.
+        const next = {
+          annualLimit: l.vetCare.annualLimit !== was.vetCare.annualLimit ? l.vetCare.annualLimit : current.annualLimit,
+          deductible: l.deductibleOption !== was.deductibleOption ? l.deductibleOption : current.deductible,
+          life: (lLife?.sum ?? 0) !== (wasLife?.sum ?? 0) ? lLife : current.life,
+        };
+        const nextOffer = (await this.d.products.offer(term.productVersion, l.from)) ?? offer;
+        let nextVet: VetCareTerms & { deductibleOption: string };
+        try {
+          nextVet = nextOffer.vetCareTermsFor({ annualLimit: next.annualLimit, deductible: next.deductible });
+        } catch (e) {
+          throw new PolicyError('conflict', `The later change from ${l.from} cannot be laid on top again: ${(e as Error).message}`);
+        }
+        const { deductibleOption: nextOption, ...nextTerms } = nextVet;
+        const nextPricing = await this.priceFor(nextOffer, {
+          market: p.market,
+          productVersion: term.productVersion,
+          startDate: term.startDate,
+          endDate: term.endDate,
+          animal,
+          ...(postalCode ? { postalCode } : {}),
+          ...(group ? { group } : {}),
+          newPolicy: false,
+          annualLimit: nextTerms.annualLimit,
+          deductibleOption: nextOption,
+          ...(next.life ? { life: next.life } : {}),
+        });
+        const nextPremium = this.premiumFor(nextPricing, undefined, undefined, rights, by, term.currency);
+        const as = changeNo + 1 + i;
+        changes.push({
+          changeNo: as,
+          from: l.from,
+          vetCare: nextTerms,
+          deductibleOption: nextOption,
+          premium: nextPremium.amount,
+          transactionId: txId,
+          ...(nextPremium.pricing ? { pricing: nextPremium.pricing } : {}),
+          ...(next.life ? { life: next.life } : { lifeRemoved: true }),
+        });
+        rebased.push({ changeNo: l.changeNo, from: l.from, as });
+        current = next;
+      }
+    }
+    // The versions from the day: cut where each change begins, and each piece follows the change in force there.
+    const bounds = changes.map((c) => ({ from: c.from, changeNo: c.changeNo }));
+    const changeOn = (day: ISODate) => [...bounds].reverse().find((b) => b.from <= day)!.changeNo;
     const add: PolicyVersion[] = [];
     for (const v of affected) {
       const { sysTo: _s, ...rest } = v;
       if (v.validFrom < input.from) add.push({ ...rest, id: this.d.ids.next('pv'), validTo: input.from, sysFrom: now, transactionId: txId });
-      add.push({ ...rest, id: this.d.ids.next('pv'), validFrom: v.validFrom > input.from ? v.validFrom : input.from, changeNo, sysFrom: now, transactionId: txId });
+      const cuts = [v.validFrom > input.from ? v.validFrom : input.from, ...bounds.map((b) => b.from).filter((d) => d > v.validFrom && d > input.from && d < v.validTo), v.validTo];
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        if (cuts[i]! >= cuts[i + 1]!) continue;
+        add.push({ ...rest, id: this.d.ids.next('pv'), validFrom: cuts[i]!, validTo: cuts[i + 1]!, changeNo: changeOn(cuts[i]!), sysFrom: now, transactionId: txId });
+      }
     }
+    const premiumOf = new Map(changes.map((c) => [c.changeNo, c.premium]));
     const termDays = daysBetween(term.startDate, term.endDate);
-    const adjustment = affected.reduce((sum, v) => {
-      const start = v.validFrom > input.from ? v.validFrom : input.from;
-      return sum + (newPremium.amount - effectiveTerms(term, v).premium) * daysBetween(start, v.validTo);
-    }, 0);
+    const adjustment = add
+      .filter((v) => v.validFrom >= input.from)
+      .reduce((sum, v) => {
+        const old = affected.find((o) => o.validFrom <= v.validFrom && v.validTo <= o.validTo)!;
+        return sum + (premiumOf.get(v.changeNo!)! - effectiveTerms(term, old).premium) * daysBetween(v.validFrom, v.validTo);
+      }, 0);
     const premiumAdjustment = Math.round(adjustment / termDays);
     const tx: PolicyTransaction = {
       id: txId,
@@ -1608,6 +1688,7 @@ export class PolicyService implements PolicyPort {
         premium: { amount: newPremium.amount, currency: term.currency },
         premiumAdjustment,
         ...(lifeChanged ? { lifeSum: lifeAfter?.sum ?? 0 } : {}),
+        ...(rebased.length ? { rebased } : {}),
         reason,
       },
     };
@@ -1630,7 +1711,7 @@ export class PolicyService implements PolicyPort {
           }),
           ...this.superseded(policyId, now, tx.supersedes!, add),
         ],
-        { changes: [{ ...change, policyId, termNo: term.termNo }] },
+        { changes: changes.map((c) => ({ ...c, policyId, termNo: term.termNo })) },
       )
       .catch(this.translate);
     return tx;

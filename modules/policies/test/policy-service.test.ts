@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, lifeTermsFor, type AcceptedDocument, type ApplicationInput, type IssueInput, type ProductOffer } from '../src/index.ts';
+import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, effectiveTerms, lifeTermsFor, type AcceptedDocument, type ApplicationInput, type IssueInput, type ProductOffer } from '../src/index.ts';
 import { underwrite } from '@petvold/underwriting-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { TARIFF } from '@petvold/pricing-core/fixtures';
@@ -990,4 +990,61 @@ test('a renewal follows the life cover the changes left: a removed one does not 
   const t2 = (await s.get(raised.id)).terms[1]!;
   // The raise from 15 March is in its 30 days on 1 April: it follows into the new term.
   assert.deepEqual([t2.life?.sum, t2.life?.coverFrom, t2.life?.raises], [3_000_000, '2026-04-01', [{ from: '2027-03-15', previousSum: 1_000_000 }]]);
+});
+
+test('a change registered after a later one comes before it: the later is laid on top again, keeping what it changed (ADR 0006)', async () => {
+  const { TARIFF } = await import('@petvold/pricing-core/fixtures');
+  let n = 0;
+  const priced = offer({ tariffSeries: 'SE-HUND-TARIFF', vetCareTermsFor: (c) => ({ ...vetCare, annualLimit: c.annualLimit ?? 6_000_000, deductibleOption: c.deductible ?? 'standard' }) });
+  const s = new PolicyService({
+    store: new InMemoryPolicyStore(),
+    products: { offer: async () => priced, versionOnSale: async () => 'SE-HUND@1' },
+    animals: { get: async () => ({ market: 'SE', species: 'dog', birthDate: '2022-03-14' }) },
+    parties: { marketOf: async () => 'SE' },
+    tariffs: { tariffInForce: async (series) => ({ content: TARIFF, ref: { series, version: 1, checksum: 't' } }) },
+    clock: { now: () => '2026-03-20T10:00:00.000Z' },
+    ids: { next: (p) => `${p}_${++n}` },
+  });
+  const p = await s.issue({ market: 'SE', animalId: 'ani_bella', policyholderPartyId: 'pty_anna', productVersion: 'SE-HUND@1', startDate: '2026-04-01', vetCare: { annualLimit: 3_000_000 }, acceptance: { channel: 'web', acceptedAt: '2026-03-20T09:59:00.000Z' } }, by);
+  // First: a higher deductible from 1 October. Then, registered later, a higher annual limit from 1 June.
+  await s.change(p.id, { from: '2026-10-01', vetCare: { annualLimit: 3_000_000, deductible: 'high' }, reason: 'Higher deductible' }, by);
+  const tx = await s.change(p.id, { from: '2026-06-01', vetCare: { annualLimit: 6_000_000, deductible: 'standard' }, reason: 'Higher limit' }, by);
+  assert.deepEqual(tx.change?.rebased, [{ changeNo: 1, from: '2026-10-01', as: 3 }]);
+  const on = async (d: string) => {
+    const snap = await s.getPolicyAt(p.id, d);
+    const r = await s.get(p.id);
+    const v = r.versions.find((x) => x.validFrom <= d && d < x.validTo)!;
+    return [snap!.vetCare!.annualLimit, effectiveTerms(r.terms[0]!, v).deductibleOption];
+  };
+  assert.deepEqual(await on('2026-05-01'), [3_000_000, 'standard']);
+  assert.deepEqual(await on('2026-07-01'), [6_000_000, 'standard']);
+  assert.deepEqual(await on('2026-11-01'), [6_000_000, 'high'], 'October keeps its higher deductible, on the higher limit');
+  // The premium follows each piece: the limit costs more from June, the deductible saves from October.
+  const t = (await s.get(p.id)).terms[0]!;
+  const prem = (no: number) => t.changes!.find((c) => c.changeNo === no)!.premium;
+  assert.ok(prem(2) > t.premium && prem(3) < prem(2), `${t.premium} ${prem(2)} ${prem(3)}`);
+  assert.ok(tx.change!.premiumAdjustment > 0);
+});
+
+test('without a tariff a change before a later one is refused: the later premium cannot be worked out again (ADR 0006)', async () => {
+  const s = setup();
+  const p = await s.issue(input(), by);
+  const from = (d: string, deductible: string) => s.change(p.id, { from: d, vetCare: { deductible }, premium: { amount: 300_000, currency: 'SEK' }, reason: 'x' }, by);
+  await from('2027-06-01', 'high');
+  await rejects(from('2027-03-01', 'standard'), 'conflict', /later changes from 2027-06-01/);
+});
+
+test('laid on top again, a later change keeps the life cover the earlier one set, and the claims engine sees each piece (ADR 0006, 0043)', async () => {
+  const { s, issue } = lifeSetup('2022-06-01');
+  const p = await issue({ life: { sum: 1_000_000 } });
+  await s.change(p.id, { from: '2026-10-01', vetCare: { deductible: 'high' }, reason: 'Higher deductible' }, by);
+  await s.change(p.id, { from: '2026-06-01', vetCare: { deductible: 'standard' }, life: { sum: 2_000_000 }, reason: 'Higher life cover' }, by);
+  const at = async (d: string) => {
+    const snap = (await s.getPolicyAt(p.id, d))!;
+    const r = await s.get(p.id);
+    return [snap.life?.sum, effectiveTerms(r.terms[0]!, r.versions.find((v) => v.validFrom <= d && d < v.validTo)!).deductibleOption];
+  };
+  assert.deepEqual(await at('2026-05-01'), [1_000_000, 'standard']);
+  assert.deepEqual(await at('2026-07-01'), [2_000_000, 'standard']);
+  assert.deepEqual(await at('2026-11-01'), [2_000_000, 'high']);
 });

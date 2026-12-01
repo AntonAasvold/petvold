@@ -58,7 +58,7 @@ Termens längd kommer från produkten (`policy.termMonths`, förval 12 månader)
 ## Ändra val under termen
 
 `POST /v1/policies/{id}/changes` med `from`, nya val (`vetCare.annualLimit` och `vetCare.deductible`), `premium` och `reason`. Kunden kan till exempel byta till högre självrisk eller ett högre försäkringsbelopp mitt i året.
-- **Från i dag eller senare**, aldrig bakåt i tiden.
+- **Från i dag eller senare**, aldrig bakåt före i dag. En ändring kan ligga före en senare ändring, se nedan.
 - **Bara i den senaste termen.** Om policyn redan har förnyats görs ändringen från den nya termens början.
 - **Valen ska finnas i termens produktversion.**
 - **Premien gäller en hel term med de nya valen.** Dagarna som är kvar räknas med den nya premien, och `change.premiumAdjustment` visar vad ändringen kostar (positivt) eller ger tillbaka (negativt) för resten av termen. Premien anges av anroparen tills tariffen finns (M4).
@@ -67,6 +67,18 @@ Termens längd kommer från produkten (`policy.termMonths`, förval 12 månader)
 - **Avslut senare** räknar premien tillbaka med den premie som gällde för varje dag.
 
 **Exempel:** Anna betalar 3 650 kr om året. 1 juni byter hon till högre självrisk för 2 920 kr om året. 183 av termens 365 dagar är kvar, så hon får tillbaka 366 kr.
+
+### En ändring före en senare ändring
+
+En ändring kan registreras med en dag före en ändring som redan finns, till exempel när kunden i mars ber om högre självrisk från oktober och sedan i april om högre försäkringsbelopp från juni (ADR 0006). Den nya ändringen gäller då fram till den senare ändringens dag.
+- **Den senare ändringen läggs om ovanpå** från sin dag, som en ny ändring med nytt nummer. Den behåller det den ändrade. Det den inte ändrade följer den nya ändringen.
+- **Tariffen prissätter varje del igen,** och `change.premiumAdjustment` är skillnaden dag för dag mot det som gällde.
+- **`change.rebased`** i transaktionen listar de senare ändringarna och deras nya nummer.
+- **Livförsäkringen följer med:** en ändring av livet före en senare ändring av självrisken ger livet också efter den senare dagen.
+- **Ingen tariff:** en produkt utan tariff ger `409`. Det gäller också när den senare ändringen har ett manuellt pris, eftersom premien för den inte kan räknas fram igen. Ändra då från den senare ändringens dag, eller lägg in ändringarna igen i ordning.
+- **Skademotorn:** versionerna från den nya dagen ersätts, så skador där prövas om, som vid andra ändringar.
+
+**Exempel:** Annas policy har ett försäkringsbelopp på 30 000 kr och standardsjälvrisk. I mars registreras hög självrisk från 1 oktober. I april registreras ett belopp på 60 000 kr från 1 juni. Då gäller 60 000 kr och standardsjälvrisk från juni, och 60 000 kr och hög självrisk från oktober.
 
 ## Livförsäkring
 
