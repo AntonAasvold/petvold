@@ -3270,6 +3270,10 @@ paths:
         new rate, and `change.premiumAdjustment` says what that costs or refunds.
         The term never changes: the change is stored with it, and the versions
         from `from` follow it. A renewal keeps the changed choices.
+        A change before a later one already registered (ADR 0006) comes before
+        it: the later one is laid on top again from its day, keeping what it
+        changed, and the tariff prices each piece (`change.rebased`). For a
+        product without a tariff that answers 409.
       parameters:
         - $ref: '#/components/parameters/PolicyIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -9647,6 +9651,17 @@ components:
                 currency: { $ref: '#/components/schemas/Currency' }
             premiumAdjustment: { type: integer, description: 'What the change costs for the rest of the term: positive to pay, negative to refund.' }
             lifeSum: { type: integer, minimum: 0, description: 'The life sum after the change, when it changed it; 0: removed (ADR 0043).' }
+            rebased:
+              type: array
+              description: 'Later changes this one came before (ADR 0006): each is laid on top again from its day as a new change, keeping what it changed, and priced again by the tariff. as is its new changeNo.'
+              items:
+                type: object
+                additionalProperties: false
+                required: [changeNo, from, as]
+                properties:
+                  changeNo: { type: integer }
+                  from: { $ref: '#/components/schemas/Date' }
+                  as: { type: integer }
             reason: { type: string }
         reverses: { type: string, description: A reinstatement's cancellation. }
         note: { type: string }

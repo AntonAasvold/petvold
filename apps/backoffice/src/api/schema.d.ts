@@ -2198,6 +2198,10 @@ export interface paths {
          *     new rate, and `change.premiumAdjustment` says what that costs or refunds.
          *     The term never changes: the change is stored with it, and the versions
          *     from `from` follow it. A renewal keeps the changed choices.
+         *     A change before a later one already registered (ADR 0006) comes before
+         *     it: the later one is laid on top again from its day, keeping what it
+         *     changed, and the tariff prices each piece (`change.rebased`). For a
+         *     product without a tariff that answers 409.
          */
         post: operations["changePolicy"];
         delete?: never;
@@ -6934,6 +6938,12 @@ export interface components {
                 premiumAdjustment: number;
                 /** @description The life sum after the change, when it changed it; 0: removed (ADR 0043). */
                 lifeSum?: number;
+                /** @description Later changes this one came before (ADR 0006): each is laid on top again from its day as a new change, keeping what it changed, and priced again by the tariff. as is its new changeNo. */
+                rebased?: {
+                    changeNo: number;
+                    from: components["schemas"]["Date"];
+                    as: number;
+                }[];
                 reason: string;
             };
             /** @description A reinstatement's cancellation. */

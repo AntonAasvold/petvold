@@ -67,7 +67,7 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
 - [x] Policyer och skador rapporterar partens relationer till gallringen (ADR 0028)
 - [x] PolicyGroup: kull och hushåll, med medlemskap över tid och utträde vid försäljning (ADR 0007)
 - [x] Teckna en hel kull i ett anrop, med en policy per djur och en kullgrupp
-- [ ] Ändring i fel ordning (en ändring registreras bakåt i tiden efter en senare ändring, ADR 0006)
+- [x] Ändring i fel ordning (en ändring registreras bakåt i tiden efter en senare ändring, ADR 0006)
 - [ ] Självriskperiod och försäkringsbelopp över termgränsen
 
 **Före första kund** (från [granskningen 2026-11-15](granskning/2026-11-15-arkitektur-och-funktion.md))
