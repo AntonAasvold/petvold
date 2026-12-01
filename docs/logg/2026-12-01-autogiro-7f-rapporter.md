@@ -35,6 +35,7 @@ Bankgirots rapporter kan läsas in, och de ger följande:
 - **Återbetalningar (TK77)** sparas med rapporten men vänds inte än. Det kommer i nästa PR.
 - **Rapporten om makuleringar och ändringar** (8.5 i manualen) läses inte.
 - **Kunden får inget eget meddelande** när en dragning misslyckas. Påminnelsen kommer som för andra obetalda fakturor.
+- **CI föll först** på svaret 413, som pekade på en komponent som inte finns. `lint:openapi` hittar inte sådana referenser, men typgenereringen för back office och demon gör det. Den ska köras med synlig utdata före push.
 
 ## Filer
 - `modules/payments/src/autogiro-file.ts` (`writeAutogiroReport`), `collections.ts`, `index.ts`, `postgres.ts`
