@@ -277,6 +277,7 @@ Varje beslut sparas med sitt underlag i `claims.decision_evidence` (ADR 0018), i
 - **Policyn:** `lifeTermsFor` i `policies` ger termens liv, med `coverTo` vid den ålder skyddet upphör. Livet sparas som jsonb i `policies.term.life` (migration 0072), med villkoren kopierade från produkten.
 - **Livskadan:** en skada med `kind: life` bedöms av `assessLife` i `claims-core`, i samma flöde som veterinärvården. Beräkningen har samma form, med `life` och nollor för veterinärvårdens fält. Journalen för ett beslut rör inte försäkringsbeloppets konton. Sorten och uppgifterna sparas i `claims.claim.kind` och `life` (migration 0073).
 - **Ändring av livet:** en ändring i `policies.term_change` har `life` med livet från dagen, eller `life_removed` (migration 0074). Inget av dem betyder att livet är som förut. `effectiveLife` ger livet för en version, och policyns bild, förnyelsen och nästa ändring använder det.
+- **Medgivanden** (ADR 0042) ligger i `payments`: tabellen `payments.mandate` och betalarnummerserien `payments.payer_number_series` (migration 0075). Betalarkontot i `billing` är bara en referens (`bac_`), eftersom moduler inte läser varandras tabeller. Bankdagarna finns i `common` (`isSwedishBankDay`, `nextSwedishBankDay`, `addSwedishBankDays`).
 
 **Rollinställningen (ADR 0020):**
 - **Versioner.** Modulen `access` sparar hela rollinställningen som versioner i `access.role_config` (migration 0009). Den har en egen tjänsteroll, `access_service`, som bara får läsa och lägga till versioner.

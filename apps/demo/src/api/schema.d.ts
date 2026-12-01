@@ -3338,6 +3338,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mandates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mandates for direct debit, oldest first
+         * @description Requires the permission `payments:read` (ADR 0042). A party's or a payer account's mandates, with the account number masked but for the last four. `status` is as of today in the market, a cancellation counting from its day.
+         */
+        get: operations["listMandates"];
+        put?: never;
+        /**
+         * Register a mandate for Autogiro
+         * @description Requires the permission `payments:mandates` (ADR 0042). The insurer's
+         *     channel registers a mandate it collected, for example signed with BankID,
+         *     or a person one on paper. The signed mandate goes in the archive first,
+         *     and `documentId` names it, so it can be shown within two working days.
+         *     The mandate is `pending` until Bankgirot approves it. A payer account has
+         *     one mandate at a time (`409` otherwise) and keeps its payer number: 16
+         *     digits from the installation's series, with a check digit, never the
+         *     personal number.
+         */
+        post: operations["registerMandate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mandates/{mandateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A mandate
+         * @description Requires the permission `payments:read` (ADR 0042). The account number is masked but for the last four.
+         */
+        get: operations["getMandate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mandates/{mandateId}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a mandate
+         * @description Requires the permission `payments:mandates` (ADR 0042). The payer's
+         *     request (`payer-request`) applies today, and so does the insurer's for
+         *     repeated missing funds or a closed account. The insurer's for another
+         *     reason (`insurer-other`) needs a note and applies from a day at least 30
+         *     days ahead, by default the 30th. It goes to Bankgirot in the next file.
+         *     A mandate is cancelled once (`409`).
+         */
+        post: operations["cancelMandate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/clinic-agreements": {
         parameters: {
             query?: never;
@@ -5641,6 +5721,78 @@ export interface components {
             amount?: number;
             /** @description How the payer asked. */
             note?: string;
+        };
+        MandateInput: {
+            /** @description The payer. */
+            partyId: string;
+            /** @description The payer account in billing the mandate pays for. Billing switches it to autogiro. */
+            payerAccountId: string;
+            market: components["schemas"]["Market"];
+            /**
+             * @description Autogiro in SE. SEPA comes later (ADR 0042, step 7g).
+             * @enum {string}
+             */
+            scheme: "autogiro";
+            /** @description The bank account the premium is drawn from. */
+            account: {
+                clearing: string;
+                account: string;
+            };
+            /**
+             * @description How the mandate came: the insurer's channel, the customer's internet bank, or on paper.
+             * @enum {string}
+             */
+            source: "channel" | "internetbank" | "paper";
+            /** @description When the customer signed it. Not in the future. */
+            signedAt: components["schemas"]["DateTime"];
+            /** @description The signed mandate in the archive (ADR 0038). */
+            documentId?: string;
+        };
+        CancelMandateRequest: {
+            /** @enum {string} */
+            reason: "payer-request" | "insufficient-funds-repeated" | "account-closed" | "insurer-other";
+            /** @description Only for insurer-other: at least 30 days ahead. */
+            effectiveDate?: components["schemas"]["Date"];
+            note?: string;
+        };
+        /** @description A mandate for direct debit (ADR 0042): the customer's consent that the insurer draws the premium from a bank account. */
+        Mandate: {
+            id: string;
+            partyId: string;
+            payerAccountId: string;
+            market: components["schemas"]["Market"];
+            /** @enum {string} */
+            scheme: "autogiro";
+            /** @description The payer number at Bankgirot: the installation's series and a Luhn check digit. The same for every mandate of a payer account. */
+            payerNumber: string;
+            /** @description Masked but for the last four. Empty when erased with the party. */
+            account: {
+                clearing: string;
+                account: string;
+            };
+            /** @enum {string} */
+            source: "channel" | "internetbank" | "paper";
+            signedAt: components["schemas"]["DateTime"];
+            documentId?: string;
+            /**
+             * @description pending until Bankgirot approves it; cancelled from the day a cancellation applies.
+             * @enum {string}
+             */
+            status: "pending" | "active" | "rejected" | "cancelled";
+            /** @description Bankgirot's code when it rejected or cancelled the mandate. */
+            statusCode?: string;
+            cancellation?: {
+                /** @enum {string} */
+                reason: "payer-request" | "insufficient-funds-repeated" | "account-closed" | "insurer-other";
+                effectiveDate: components["schemas"]["Date"];
+                note?: string;
+                by: string;
+                at: components["schemas"]["DateTime"];
+            };
+            createdAt: components["schemas"]["DateTime"];
+            createdBy: string;
+            /** @description When the account was erased with the party. */
+            erasedAt?: components["schemas"]["DateTime"];
         };
         /** @description Where a payee, a party or a clinic, is paid (ADR 0040). Never changes; new details replace the old. The number is masked but for the last four. */
         PayeeAccount: {
@@ -12497,6 +12649,128 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listMandates: {
+        parameters: {
+            query?: {
+                partyId?: string;
+                payerAccountId?: string;
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mandates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Mandate"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    registerMandate: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MandateInput"];
+            };
+        };
+        responses: {
+            /** @description The mandate, masked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mandate"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mandate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mandate"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    cancelMandate: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                mandateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelMandateRequest"];
+            };
+        };
+        responses: {
+            /** @description The mandate with its cancellation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mandate"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
         };
     };

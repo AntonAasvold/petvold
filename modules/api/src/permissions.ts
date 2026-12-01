@@ -118,6 +118,8 @@ export const PERMISSIONS = [
   'payments:read',
   /** Give a payee's account details (ADR 0040, punkt 8). Logged with who gave them. */
   'payments:payee-write',
+  /** Register and cancel mandates for direct debit, e.g. Autogiro (ADR 0042). Logged with who did it. */
+  'payments:mandates',
   /** Release a payout held because the payee details are new. Not by the one who gave them. */
   'payments:release',
   /** Make and end agreements on direct settlement with clinics (ADR 0040, punkt 8). */
@@ -242,7 +244,7 @@ export const DEFAULT_ROLES: RoleDefinitions = {
   'customer-channel': { permissions: ['claims:read', 'claims:request-review', 'catalog:read', 'policies:read', 'policies:quote', 'notices:read', 'documents:read', 'documents:share', 'billing:read', 'payments:checkout'], bindsTo: 'policies' },
   /** Follows the premiums: payer accounts, premium plans and later invoices and payments (ADR 0040), e.g. the finance team. */
   'billing-clerk': {
-    permissions: ['billing:read', 'billing:write', 'billing:credit', 'payments:read', 'payments:payee-write', 'payments:release', 'payments:agreements', 'payments:import', 'payments:export', 'payments:checkout', 'policies:read', 'parties:read', 'catalog:read'],
+    permissions: ['billing:read', 'billing:write', 'billing:credit', 'payments:read', 'payments:payee-write', 'payments:mandates', 'payments:release', 'payments:agreements', 'payments:import', 'payments:export', 'payments:checkout', 'policies:read', 'parties:read', 'catalog:read'],
     // SEK 1,000 and EUR 100 alone; above that, a proposal someone with a higher limit approves.
     creditLimits: { SEK: 100_000, EUR: 10_000 },
   },

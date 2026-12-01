@@ -199,6 +199,47 @@ content-type: multipart/form-data; boundary=…
 
 Dev-servern läser filer för det påhittade bankgirot `5050-1055`, men betalar ut med låtsasbanken. Testernas filer finns i `modules/payments/test/files/`.
 
+## Medgivanden för Autogiro
+
+Ett medgivande är kundens samtycke till att bolaget drar premien från ett bankkonto (ADR 0042). Det byggs i steg. I dag kan medgivandet registreras, visas och makuleras. Dragningarna och filerna till Bankgirot kommer i steg 7e och 7f.
+
+**Registrera** med `POST /v1/mandates` och rättigheten `payments:mandates`:
+- **Uppgifterna:** parten, betalarkontot i `billing` (`bac_`), marknaden `SE`, schemat `autogiro` och kundens bankkonto med clearing- och kontonummer.
+- **Var det kommer från** (`source`):
+  - bolagets kanal (`channel`), till exempel med BankID på bolagets webb
+  - kundens internetbank (`internetbank`)
+  - papper (`paper`)
+- **När kunden signerade** (`signedAt`).
+- **Det signerade dokumentet** i arkivet (`documentId`), så att medgivandet kan visas inom två arbetsdagar som Bankgirot kräver.
+
+**Efter registreringen:**
+- **Status:** medgivandet är `pending` tills Bankgirot godkänner det. Ett betalarkonto har ett medgivande i taget, och ett till ger `409`.
+- **Betalarnummer:** varje betalarkonto får ett betalarnummer ur installationens serie, med 16 siffror varav den sista är en kontrollsiffra (10-modulen). Ett nytt medgivande för samma betalarkonto får samma nummer. Personnumret används inte.
+- **Bankkontot** visas maskerat utom de fyra sista siffrorna. Det töms när parten raderas, men betalarnumret och raden finns kvar.
+
+**Makulera** med `POST /v1/mandates/{id}/cancellations` och ett skäl:
+
+| Skäl | Gäller från |
+| --- | --- |
+| `payer-request`, kunden ber om det | I dag |
+| `insufficient-funds-repeated`, täckning har saknats flera gånger | I dag |
+| `account-closed`, kontot är avslutat | I dag |
+| `insurer-other`, bolaget av ett annat skäl, med en anteckning | Minst 30 dagar fram, som förval den 30:e dagen |
+
+Ett medgivande makuleras en gång. Tills makuleringen gäller står medgivandet kvar, och ett nytt kan inte registreras.
+
+**Läsa:** `GET /v1/mandates?partyId=…` eller `?payerAccountId=…`, och `GET /v1/mandates/{id}`, med `payments:read`.
+
+**Exempel:** Anna fyller i ett medgivande på papper den 30 november. Ekonomiavdelningen registrerar det den 1 december med hennes clearing- och kontonummer. Medgivandet får betalarnumret `0000000000000018` och står som `pending`.
+
+**Bankdagar:** Petvold har en kalender för svenska bankdagar. Den räknar bort lördagar, söndagar, allmänna helgdagar, midsommarafton, julafton och nyårsafton. Kalendern används för tidsgränserna mot Bankgirot från steg 7e.
+
+*Inte byggt än:*
+- Medgivandet på partens sida i back office.
+- Betalsättet autogiro på betalarkontot, filen till Bankgirot och svaren därifrån (steg 7e och 7f).
+- Meddelandet till kunden när bolaget makulerar.
+- Medgivanden från internetbanken.
+
 ## Koppling till fakturorna
 
 `billing` får varje inbetalning med `payment.succeeded` och kopplar den till ett betalarkonto (ADR 0040, punkt 6):
