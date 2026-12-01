@@ -2311,6 +2311,49 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /v1/litters/{litterId}/policies:
+    parameters:
+      - { name: litterId, in: path, required: true, schema: { type: string, pattern: '^lit_[A-Za-z0-9]+$' } }
+    post:
+      tags: [policies]
+      operationId: issueLitterPolicies
+      x-permission: policies:write
+      summary: Insure a whole litter at once
+      description: |
+        Requires the permission `policies:write` (ADR 0007, 0027, 0029). One
+        policy per animal of the litter, all held by the breeder, with the same
+        product, start, choices and acceptance, in a new litter group: the
+        second animal on gets the group discount. By default every animal of the
+        litter that is alive on the start date; `animalIds` chooses some. Every
+        animal is checked first: if one cannot be insured, for example it is
+        insured already or too old for the product, the answer is 422 with each
+        reason and nothing is made. A product with health questions takes an
+        application per animal instead. 404 for a litter outside the caller's
+        markets.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueLitterRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '201':
+          description: The litter group and the policies, in the litter's order
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [group, policies]
+                properties:
+                  group: { $ref: '#/components/schemas/PolicyGroup' }
+                  policies: { type: array, items: { $ref: '#/components/schemas/PolicyRecord' } }
+
   /v1/litters/{litterId}:
     get:
       tags: [animals]
@@ -7952,6 +7995,41 @@ components:
                 reason: { type: string }
                 endedBy: { type: string }
                 endedAt: { $ref: '#/components/schemas/DateTime' }
+
+    IssueLitterRequest:
+      type: object
+      additionalProperties: false
+      required: [market, productVersion, startDate, acceptance]
+      description: What every policy of the litter gets. The policyholder is the breeder.
+      properties:
+        market: { $ref: '#/components/schemas/Market' }
+        acceptance: { $ref: '#/components/schemas/AcceptanceInput' }
+        productVersion: { type: string }
+        startDate: { $ref: '#/components/schemas/Date' }
+        animalIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, pattern: '^ani_[A-Za-z0-9]+$' }
+          description: 'Some of the litter. Omitted: every animal alive on the start date.'
+        vetCare:
+          type: object
+          additionalProperties: false
+          properties:
+            annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
+            deductible: { type: string }
+        life: { $ref: '#/components/schemas/LifeChoice' }
+        premium:
+          type: object
+          additionalProperties: false
+          required: [amount, currency]
+          description: 'The premium for the whole term of each policy, for a product without a tariff. With a tariff, a manual price needs priceOverride.'
+          properties:
+            amount: { $ref: '#/components/schemas/NonNegativeMoney' }
+            currency: { $ref: '#/components/schemas/Currency' }
+        priceOverride: { $ref: '#/components/schemas/PriceOverride' }
+        campaignCode: { type: string, maxLength: 32 }
+        paymentInterval: { $ref: '#/components/schemas/PaymentInterval' }
 
     IssuePolicyRequest:
       type: object

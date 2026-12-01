@@ -630,6 +630,8 @@ export interface RenewalRunResult {
 
 export interface AnimalPort {
   get(animalId: string): Promise<{ market: string; species: string; breed?: string; birthDate: ISODate; deceasedOn?: ISODate } | null>;
+  /** A litter from the animal register (ADR 0027): its breeder and animals. null if there is none. */
+  litter?(litterId: string): Promise<{ market: string; breederPartyId: string; animalIds: string[] } | null>;
 }
 
 export interface PartyPort {
@@ -1979,6 +1981,67 @@ export class PolicyService implements PolicyPort {
       throw new PolicyError('validation', `${input.productVersion} has underwriting rules: send an application with the answers to its questions`);
     }
     return this.commitIssue(plan, input, by, { riders: [], note: 'Accepted (the product has no underwriting rules)', events: [] });
+  }
+
+  /**
+   * A whole litter at once (ADR 0007, 0027): one policy per animal, all held by
+   * the breeder, in a new litter group, so the group discount counts from the
+   * second animal. Every animal is checked first, and if one cannot be insured
+   * nothing is made. By default all animals of the litter that are alive;
+   * `animalIds` chooses some. Not for a product with health questions, which
+   * takes an application per animal.
+   */
+  async issueLitter(
+    litterId: string,
+    input: Omit<IssueInput, 'animalId' | 'policyholderPartyId' | 'groupId'> & { animalIds?: string[] },
+    by: string,
+    rights: CallerRights = {},
+  ): Promise<{ group: PolicyGroup; policies: PolicyRecord[] }> {
+    const litter = await this.d.animals.litter?.(litterId);
+    if (!litter || litter.market !== input.market) throw new PolicyError('not_found', `Litter ${litterId} does not exist in ${input.market}`);
+    const chosen = input.animalIds ?? litter.animalIds;
+    if (!chosen.length) throw new PolicyError('validation', 'Choose at least one animal');
+    const strangers = chosen.filter((id) => !litter.animalIds.includes(id));
+    if (strangers.length) throw new PolicyError('validation', `Not in litter ${litterId}: ${strangers.join(', ')}`);
+    const animals: string[] = [];
+    for (const id of chosen) {
+      const a = await this.d.animals.get(id);
+      // An animal that has died is left out when none were chosen; chosen, it is an error.
+      if (a?.deceasedOn && a.deceasedOn <= input.startDate) {
+        if (input.animalIds) throw new PolicyError('validation', `${id} died on ${a.deceasedOn}`);
+        continue;
+      }
+      animals.push(id);
+    }
+    if (!animals.length) throw new PolicyError('validation', `No animal in litter ${litterId} can be insured from ${input.startDate}`);
+    const { animalIds: _chosen, ...base } = input;
+    const each = (animalId: string): IssueInput => ({ ...base, animalId, policyholderPartyId: litter.breederPartyId });
+    // Everything is checked before anything is made.
+    const problems: string[] = [];
+    for (const id of animals) {
+      try {
+        const plan = await this.planIssue(each(id), by, rights);
+        if (plan.offer.underwritingSeries) problems.push(`${id}: ${input.productVersion} has health questions; send an application per animal`);
+        else if (await this.insuredOn(id, input.startDate)) problems.push(`${id}: is insured already on ${input.startDate}`);
+      } catch (e) {
+        if (!(e instanceof PolicyError)) throw e;
+        problems.push(`${id}: ${e.message}`);
+      }
+    }
+    if (problems.length) throw new PolicyError('validation', `The litter cannot be insured: ${problems.join('; ')}`);
+    const group = await this.createGroup({ market: input.market, kind: 'litter', holderPartyId: litter.breederPartyId, litterId }, by);
+    const policies: PolicyRecord[] = [];
+    for (const id of animals) policies.push(await this.issue({ ...each(id), groupId: group.id }, by, rights));
+    return { group: await this.getGroup(group.id), policies };
+  }
+
+  /** Whether an active version of another policy covers the animal on or after the day (ADR 0029: one policy at a time). */
+  private async insuredOn(animalId: string, day: ISODate): Promise<boolean> {
+    for (const id of await this.d.store.findByAnimal(animalId)) {
+      const p = await this.d.store.get(id);
+      if (p?.versions.some((v) => v.status === 'active' && v.validTo > day)) return true;
+    }
+    return false;
   }
 
   /**

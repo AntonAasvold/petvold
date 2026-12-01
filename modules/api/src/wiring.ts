@@ -66,6 +66,13 @@ export function animalPort(animals: AnimalService): AnimalPort {
         ? { market: a.market, species: a.species, ...(a.breed ? { breed: a.breed } : {}), birthDate: a.birthDate, ...(a.deceasedOn ? { deceasedOn: a.deceasedOn } : {}) }
         : null;
     },
+    async litter(litterId) {
+      const l = await animals.getLitter(litterId).catch((e: unknown) => {
+        if (e instanceof AnimalError && e.code === 'not_found') return null;
+        throw e;
+      });
+      return l ? { market: l.market, breederPartyId: l.breederPartyId, animalIds: [...l.animalIds] } : null;
+    },
   };
 }
 

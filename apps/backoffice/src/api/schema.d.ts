@@ -1486,6 +1486,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/litters/{litterId}/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                litterId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Insure a whole litter at once
+         * @description Requires the permission `policies:write` (ADR 0007, 0027, 0029). One
+         *     policy per animal of the litter, all held by the breeder, with the same
+         *     product, start, choices and acceptance, in a new litter group: the
+         *     second animal on gets the group discount. By default every animal of the
+         *     litter that is alive on the start date; `animalIds` chooses some. Every
+         *     animal is checked first: if one cannot be insured, for example it is
+         *     insured already or too old for the product, the answer is 422 with each
+         *     reason and nothing is made. A product with health questions takes an
+         *     application per animal instead. 404 for a litter outside the caller's
+         *     markets.
+         */
+        post: operations["issueLitterPolicies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/litters/{litterId}": {
         parameters: {
             query?: never;
@@ -5448,6 +5479,28 @@ export interface components {
                 endedBy: string;
                 endedAt: components["schemas"]["DateTime"];
             };
+        };
+        /** @description What every policy of the litter gets. The policyholder is the breeder. */
+        IssueLitterRequest: {
+            market: components["schemas"]["Market"];
+            acceptance: components["schemas"]["AcceptanceInput"];
+            productVersion: string;
+            startDate: components["schemas"]["Date"];
+            /** @description Some of the litter. Omitted: every animal alive on the start date. */
+            animalIds?: string[];
+            vetCare?: {
+                annualLimit?: components["schemas"]["NonNegativeMoney"];
+                deductible?: string;
+            };
+            life?: components["schemas"]["LifeChoice"];
+            /** @description The premium for the whole term of each policy, for a product without a tariff. With a tariff, a manual price needs priceOverride. */
+            premium?: {
+                amount: components["schemas"]["NonNegativeMoney"];
+                currency: components["schemas"]["Currency"];
+            };
+            priceOverride?: components["schemas"]["PriceOverride"];
+            campaignCode?: string;
+            paymentInterval?: components["schemas"]["PaymentInterval"];
         };
         IssuePolicyRequest: {
             market: components["schemas"]["Market"];
@@ -10139,6 +10192,41 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    issueLitterPolicies: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                litterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueLitterRequest"];
+            };
+        };
+        responses: {
+            /** @description The litter group and the policies, in the litter's order */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        group: components["schemas"]["PolicyGroup"];
+                        policies: components["schemas"]["PolicyRecord"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];
         };
     };

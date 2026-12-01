@@ -171,6 +171,20 @@ En **grupp** samlar policyer för en kull eller ett hushåll (ADR 0007). Gruppen
 
 **Exempel:** Kennel Exempel försäkrar en kull på fem valpar och samlar dem i en kullgrupp. När valp 3 säljs 1 mars lämnar den gruppen den dagen, och de andra fyra är kvar.
 
+### En hel kull i ett anrop
+
+`POST /v1/litters/{litterId}/policies` försäkrar en kull ur djurregistret (ADR 0027) på en gång, med rättigheten `policies:write`.
+- **En policy per valp,** alla med uppfödaren som försäkringstagare.
+- **Samma för alla:** produkt, startdag, val, livförsäkring, betalintervall, kampanjkod och kundens godkännande.
+- **En ny kullgrupp:** policyerna samlas i den, så att andra valpen och följande får grupprabatten.
+- **Vilka valpar:** som förval alla valpar i kullen som lever på startdagen. Med `animalIds` väljs några.
+- **Allt kontrolleras först:** kan en valp inte försäkras, till exempel för att den redan är försäkrad eller för gammal för produkten, blir svaret `422` med skälet för varje valp, och ingenting skapas.
+- **En produkt med hälsofrågor** kräver en ansökan per valp i stället.
+
+Svaret har gruppen och policyerna i kullens ordning.
+
+**Exempel:** Kennel Exempel försäkrar sin kull på tre valpar från 1 december med ett anrop. Valp 1 betalar hela premien, och valp 2 och 3 får tio procents grupprabatt.
+
 ## Avsluta en policy
 
 `POST /v1/policies/{id}/cancellations` med `reason`, och vid behov `receivedOn` (dagen uppsägningen kom fram, eller skickades av bolaget, förvalt i dag), `effectiveDate` och `note`. Skälet styr från vilken dag policyn upphör. Reglerna kommer från marknadsprofilen, alltså lagen, och från produktens inställning.
