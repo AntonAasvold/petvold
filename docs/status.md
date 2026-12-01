@@ -24,7 +24,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Autogiro, steg 7d (API), PR #200: ADR 0042 beslutad. Svenska bankdagar i `common`. Medgivanden med betalarnummer registreras, visas och makuleras med `/v1/mandates` (migration 0075, rättigheten `payments:mandates`).
 - Typfel i medgivandenas API-test, PR #201: main var röd efter #200, som slogs ihop innan CI hade startat.
 - Autogiro, steg 7d (back office), PR #202: partens sida visar medgivandena, och de registreras och makuleras där. Steg 7d är klart.
-- Autogiro, steg 7e (filen), PR #NN: Bankgirots Autogiro-format, dragningar per faktura och filen till Bankgirot med medgivanden, dragningar och makuleringar (`/v1/autogiro-files`, `/v1/collections`, migration 0076).
+- Autogiro, steg 7e (filen), PR #203: Bankgirots Autogiro-format, dragningar per faktura och filen till Bankgirot med medgivanden, dragningar och makuleringar (`/v1/autogiro-files`, `/v1/collections`, migration 0076).
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.

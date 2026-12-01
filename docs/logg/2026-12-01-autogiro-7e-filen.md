@@ -1,4 +1,4 @@
-# Autogiro, steg 7e: dragningar och filen till Bankgirot (PR #NN)
+# Autogiro, steg 7e: dragningar och filen till Bankgirot (PR #203)
 
 **Datum:** 2026-12-01 **ADR:** 0042 **Moduler:** `payments`, `api`
 
