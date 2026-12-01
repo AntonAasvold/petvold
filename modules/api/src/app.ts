@@ -972,6 +972,17 @@ export function createApp(d: AppDeps) {
     return idempotent(c, r.body, async () => ({ status: 201, body: await policies.issue(r.body, c.get('principal').subject, priceRights(c)) }));
   });
 
+  // A whole litter at once, held by the breeder, in a litter group (ADR 0007, 0027).
+  app.post('/v1/litters/:litterId/policies', async (c) => {
+    const r = await readJson(c, 'IssueLitterRequest');
+    if (!r.ok) return r.res;
+    const scope = c.get('scope');
+    if (scope.clinicId || scope.policyIds || !(scope.markets === '*' || scope.markets.has(r.body.market))) {
+      return problem(c, 403, 'Not permitted', 'The market is outside the caller\'s scope');
+    }
+    return idempotent(c, r.body, async () => ({ status: 201, body: await policies.issueLitter(c.req.param('litterId'), r.body, c.get('principal').subject, priceRights(c)) }));
+  });
+
   // Applications for products with underwriting rules (ADR 0031). A role bound to
   // a clinic or to policies neither applies nor sees applications.
   const seesApplication = (scope: Scope, a: Application) => !scope.clinicId && !scope.policyIds && (scope.markets === '*' || scope.markets.has(a.market));

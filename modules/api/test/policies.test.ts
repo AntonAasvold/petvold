@@ -521,3 +521,26 @@ test('life cover cannot be added or raised above the entry age, but can be lower
   assert.equal((await change(0)).status, 201);
   assert.equal((await change(1_000_000)).status, 422, 'not added again at 7');
 });
+
+test('a whole litter at once: one policy per pup for the breeder, in a litter group with the discount from the second (ADR 0007, 0027)', async () => {
+  const call = await setup();
+  const litter = await call.animals.registerLitter(
+    { market: 'SE', species: 'dog', birthDate: '2026-09-01', breederPartyId: 'pty_anna', animals: [{ name: 'Ett', sex: 'male' }, { name: 'Tva', sex: 'female' }, { name: 'Tre', sex: 'female' }] },
+    'registrar',
+  );
+  const body = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-12-01', vetCare: { annualLimit: 3_000_000 }, acceptance: issueBody.acceptance };
+  const res = await call('POST', `/v1/litters/${litter.id}/policies`, 'seller', body);
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.ok(validatorFor('PolicyGroup')(structuredClone(res.body.group)), JSON.stringify(validatorFor('PolicyGroup').errors));
+  assert.deepEqual([res.body.group.kind, res.body.group.litterId, res.body.group.holderPartyId, res.body.group.members.length], ['litter', litter.id, 'pty_anna', 3]);
+  assert.deepEqual(res.body.policies.map((p: any) => p.animalId), litter.animalIds);
+  const premiums = res.body.policies.map((p: any) => p.terms[0].premium);
+  assert.ok(premiums[1] < premiums[0] && premiums[2] === premiums[1], `the second and third get the group discount: ${premiums}`);
+  // Again: every pup is insured already, and nothing more is made.
+  const again = await call('POST', `/v1/litters/${litter.id}/policies`, 'seller', { ...body, acceptance: { ...issueBody.acceptance, reference: 'sess-2' } });
+  assert.equal(again.status, 422);
+  assert.match(JSON.stringify(again.body), /insured already/);
+  assert.equal((await call('GET', `/v1/policies?policyholderPartyId=pty_anna`, 'handler')).body.items.length, 3);
+  assert.equal((await call('POST', `/v1/litters/${litter.id}/policies`, 'seller', { ...body, animalIds: ['ani_rex'] })).status, 422, 'not in the litter');
+  assert.equal((await call('POST', '/v1/litters/lit_nope/policies', 'seller', body)).status, 404);
+});
