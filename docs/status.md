@@ -20,7 +20,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Livförsäkring, steg F4c, PR #196: livet i back office: tecknandet, policyns sida, produkt- och tariffformulären, och registrering av en livskada med vattenfall. I demodatan tecknar en del unga hundar liv, och någon får en livskada.
 - Livförsäkring, steg F4d, PR #197: livet tas bort, sänks, läggs till eller höjs under termen. En höjning har egen karens, och under den betalas det tidigare beloppet vid sjukdom. Policyns bild, förnyelsen och back office följer ändringarna. Migration 0074. Livförsäkringen (F4) är klar.
 - Sökknappen på sidan Policyer, PR #198: i linje med fältet i stället för med hjälptexten.
-- Demotjänstens kontroll S4, PR #NN: `claim.decided` har livets underlag, och S4 räknar om livskadans ersättning och jämför beloppet med policyns livbelopp på dödsdagen.
+- Demotjänstens kontroll S4, PR #199: `claim.decided` har livets underlag, och S4 räknar om livskadans ersättning och jämför beloppet med policyns livbelopp på dödsdagen.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.

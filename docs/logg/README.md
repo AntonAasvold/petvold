@@ -43,7 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
-| 2026-12-01 | [Demotjänsten: kontroll S4 för livskadornas ersättning](2026-12-01-demo-livkontroll.md) | #NN |
+| 2026-12-01 | [Demotjänsten: kontroll S4 för livskadornas ersättning](2026-12-01-demo-livkontroll.md) | #199 |
 | 2026-12-01 | [Sökknappen i linje med fältet](2026-12-01-sokknappen.md) | #198 |
 | 2026-12-01 | [Livförsäkring, steg F4d: ändra livet under termen](2026-12-01-livforsakring-f4d.md) | #197 |
 | 2026-11-30 | [Livförsäkring, steg F4c: livet i back office och i demodatan](2026-11-30-livforsakring-f4c.md) | #196 |

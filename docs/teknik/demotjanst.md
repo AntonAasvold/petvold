@@ -311,7 +311,7 @@ Demon ska bara använda kontraktet. Det här saknas eller behövde bekräftas i 
 | 5 | En mottagare för `fake`-adapterns aviseringar, och utbetalningar som banken ser | Låtsasbanken | Klart (PR #138, #146) |
 | 6 | Ett sätt att hämta utgående bankfiler och lämna in inkommande | Bankfiler i låtsasbanken | ADR 0040, steg 7 |
 | 7 | Testdatan prenumererar på demotjänsten innan något händer (`DEMO_WEBHOOK_URL`) | Demotjänsten får hela historiken | Klart (PR #148) |
-| 8 | Livets underlag i `claim.decided` (belopp, ålder och andel), och livet i `policy.changed` | Kontroll S4 | Klart (PR #NN, #197) |
+| 8 | Livets underlag i `claim.decided` (belopp, ålder och andel), och livet i `policy.changed` | Kontroll S4 | Klart (PR #199, #197) |
 
 Körningar startas redan med `POST /v1/jobs/{job}/runs`, så det behöver inte ändras.
 
