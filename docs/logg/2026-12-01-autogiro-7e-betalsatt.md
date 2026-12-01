@@ -1,4 +1,4 @@
-# Autogiro, steg 7e: betalsätt och besked om dragningen (PR #NN)
+# Autogiro, steg 7e: betalsätt och besked om dragningen (PR #204)
 
 **Datum:** 2026-12-01 **ADR:** 0042 **Moduler:** `billing`, `payments`, `communications`, `documents`, `api`, `webhooks`
 
