@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-01 | [Autogiro, steg 7d: medgivanden i back office](2026-12-01-autogiro-7d-backoffice.md) | #NN |
 | 2026-12-01 | [Autogiro, steg 7d: bankdagar, medgivanden och betalarnummer](2026-12-01-autogiro-7d-medgivanden.md) | #200 |
 | 2026-12-01 | [Demotjänsten: kontroll S4 för livskadornas ersättning](2026-12-01-demo-livkontroll.md) | #199 |
 | 2026-12-01 | [Sökknappen i linje med fältet](2026-12-01-sokknappen.md) | #198 |
