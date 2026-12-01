@@ -1,7 +1,7 @@
 /** The PaymentsStore contract, run against every implementation. */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PayoutConflictError, succeeded, type Mandate, type PayeeAccount, type Payment, type PaymentsStore, type Payout } from '../src/index.ts';
+import { PayoutConflictError, succeeded, type AutogiroFile, type Collection, type Mandate, type PayeeAccount, type Payment, type PaymentsStore, type Payout } from '../src/index.ts';
 
 export function paymentOf(n = 1, o: Partial<Payment> = {}): Payment {
   return {
@@ -197,6 +197,43 @@ export function paymentsStoreSuite(name: string, make: () => Promise<{ store: Pa
       const erased = await store.mandate('mnd_1');
       assert.deepEqual([erased?.account, erased?.erasedAt, erased?.payerNumber], [{ clearing: '', account: '' }, '2026-12-02T10:00:00.000Z', '0000000000000018']);
       assert.deepEqual((await store.mandate('mnd_2'))?.account, { clearing: '8327', account: '9417628' }, "another party's is left");
+    });
+
+    test('draws: one per invoice, cancelled once; Autogiro files kept newest first and erased with a party (ADR 0042)', async () => {
+      const { store } = await make();
+      await store.addMandate({
+        id: 'mnd_9', partyId: 'pty_anna', payerAccountId: 'bac_1', market: 'SE', scheme: 'autogiro', payerNumber: '0000000000000018',
+        account: { clearing: '8327', account: '9417628' }, source: 'paper', signedAt: '2026-11-30T15:00:00.000Z', status: 'active', createdAt: '2026-11-30T16:00:00.000Z', createdBy: 'clerk',
+      });
+      const c = (n: number, o: Partial<Collection> = {}): Collection => ({
+        id: `col_${n}`, invoiceId: `inv_${n}`, payerAccountId: 'bac_1', partyId: 'pty_anna', market: 'SE', currency: 'SEK', amount: 41_200,
+        dueDate: '2026-12-26', paymentDate: '2026-12-28', reference: `20260000012${n}`, mandateId: 'mnd_9', payerNumber: '0000000000000018',
+        sourceEventId: `evt_${n}`, createdAt: `2026-12-01T10:0${n}:00.000Z`, ...o,
+      });
+      assert.equal(await store.addCollection(c(1)), true);
+      assert.equal(await store.addCollection(c(9, { invoiceId: 'inv_1' })), false, 'one draw per invoice');
+      const { mandateId: _m, payerNumber: _p, ...withoutMandate } = c(2);
+      const failed: Collection = { ...withoutMandate, result: { status: 'failed', code: 'no-mandate', at: '2026-12-01T10:02:00.000Z' } };
+      await store.addCollection(failed);
+      assert.deepEqual(await store.collection('col_1'), c(1));
+      assert.deepEqual(await store.collection('col_2'), failed);
+      assert.deepEqual((await store.collections({ payerAccountId: 'bac_1' })).map((x) => x.id), ['col_1', 'col_2']);
+      assert.deepEqual((await store.collections({ invoiceId: 'inv_2' })).map((x) => x.id), ['col_2']);
+      await store.cancelCollection('col_1', { at: '2026-12-02T10:00:00.000Z', reason: 'Paid' });
+      await assert.rejects(store.cancelCollection('col_1', { at: '2026-12-02T10:00:00.000Z', reason: 'Paid' }), PayoutConflictError);
+      await assert.rejects(store.cancelCollection('col_2', { at: '2026-12-02T10:00:00.000Z', reason: 'Paid' }), PayoutConflictError, 'not with a result');
+
+      const f = (n: number, o: Partial<AutogiroFile> = {}): AutogiroFile => ({
+        id: `agf_${n}`, mandateIds: ['mnd_9'], mandateCancellationIds: [], collectionIds: ['col_1'], collectionCancellationIds: [], partyIds: ['pty_anna'],
+        sha256: 'a'.repeat(64), createdBy: 'job', createdAt: `2026-12-0${n}T10:00:00.000Z`, content: '01…', ...o,
+      });
+      await store.addAutogiroFile(f(1));
+      await store.addAutogiroFile(f(2, { partyIds: ['pty_bo'], mandateIds: [] }));
+      assert.deepEqual((await store.autogiroFiles()).map((x) => x.id), ['agf_2', 'agf_1']);
+      assert.deepEqual(await store.autogiroFile('agf_1'), f(1));
+      assert.equal(await store.eraseAutogiroFiles('pty_anna'), 1);
+      assert.equal(await store.eraseAutogiroFiles('pty_anna'), 0);
+      assert.deepEqual([(await store.autogiroFile('agf_1'))?.content, (await store.autogiroFile('agf_2'))?.content], [null, '01…']);
     });
   });
 }

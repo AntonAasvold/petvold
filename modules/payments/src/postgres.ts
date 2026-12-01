@@ -5,7 +5,7 @@
  */
 import type pg from 'pg';
 import type { Timestamp } from '@petvold/common';
-import { PayoutConflictError, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
+import { PayoutConflictError, type AutogiroFile, type Collection, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -256,6 +256,58 @@ export class PostgresPaymentsStore implements PaymentsStore {
     return rowCount ?? 0;
   }
 
+  async addCollection(c: Collection): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `insert into payments.collection (collection_id, invoice_id, payer_account_id, party_id, market, currency, amount, due_date, payment_date, reference, mandate_id, payer_number, source_event_id, created_at, cancellation, result)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) on conflict (invoice_id) do nothing`,
+      [c.id, c.invoiceId, c.payerAccountId, c.partyId, c.market, c.currency, c.amount, c.dueDate, c.paymentDate, c.reference, c.mandateId ?? null, c.payerNumber ?? null, c.sourceEventId, c.createdAt, c.cancellation ?? null, c.result ?? null],
+    );
+    return rowCount === 1;
+  }
+
+  async collection(id: string): Promise<Collection | null> {
+    const { rows } = await this.pool.query(`select ${COLLECTION} from payments.collection where collection_id = $1`, [id]);
+    return rows[0] ? collection(rows[0]) : null;
+  }
+
+  async collections(filter: { invoiceId?: string; payerAccountId?: string; partyId?: string }): Promise<Collection[]> {
+    const { rows } = await this.pool.query(
+      `select ${COLLECTION} from payments.collection
+       where ($1::text is null or invoice_id = $1) and ($2::text is null or payer_account_id = $2) and ($3::text is null or party_id = $3)
+       order by created_at, collection_id collate "C"`,
+      [filter.invoiceId ?? null, filter.payerAccountId ?? null, filter.partyId ?? null],
+    );
+    return rows.map(collection);
+  }
+
+  async cancelCollection(id: string, cancellation: NonNullable<Collection['cancellation']>): Promise<void> {
+    const { rowCount } = await this.pool.query(`update payments.collection set cancellation = $2 where collection_id = $1 and cancellation is null and result is null`, [id, cancellation]);
+    if (rowCount !== 1) throw new PayoutConflictError(`Collection ${id} cannot be cancelled`);
+  }
+
+  async addAutogiroFile(f: AutogiroFile): Promise<void> {
+    await this.pool.query(
+      `insert into payments.autogiro_file (file_id, mandate_ids, mandate_cancellation_ids, collection_ids, collection_cancellation_ids, party_ids, sha256, created_by, created_at, content)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [f.id, f.mandateIds, f.mandateCancellationIds, f.collectionIds, f.collectionCancellationIds, f.partyIds, f.sha256, f.createdBy, f.createdAt, f.content],
+    );
+  }
+
+  async autogiroFiles(): Promise<AutogiroFile[]> {
+    const { rows } = await this.pool.query(`select ${AG_FILE} from payments.autogiro_file order by created_at desc, file_id collate "C" desc`);
+    return rows.map(agFile);
+  }
+
+  async autogiroFile(id: string): Promise<AutogiroFile | null> {
+    const { rows } = await this.pool.query(`select ${AG_FILE} from payments.autogiro_file where file_id = $1`, [id]);
+    return rows[0] ? agFile(rows[0]) : null;
+  }
+
+  async eraseAutogiroFiles(partyId: string): Promise<number> {
+    const { rowCount } = await this.pool.query(`update payments.autogiro_file set content = null where $1 = any(party_ids) and content is not null`, [partyId]);
+    return rowCount ?? 0;
+  }
+
   async erasePayeeAccounts(partyId: string, at: Timestamp): Promise<number> {
     const { rowCount } = await this.pool.query(`update payments.payee_account set details = '{}'::jsonb, erased_at = $2 where party_id = $1 and erased_at is null`, [partyId, at]);
     return rowCount ?? 0;
@@ -367,6 +419,45 @@ function payoutFile(r: Record<string, any>): PayoutFile {
     executionDate: r.execution_date,
     payoutIds: r.payout_ids,
     total: Number(r.total),
+    sha256: r.sha256,
+    createdBy: r.created_by,
+    createdAt: iso(r.created_at),
+    content: r.content,
+  };
+}
+
+const COLLECTION = `collection_id, invoice_id, payer_account_id, party_id, market, currency, amount, due_date::text as due_date, payment_date::text as payment_date, reference, mandate_id, payer_number, source_event_id, created_at, cancellation, result`;
+
+function collection(r: Record<string, any>): Collection {
+  return {
+    id: r.collection_id,
+    invoiceId: r.invoice_id,
+    payerAccountId: r.payer_account_id,
+    partyId: r.party_id,
+    market: r.market,
+    currency: r.currency,
+    amount: Number(r.amount),
+    dueDate: r.due_date,
+    paymentDate: r.payment_date,
+    reference: r.reference,
+    ...(r.mandate_id ? { mandateId: r.mandate_id, payerNumber: r.payer_number } : {}),
+    sourceEventId: r.source_event_id,
+    createdAt: iso(r.created_at),
+    ...(r.cancellation ? { cancellation: r.cancellation } : {}),
+    ...(r.result ? { result: r.result } : {}),
+  };
+}
+
+const AG_FILE = `file_id, mandate_ids, mandate_cancellation_ids, collection_ids, collection_cancellation_ids, party_ids, sha256, created_by, created_at, content`;
+
+function agFile(r: Record<string, any>): AutogiroFile {
+  return {
+    id: r.file_id,
+    mandateIds: r.mandate_ids,
+    mandateCancellationIds: r.mandate_cancellation_ids,
+    collectionIds: r.collection_ids,
+    collectionCancellationIds: r.collection_cancellation_ids,
+    partyIds: r.party_ids,
     sha256: r.sha256,
     createdBy: r.created_by,
     createdAt: iso(r.created_at),

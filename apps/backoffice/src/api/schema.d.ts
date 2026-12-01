@@ -2915,6 +2915,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/autogiro-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files to Bankgirot, newest first
+         * @description Requires the permission `payments:read`. Autogiro is in SE; the caller sees them with SE in its markets.
+         */
+        get: operations["listAutogiroFiles"];
+        put?: never;
+        /**
+         * Make the file to Bankgirot for Autogiro
+         * @description Requires the permission `payments:export` (ADR 0042). Everything that waits
+         *     for Bankgirot, in Bankgirot's Autogiro layout: new mandates (TK04), with
+         *     the payer's personal number, cancelled mandates on their day (TK03),
+         *     draws once each with the invoice's OCR (TK82), and draws called off after
+         *     they were sent (TK25). Records of 80 characters in ISO 8859-1 with CRLF.
+         *     The insurer's file transfer adds the seal and sends it; Petvold never
+         *     has the seal key. 409 when nothing waits, or a new mandate's party has no
+         *     Swedish personal number. 404 when the installation has no Autogiro
+         *     settings (PETVOLD_AUTOGIRO_CUSTOMER_NUMBER, PETVOLD_AUTOGIRO_BANKGIRO).
+         */
+        post: operations["makeAutogiroFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/autogiro-files/{fileId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The file to Bankgirot itself
+         * @description Requires the permission `payments:export`: the file holds personal and
+         *     account numbers. ISO 8859-1 text, the same every time, with its checksum
+         *     in x-content-sha256. 410 once a party in it is erased.
+         */
+        get: operations["getAutogiroFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Draws by Autogiro, oldest first
+         * @description Requires the permission `payments:read` (ADR 0042). An invoice's, a payer
+         *     account's or a party's draws. `status`: ordered, sent in a file to
+         *     Bankgirot, cancelled, paid, failed, or retrying when Bankgirot checks for
+         *     funds again.
+         */
+        get: operations["listCollections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payout-files": {
         parameters: {
             query?: never;
@@ -5793,6 +5870,58 @@ export interface components {
             createdBy: string;
             /** @description When the account was erased with the party. */
             erasedAt?: components["schemas"]["DateTime"];
+        };
+        /** @description Empty; the file takes everything that waits. */
+        AutogiroFileRequest: Record<string, never>;
+        /** @description A file to Bankgirot (ADR 0042). Never changes; its content goes when a party in it is erased. */
+        AutogiroFile: {
+            id: string;
+            /** @description New mandates (TK04). */
+            mandateIds: string[];
+            /** @description Cancelled mandates (TK03). */
+            mandateCancellationIds: string[];
+            /** @description Draws (TK82). */
+            collectionIds: string[];
+            /** @description Draws called off (TK25). */
+            collectionCancellationIds: string[];
+            sha256: string;
+            createdBy: string;
+            createdAt: components["schemas"]["DateTime"];
+            /** @description The content is gone with a party in it. */
+            erased: boolean;
+        };
+        /** @description A draw by Autogiro for an invoice (ADR 0042). */
+        Collection: {
+            id: string;
+            invoiceId: string;
+            payerAccountId: string;
+            partyId: string;
+            market: components["schemas"]["Market"];
+            currency: components["schemas"]["Currency"];
+            /** @description Minor units. */
+            amount: number;
+            dueDate: components["schemas"]["Date"];
+            /** @description The due date or the next bank day. */
+            paymentDate: components["schemas"]["Date"];
+            /** @description The invoice's OCR. */
+            reference: string;
+            mandateId?: string;
+            payerNumber?: string;
+            /** @enum {string} */
+            status: "ordered" | "sent" | "cancelled" | "paid" | "failed" | "retrying";
+            createdAt: components["schemas"]["DateTime"];
+            cancellation?: {
+                at: components["schemas"]["DateTime"];
+                reason: string;
+            };
+            result?: {
+                /** @enum {string} */
+                status: "paid" | "failed" | "retrying";
+                /** @description Bankgirot's status or comment code, or no-mandate. */
+                code?: string;
+                at: components["schemas"]["DateTime"];
+                paymentId?: string;
+            };
         };
         /** @description Where a payee, a party or a clinic, is paid (ADR 0040). Never changes; new details replace the old. The number is masked but for the last four. */
         PayeeAccount: {
@@ -11934,6 +12063,132 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Payment"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listAutogiroFiles: {
+        parameters: {
+            query?: {
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AutogiroFile"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    makeAutogiroFile: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutogiroFileRequest"];
+            };
+        };
+        responses: {
+            /** @description The file's record; fetch the file itself with GET /v1/autogiro-files/{fileId}/file */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutogiroFile"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getAutogiroFileContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Autogiro file */
+            200: {
+                headers: {
+                    /** @description The file's SHA-256 */
+                    "x-content-sha256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["Gone"];
+        };
+    };
+    listCollections: {
+        parameters: {
+            query?: {
+                invoiceId?: string;
+                payerAccountId?: string;
+                partyId?: string;
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draws */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Collection"][];
                         /** @description Give it as cursor for the next page. Omitted on the last page. */
                         nextCursor?: string;
                     };

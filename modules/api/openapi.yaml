@@ -4203,6 +4203,125 @@ paths:
                   nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /v1/autogiro-files:
+    post:
+      tags: [payments]
+      operationId: makeAutogiroFile
+      x-permission: payments:export
+      summary: Make the file to Bankgirot for Autogiro
+      description: |
+        Requires the permission `payments:export` (ADR 0042). Everything that waits
+        for Bankgirot, in Bankgirot's Autogiro layout: new mandates (TK04), with
+        the payer's personal number, cancelled mandates on their day (TK03),
+        draws once each with the invoice's OCR (TK82), and draws called off after
+        they were sent (TK25). Records of 80 characters in ISO 8859-1 with CRLF.
+        The insurer's file transfer adds the seal and sends it; Petvold never
+        has the seal key. 409 when nothing waits, or a new mandate's party has no
+        Swedish personal number. 404 when the installation has no Autogiro
+        settings (PETVOLD_AUTOGIRO_CUSTOMER_NUMBER, PETVOLD_AUTOGIRO_BANKGIRO).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AutogiroFileRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '201':
+          description: The file's record; fetch the file itself with GET /v1/autogiro-files/{fileId}/file
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutogiroFile' }
+    get:
+      tags: [payments]
+      operationId: listAutogiroFiles
+      x-permission: payments:read
+      summary: The files to Bankgirot, newest first
+      description: Requires the permission `payments:read`. Autogiro is in SE; the caller sees them with SE in its markets.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The files
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AutogiroFile' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /v1/autogiro-files/{fileId}/file:
+    get:
+      tags: [payments]
+      operationId: getAutogiroFileContent
+      x-permission: payments:export
+      summary: The file to Bankgirot itself
+      description: |
+        Requires the permission `payments:export`: the file holds personal and
+        account numbers. ISO 8859-1 text, the same every time, with its checksum
+        in x-content-sha256. 410 once a party in it is erased.
+      parameters:
+        - { name: fileId, in: path, required: true, schema: { type: string, pattern: '^agf_[A-Za-z0-9]+$' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '200':
+          description: The Autogiro file
+          headers:
+            x-content-sha256: { schema: { type: string }, description: The file's SHA-256, of its ISO 8859-1 bytes. }
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /v1/collections:
+    get:
+      tags: [payments]
+      operationId: listCollections
+      x-permission: payments:read
+      summary: Draws by Autogiro, oldest first
+      description: |
+        Requires the permission `payments:read` (ADR 0042). An invoice's, a payer
+        account's or a party's draws. `status`: ordered, sent in a file to
+        Bankgirot, cancelled, paid, failed, or retrying when Bankgirot checks for
+        funds again.
+      parameters:
+        - { name: invoiceId, in: query, schema: { type: string } }
+        - { name: payerAccountId, in: query, schema: { type: string, pattern: '^bac_[A-Za-z0-9]+$' } }
+        - { name: partyId, in: query, schema: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The draws
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Collection' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/payout-files:
     post:
       tags: [payments]
@@ -8253,6 +8372,64 @@ components:
         createdAt: { $ref: '#/components/schemas/DateTime' }
         createdBy: { type: string }
         erasedAt: { $ref: '#/components/schemas/DateTime', description: When the account was erased with the party. }
+
+    AutogiroFileRequest:
+      type: object
+      additionalProperties: false
+      description: Empty; the file takes everything that waits.
+
+    AutogiroFile:
+      type: object
+      additionalProperties: false
+      required: [id, mandateIds, mandateCancellationIds, collectionIds, collectionCancellationIds, sha256, createdBy, createdAt, erased]
+      description: A file to Bankgirot (ADR 0042). Never changes; its content goes when a party in it is erased.
+      properties:
+        id: { type: string, pattern: '^agf_[A-Za-z0-9]+$' }
+        mandateIds: { type: array, items: { type: string }, description: New mandates (TK04). }
+        mandateCancellationIds: { type: array, items: { type: string }, description: Cancelled mandates (TK03). }
+        collectionIds: { type: array, items: { type: string }, description: Draws (TK82). }
+        collectionCancellationIds: { type: array, items: { type: string }, description: Draws called off (TK25). }
+        sha256: { type: string }
+        createdBy: { type: string }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        erased: { type: boolean, description: The content is gone with a party in it. }
+
+    Collection:
+      type: object
+      additionalProperties: false
+      required: [id, invoiceId, payerAccountId, partyId, market, currency, amount, dueDate, paymentDate, reference, status, createdAt]
+      description: A draw by Autogiro for an invoice (ADR 0042).
+      properties:
+        id: { type: string, pattern: '^col_[A-Za-z0-9]+$' }
+        invoiceId: { type: string }
+        payerAccountId: { type: string }
+        partyId: { type: string }
+        market: { $ref: '#/components/schemas/Market' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        amount: { type: integer, minimum: 1, description: Minor units. }
+        dueDate: { $ref: '#/components/schemas/Date' }
+        paymentDate: { $ref: '#/components/schemas/Date', description: The due date or the next bank day. }
+        reference: { type: string, description: "The invoice's OCR." }
+        mandateId: { type: string }
+        payerNumber: { type: string }
+        status: { type: string, enum: [ordered, sent, cancelled, paid, failed, retrying] }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        cancellation:
+          type: object
+          additionalProperties: false
+          required: [at, reason]
+          properties:
+            at: { $ref: '#/components/schemas/DateTime' }
+            reason: { type: string }
+        result:
+          type: object
+          additionalProperties: false
+          required: [status, at]
+          properties:
+            status: { type: string, enum: [paid, failed, retrying] }
+            code: { type: string, description: "Bankgirot's status or comment code, or no-mandate." }
+            at: { $ref: '#/components/schemas/DateTime' }
+            paymentId: { type: string }
 
     PayeeAccount:
       type: object

@@ -112,6 +112,8 @@ export interface InstallationConfig {
     providers?: PaymentProvider[];
     /** Days that new payee details hold a payout for a person (PETVOLD_NEW_PAYEE_HOLD_DAYS). Default 0. */
     newPayeeHoldDays?: number;
+    /** The insurer at Bankgirot for Autogiro (PETVOLD_AUTOGIRO_CUSTOMER_NUMBER, PETVOLD_AUTOGIRO_BANKGIRO, ADR 0042). */
+    autogiro?: { customerNumber: string; bankgiro: string };
   };
 }
 
@@ -192,6 +194,20 @@ export function newPayeeHoldDaysFromEnv(env: Record<string, string | undefined>)
   const v = env.PETVOLD_NEW_PAYEE_HOLD_DAYS ?? '0';
   if (!/^\d{1,3}$/.test(v)) throw new Error(`PETVOLD_NEW_PAYEE_HOLD_DAYS: '${v}' is not a number of days`);
   return Number(v);
+}
+
+/**
+ * PETVOLD_AUTOGIRO_CUSTOMER_NUMBER and PETVOLD_AUTOGIRO_BANKGIRO: the insurer's
+ * customer number (6 digits) and bankgiro number at Bankgirot (ADR 0042).
+ * Both or neither; without them no Autogiro file is made.
+ */
+export function autogiroFromEnv(env: Record<string, string | undefined>): { customerNumber: string; bankgiro: string } | undefined {
+  const customerNumber = env.PETVOLD_AUTOGIRO_CUSTOMER_NUMBER?.trim();
+  const bankgiro = env.PETVOLD_AUTOGIRO_BANKGIRO?.replace(/-/g, '').trim();
+  if (!customerNumber && !bankgiro) return undefined;
+  if (!customerNumber || !/^\d{1,6}$/.test(customerNumber)) throw new Error('PETVOLD_AUTOGIRO_CUSTOMER_NUMBER: the customer number at Bankgirot, at most 6 digits');
+  if (!bankgiro || !/^\d{7,8}$/.test(bankgiro)) throw new Error('PETVOLD_AUTOGIRO_BANKGIRO: the bankgiro number, 7 or 8 digits');
+  return { customerNumber, bankgiro };
 }
 
 /** Everything a running Petvold needs, connected. */
@@ -398,6 +414,14 @@ export async function compose(config: InstallationConfig): Promise<Installation>
         if (payee.clinicId) return payee.clinicId;
         const p = await parties.get(payee.partyId!).catch(() => null);
         return p && !p.anonymized ? displayName(p) || null : null;
+      },
+    },
+    ...(config.payments?.autogiro ? { autogiro: config.payments.autogiro } : {}),
+    // A new mandate in the Autogiro file names the payer by personal number (TK04, ADR 0042).
+    personalNumbers: {
+      personalNumberOf: async (partyId) => {
+        const p = await parties.get(partyId).catch(() => null);
+        return (p && !p.anonymized && p.identifiers.find((i) => i.type === 'personal-number' && i.country === 'SE')?.value) || null;
       },
     },
   });

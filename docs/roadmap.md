@@ -102,7 +102,7 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
 - [x] Back office enligt designsystemet, PR 3: `<pv-waterfall>` och `<pv-event-log>`
 - [x] Systemdokumentation i back office: affärsprocesser och affärsregler med id och källa, sökbara, tillsammans med funktionerna och besluten
 - [x] Affärsprocesser för teckning, policyns livscykel, skadereglering, meddelanden och personuppgifter i `docs/processer`
-- [ ] Livförsäkring som moment (F4, ADR 0043):
+- [x] Livförsäkring som moment (F4, ADR 0043):
   - [x] F4a: katalogen, tariffen, tecknande och förnyelse med livbelopp, kontrakten och händelserna
   - [x] F4b: livskadan, med bedömning av dödsfall och avlivning
   - [x] F4c: livet i back office och i demons testdata

@@ -1327,6 +1327,46 @@ export function createApp(d: AppDeps) {
     });
   });
 
+  // Autogiro (ADR 0042): the file to Bankgirot, and the draws. Autogiro is in SE.
+  app.post('/v1/autogiro-files', async (c) => {
+    const r = await readJson(c, 'AutogiroFileRequest');
+    if (!r.ok) return r.res;
+    if (!seesPayment(c.get('scope'), 'SE')) return problem(c, 403, 'Not permitted', 'Autogiro is in SE, outside the caller\'s scope');
+    return idempotent(c, r.body, async () => {
+      const { content, partyIds: _p, ...file } = await payments.makeAutogiroFile(c.get('principal').subject);
+      return { status: 201, body: { ...file, erased: content === null } };
+    });
+  });
+
+  app.get('/v1/autogiro-files', async (c) => {
+    const files = seesPayment(c.get('scope'), 'SE') ? await payments.autogiroFiles() : [];
+    return sendPage(c, files.map(({ content, partyIds: _p, ...f }) => ({ ...f, erased: content === null })));
+  });
+
+  app.get('/v1/autogiro-files/:fileId/file', async (c) => {
+    if (!seesPayment(c.get('scope'), 'SE')) throw new PaymentsError('not_found', `Autogiro file ${c.req.param('fileId')} does not exist`);
+    const f = await payments.autogiroFile(c.req.param('fileId'));
+    if (f.content === null) return problem(c, 410, 'The file is erased: a party in it was erased');
+    return c.body(Buffer.from(f.content, 'latin1'), 200, {
+      'content-type': 'text/plain; charset=iso-8859-1',
+      'content-disposition': `attachment; filename="petvold-autogiro-${f.createdAt.slice(0, 10)}-${f.id}.txt"`,
+      'x-content-sha256': f.sha256,
+      'cache-control': 'no-store',
+    });
+  });
+
+  app.get('/v1/collections', async (c) => {
+    const invoiceId = c.req.query('invoiceId');
+    const payerAccountId = c.req.query('payerAccountId');
+    const partyId = c.req.query('partyId');
+    if (!invoiceId && !payerAccountId && !partyId) return problem(c, 422, 'Unprocessable', 'Give invoiceId, payerAccountId or partyId');
+    const items = await payments.collections({ ...(invoiceId ? { invoiceId } : {}), ...(payerAccountId ? { payerAccountId } : {}), ...(partyId ? { partyId } : {}) });
+    return sendPage(
+      c,
+      items.filter((x) => seesPayment(c.get('scope'), x.market)).map(({ sourceEventId: _s, ...x }) => x),
+    );
+  });
+
   // Payouts for the bank (ADR 0040, punkt 12): the pending ones in a pain.001, which the bank confirms in camt.054.
   app.post('/v1/payout-files', async (c) => {
     const r = await readJson(c, 'PayoutFileRequest');
