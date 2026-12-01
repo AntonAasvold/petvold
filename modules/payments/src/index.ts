@@ -720,6 +720,31 @@ export class PaymentsService {
     return this.collectionView(c);
   }
 
+  /**
+   * Billing's invoice events for Autogiro (ADR 0042, punkt 4): an invoice
+   * issued to an account that pays by autogiro is drawn; one paid another way
+   * or credited first has its draw called off. A credit in part calls off the
+   * whole draw too, and what is left is paid as an invoice. Others are left.
+   */
+  async handleInvoiceEvent(e: { id: string; type: string; invoiceId?: string; market: string; data: Record<string, unknown> }): Promise<(Collection & { status: CollectionStatus }) | null> {
+    if (!e.invoiceId) return null;
+    if (e.type === 'invoice.issued' && e.data.paymentMethod === 'autogiro') {
+      return this.orderCollection({
+        sourceEventId: e.id,
+        invoiceId: e.invoiceId,
+        payerAccountId: String(e.data.accountId),
+        partyId: String(e.data.partyId),
+        market: e.market,
+        currency: String(e.data.currency),
+        amount: Number(e.data.total),
+        dueDate: String(e.data.dueDate),
+        reference: String(e.data.reference),
+      });
+    }
+    if (e.type === 'invoice.paid' || e.type === 'invoice.credited') return this.cancelCollectionFor(e.invoiceId, e.type === 'invoice.paid' ? 'The invoice was paid' : 'The invoice was credited');
+    return null;
+  }
+
   /** Calls off an invoice's draw, e.g. it was paid or credited first. A draw already sent goes as a cancellation (TK25) in the next file. */
   async cancelCollectionFor(invoiceId: string, reason: string): Promise<(Collection & { status: CollectionStatus }) | null> {
     const c = (await this.d.store.collections({ invoiceId }))[0];

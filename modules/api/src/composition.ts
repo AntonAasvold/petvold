@@ -387,6 +387,8 @@ export async function compose(config: InstallationConfig): Promise<Installation>
     policies: billingPolicySource(policies),
     // Unpaid premium: notice of cancellation, and its reversal when paid in time (ADR 0040, punkt 7).
     policyActions: billingPolicyActions(policies),
+    // Autogiro needs an active mandate in payments (ADR 0042). Called after payments below is made.
+    mandates: { hasActiveMandate: async (payerAccountId) => (await payments.mandates({ payerAccountId })).some((m) => m.status === 'active') },
     clock,
     ids,
   });
@@ -534,6 +536,9 @@ export async function compose(config: InstallationConfig): Promise<Installation>
             const notice = await communications.handleBillingEvent({ ...e, invoiceId: e.invoiceId });
             if (notice) log(`[notice] ${notice.type} ${notice.id} due ${notice.dueBy}`);
           }
+          // An invoice to an account with autogiro is drawn, and called off when paid or credited first (ADR 0042).
+          const draw = await payments.handleInvoiceEvent(e);
+          if (draw) log(`[autogiro] ${draw.id} for ${draw.invoiceId}: ${draw.status}`);
           // A refund of the payer's credit becomes a payout (ADR 0040, punkt 8).
           const payout = await payments.handleBillingEvent(e);
           if (payout) log(`[payout] ${payout.id} ${payout.amount} ${payout.currency} refund: ${payout.status}`);

@@ -1227,6 +1227,7 @@ components:
         policyIds:
           type: array
           items: { type: string, pattern: '^pol_[A-Za-z0-9]+$' }
+        paymentMethod: { type: string, enum: [invoice, autogiro], description: 'autogiro: the invoice is drawn by Autogiro on the due date or the next bank day (ADR 0042).' }
     InvoiceCreditedData:
       type: object
       additionalProperties: false

@@ -85,3 +85,22 @@ test('the invoice: what to pay, by when, the reference, where to pay and the ins
   const en = TEMPLATES.find((x) => x.name === 'invoice' && x.language === 'en')!.render({ ...data, reference: { type: 'rf', value: 'RF422026000001' } }, ctx);
   assert.match(en, /Reference<\/dt><dd class="mono">RF422026000001/);
 });
+
+test('the invoice drawn by Autogiro says when it is drawn, not where to pay (ADR 0042)', () => {
+  const data = {
+    invoiceId: 'inv_1',
+    invoiceNo: 'SE-2026-000001',
+    issueDate: '2026-12-06',
+    dueDate: '2026-12-26',
+    total: { amount: 41_200, currency: 'SEK' },
+    reference: { type: 'ocr', value: '202600000121' },
+    payment: 'Bankgiro 123-4567',
+    collection: { method: 'autogiro', paymentDate: '2026-12-28' },
+    lines: [{ policyId: 'pol_bella', periodStart: '2027-01-01', periodEnd: '2027-02-01', premium: 41_200, tax: 0, fee: 0, amount: 41_200 }],
+  };
+  const html = TEMPLATES.find((x) => x.name === 'invoice' && x.language === 'sv')!.render(data, ctx);
+  assert.match(html, /412,00\s*kr dras via Autogiro den 28 december 2026\./);
+  assert.doesNotMatch(html, /Bankgiro 123-4567/, 'nowhere to pay');
+  const en = TEMPLATES.find((x) => x.name === 'invoice' && x.language === 'en')!.render(data, ctx);
+  assert.match(en, /You need not pay/);
+});

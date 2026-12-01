@@ -40,6 +40,8 @@ export const en = {
   toPay: 'Amount due',
   payLead: 'Please pay {amount} by {date}.',
   payTo: 'Pay to',
+  drawLead: '{amount} is drawn by Autogiro on {date}.',
+  drawNote: 'You need not pay: have the amount in your account the day before. If you have paid it another way, the draw is called off.',
   'reference.ocr': 'OCR number',
   'reference.rf': 'Reference',
   referenceNote: 'Always give the reference when you pay, so that the payment is matched to the invoice.',

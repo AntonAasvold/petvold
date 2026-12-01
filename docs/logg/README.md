@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-01 | [Autogiro, steg 7e: betalsätt och besked om dragningen](2026-12-01-autogiro-7e-betalsatt.md) | #204 |
 | 2026-12-01 | [Autogiro, steg 7e: dragningar och filen till Bankgirot](2026-12-01-autogiro-7e-filen.md) | #203 |
 | 2026-12-01 | [Autogiro, steg 7d: medgivanden i back office](2026-12-01-autogiro-7d-backoffice.md) | #202 |
 | 2026-12-01 | [Autogiro, steg 7d: bankdagar, medgivanden och betalarnummer](2026-12-01-autogiro-7d-medgivanden.md) | #200 |

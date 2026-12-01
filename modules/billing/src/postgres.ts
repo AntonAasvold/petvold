@@ -4,7 +4,7 @@
  * plans never change.
  */
 import type pg from 'pg';
-import { InvoiceConflictError, MatchConflictError, type Recovery, type AccountLedger, type Allocation, type BillingEvent, type CreditApplication, type CreditProposal, type DunningStep, type Refund, type BillingStore, type CreditNote, type Invoice, type InvoiceFilter, type PayerAccount, type PaymentMatch, type PaymentReceipt, type PlanRecord } from './index.ts';
+import { InvoiceConflictError, MatchConflictError, type Recovery, type AccountLedger, type Allocation, type BillingEvent, type CreditApplication, type CreditProposal, type DunningStep, type Refund, type BillingStore, type CreditNote, type Invoice, type InvoiceFilter, type PayerAccount, type PaymentMatch, type PaymentMethodChange, type PaymentReceipt, type PlanRecord } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -51,7 +51,7 @@ function allocation(r: Record<string, any>): Allocation {
 const date = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d));
 
 const INVOICE = `i.invoice_id, i.invoice_no, i.account_id, i.party_id, i.market, i.currency, i.issue_date::text as issue_date, i.due_date::text as due_date,
-  i.reference_type, i.reference, i.total, i.created_by, i.created_at,
+  i.reference_type, i.reference, i.total, i.created_by, i.created_at, i.payment_method,
   (select json_agg(json_build_object('planId', l.plan_id, 'policyId', l.policy_id, 'termNo', l.term_no, 'seq', l.seq, 'periodStart', l.period_start,
      'periodEnd', l.period_end, 'premium', l.premium, 'tax', l.tax, 'fee', l.fee, 'amount', l.amount) order by l.line_no)
    from billing.invoice_line l where l.invoice_id = i.invoice_id) as lines`;
@@ -69,6 +69,7 @@ function invoice(r: Record<string, any>): Invoice {
     reference: { type: r.reference_type, value: r.reference },
     lines: (r.lines ?? []).map((l: Record<string, any>) => ({ ...l, premium: Number(l.premium), tax: Number(l.tax), fee: Number(l.fee), amount: Number(l.amount) })),
     total: Number(r.total),
+    ...(r.payment_method === 'autogiro' ? { paymentMethod: 'autogiro' as const } : {}),
     createdBy: r.created_by,
     createdAt: iso(r.created_at),
   };
@@ -153,6 +154,33 @@ export class PostgresBillingStore implements BillingStore {
     } finally {
       db.release();
     }
+  }
+
+  async changePaymentMethod(c: PaymentMethodChange): Promise<void> {
+    const db = await this.pool.connect();
+    try {
+      await db.query('begin');
+      await db.query(
+        `insert into billing.payment_method_change (account_id, seq, payment_method, reason, changed_by, changed_at) values ($1, $2, $3, $4, $5, $6)`,
+        [c.accountId, c.seq, c.paymentMethod, c.reason, c.changedBy, c.changedAt],
+      );
+      await db.query(`update billing.payer_account set payment_method = $2 where account_id = $1`, [c.accountId, c.paymentMethod]);
+      await db.query('commit');
+    } catch (e) {
+      await db.query('rollback');
+      if ((e as { code?: string }).code === '23505') throw new InvoiceConflictError(`Change ${c.seq} of ${c.accountId} is taken`);
+      throw e;
+    } finally {
+      db.release();
+    }
+  }
+
+  async paymentMethodChanges(accountId: string): Promise<PaymentMethodChange[]> {
+    const { rows } = await this.pool.query(
+      `select account_id, seq, payment_method, reason, changed_by, changed_at from billing.payment_method_change where account_id = $1 order by seq`,
+      [accountId],
+    );
+    return rows.map((r) => ({ accountId: r.account_id, seq: r.seq, paymentMethod: r.payment_method, reason: r.reason, changedBy: r.changed_by, changedAt: iso(r.changed_at) }));
   }
 
   async account(id: string) {
@@ -280,9 +308,9 @@ export class PostgresBillingStore implements BillingStore {
       const r = await db.query(`update billing.invoice_number_series set last_no = last_no + 1 where market = $1 and year = $2 returning last_no`, [market, year]);
       const inv = numbered(Number(r.rows[0].last_no));
       await db.query(
-        `insert into billing.invoice (invoice_id, invoice_no, account_id, party_id, market, currency, issue_date, due_date, reference_type, reference, total, created_by, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-        [inv.id, inv.number, inv.accountId, inv.partyId, inv.market, inv.currency, inv.issueDate, inv.dueDate, inv.reference.type, inv.reference.value, inv.total, inv.createdBy, inv.createdAt],
+        `insert into billing.invoice (invoice_id, invoice_no, account_id, party_id, market, currency, issue_date, due_date, reference_type, reference, total, created_by, created_at, payment_method)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [inv.id, inv.number, inv.accountId, inv.partyId, inv.market, inv.currency, inv.issueDate, inv.dueDate, inv.reference.type, inv.reference.value, inv.total, inv.createdBy, inv.createdAt, inv.paymentMethod ?? 'invoice'],
       );
       for (const [n, l] of inv.lines.entries()) {
         await db.query(

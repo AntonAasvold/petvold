@@ -42,6 +42,8 @@ export const sv: TemplateTexts = {
   toPay: 'Att betala',
   payLead: 'Betala {amount} senast {date}.',
   payTo: 'Betala till',
+  drawLead: '{amount} dras via Autogiro den {date}.',
+  drawNote: 'Du behöver inte betala själv. Se till att beloppet finns på kontot dagen före. Har du betalat på annat sätt makuleras dragningen.',
   'reference.ocr': 'OCR-nummer',
   'reference.rf': 'Referens',
   referenceNote: 'Ange alltid referensen när du betalar, så att betalningen kopplas till fakturan.',

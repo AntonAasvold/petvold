@@ -170,16 +170,16 @@ const invoice: Render = (d, _ctx, { t, money, date, page }) => {
   const refLabel = t[`reference.${d.reference?.type}` as keyof TemplateTexts] ?? t['reference.rf'];
   const amount = (n: number) => esc(money({ amount: n, currency }));
   const body = `
-<p class="lead">${esc(t.payLead.replace('{amount}', money(d.total)).replace('{date}', date(d.dueDate)))}</p>
+<p class="lead">${esc((d.collection ? t.drawLead.replace('{date}', date(d.collection.paymentDate)) : t.payLead.replace('{date}', date(d.dueDate))).replace('{amount}', money(d.total)))}</p>
 <div class="box">
 <dl>
   <dt>${esc(t.toPay)}</dt><dd>${esc(money(d.total))}</dd>
   <dt>${esc(t.dueDate)}</dt><dd>${esc(date(d.dueDate))}</dd>
   <dt>${esc(refLabel)}</dt><dd class="mono">${esc(d.reference?.value)}</dd>
-  ${d.payment ? `<dt>${esc(t.payTo)}</dt><dd>${esc(d.payment)}</dd>` : ''}
+  ${d.payment && !d.collection ? `<dt>${esc(t.payTo)}</dt><dd>${esc(d.payment)}</dd>` : ''}
 </dl>
 </div>
-<p class="note">${esc(t.referenceNote)}</p>
+<p class="note">${esc(d.collection ? t.drawNote : t.referenceNote)}</p>
 <dl>
   <dt>${esc(t.invoiceNo)}</dt><dd class="mono">${esc(d.invoiceNo)}</dd>
   <dt>${esc(t.issueDate)}</dt><dd>${esc(date(d.issueDate))}</dd>

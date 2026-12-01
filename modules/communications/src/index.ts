@@ -11,7 +11,7 @@
  * 0001). The same event never gives two notices of a type. A notice never
  * changes: deliveries are added to it, and a resend is another delivery.
  */
-import { addDays, marketDate, marketLanguage } from '@petvold/common';
+import { addDays, marketDate, marketLanguage, nextSwedishBankDay } from '@petvold/common';
 
 export type ISODate = string;
 export type Timestamp = string;
@@ -360,6 +360,8 @@ export interface InvoiceView {
   reference: { type: string; value: string };
   total: number;
   lines: { policyId: string; periodStart: ISODate; periodEnd: ISODate; premium: number; tax: number; fee: number; amount: number }[];
+  /** autogiro: drawn by Autogiro, and the notice says when (ADR 0042). */
+  paymentMethod?: 'autogiro';
 }
 
 /** A credit note as the notice needs it, read from billing (ADR 0040). */
@@ -630,6 +632,8 @@ export class CommunicationsService {
         total: { amount: i.total, currency: i.currency },
         reference: { ...i.reference },
         lines: i.lines.map((l) => ({ policyId: l.policyId, periodStart: l.periodStart, periodEnd: l.periodEnd, premium: l.premium, tax: l.tax, fee: l.fee, amount: l.amount })),
+        // With Autogiro the invoice is the notice of the draw: on the due date, or the next bank day (ADR 0042, punkt 4).
+        ...(i.paymentMethod === 'autogiro' ? { collection: { method: 'autogiro', paymentDate: nextSwedishBankDay(i.dueDate) } } : {}),
       },
     });
   }

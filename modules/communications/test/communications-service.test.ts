@@ -364,3 +364,11 @@ test('a renewal notice tells of the life cover, and lists it as a change when it
   const k = (await kept.s.handlePolicyEvent(event('policy.renewed', { transactionId: 'ptx_r', termNo: 2 })))!;
   assert.deepEqual([k.content.changes, k.content.life], [[], { sum: { amount: 2_000_000, currency: 'SEK' }, coverTo: '2028-12-01' }]);
 });
+
+test('an invoice drawn by Autogiro is the notice of the draw: it says the payment day, the next bank day (ADR 0042)', async () => {
+  // Due on Saturday 26 December 2026, Boxing Day: drawn on Monday 28 December.
+  const drawn: InvoiceView = { ...invoice, dueDate: '2026-12-26', paymentMethod: 'autogiro' };
+  const { s } = setup({ invoices: { invoice: async () => structuredClone(drawn) } });
+  const n = (await s.handleBillingEvent(issuedEvent))!;
+  assert.deepEqual(n.content.collection, { method: 'autogiro', paymentDate: '2026-12-28' });
+});

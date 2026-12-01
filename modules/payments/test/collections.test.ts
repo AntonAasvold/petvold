@@ -114,3 +114,21 @@ test('the file needs the insurer at Bankgirot and the payer\'s personal number; 
   await s2.service.erasePayee('pty_anna');
   assert.equal((await s2.service.autogiroFile(f.id)).content, null);
 });
+
+test("billing's invoice events: issued with autogiro is drawn, paid or credited first calls it off, others are left", async () => {
+  const { store, service } = setup();
+  await store.addMandate(mandate());
+  const issued = (invoiceId: string, paymentMethod: string) => ({
+    id: `bev_${invoiceId}`,
+    type: 'invoice.issued',
+    invoiceId,
+    market: 'SE',
+    data: { accountId: 'bac_1', partyId: 'pty_anna', dueDate: '2026-12-26', total: 41_200, currency: 'SEK', reference: `2026000001${invoiceId.slice(-2)}`, paymentMethod },
+  });
+  assert.equal(await service.handleInvoiceEvent(issued('inv_11', 'invoice')), null, 'an invoice to pay is not drawn');
+  const drawn = await service.handleInvoiceEvent(issued('inv_12', 'autogiro'));
+  assert.deepEqual([drawn?.status, drawn?.paymentDate, drawn?.reference], ['ordered', '2026-12-28', '202600000112']);
+  const paid = await service.handleInvoiceEvent({ id: 'bev_p', type: 'invoice.paid', invoiceId: 'inv_12', market: 'SE', data: {} });
+  assert.equal(paid?.status, 'cancelled');
+  assert.equal(await service.handleInvoiceEvent({ id: 'bev_o', type: 'invoice.overdue', invoiceId: 'inv_12', market: 'SE', data: {} }), null);
+});

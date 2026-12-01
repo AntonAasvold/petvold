@@ -70,7 +70,7 @@ Varje betalarkonto med autogiro får ett betalarnummer ur en nummerserie per ins
 ### 4. Dragningar
 
 - **Faktureringen gör samma faktura** som förut (ADR 0040, punkt 5). För ett konto med autogiro är meddelandet till kunden ett besked om dragningen, med texten "Beloppet dras via Autogiro" och dagen. Fakturans framförhållning (förval 20 dagar) ger det minst åtta bankdagar före.
-- **`billing` beställer dragningen** när fakturan görs (`collection.ordered`): belopp, förfallodag och fakturans OCR. `payments` lägger in den i nästa betalningsunderlag. En dragning per faktura, som engångsbetalning (periodkod 0) med OCR som referens. Ingen självförnyande dragning används, eftersom beloppen ändras med delbetalningar, ändringar och tillgodohavanden.
+- **`billing` beställer dragningen** när fakturan görs: belopp, förfallodag och fakturans OCR. *Byggt så (2026-12-01): `invoice.issued` har betalsättet, och `payments` beställer dragningen från den. Det behövs ingen egen händelse `collection.ordered`.* `payments` lägger in den i nästa betalningsunderlag. En dragning per faktura, som engångsbetalning (periodkod 0) med OCR som referens. Ingen självförnyande dragning används, eftersom beloppen ändras med delbetalningar, ändringar och tillgodohavanden.
 - **En faktura som krediteras eller betalas** innan dragningen gjorts ger en makulering av just den dragningen (TK25, med betalningsdag, belopp och referens) i nästa fil. TK23 makulerar alla betalningar för betalarnumret och används inte. *Rättat 2026-12-01 när filen byggdes.*
 - **Betalningsdagen** är förfallodagen, eller närmast följande bankdag.
 

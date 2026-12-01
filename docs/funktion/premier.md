@@ -236,6 +236,20 @@ Ett medgivande makuleras en gång. Tills makuleringen gäller står medgivandet 
 
 I back office visas medgivandena på partens sida, där de också registreras och makuleras ([Back office](backoffice.md#medgivanden-för-autogiro)).
 
+## Betalsätt: faktura eller autogiro
+
+Ett betalarkonto betalar med faktura eller med autogiro (ADR 0042). Betalsättet byts med `POST /v1/payer-accounts/{id}/payment-method-changes`, med `paymentMethod`, ett skäl och rättigheten `billing:write`.
+- **Autogiro** kräver ett aktivt medgivande för betalarkontot (`409` annars), och SE med SEK.
+- **Faktura** går alltid att välja, till exempel när medgivandet har slutat.
+- **Bytet gäller från nästa faktura.** Fakturor som redan gjorts behåller sitt betalsätt.
+- **Varje byte sparas** med vem som gjorde det och varför (`GET …/payment-method-changes`).
+
+**En faktura till ett konto med autogiro:**
+- **Fakturan** har `paymentMethod: autogiro`, och händelsen `invoice.issued` har betalsättet.
+- **Dragningen:** `payments` beställer en dragning för fakturan på förfallodagen eller nästa bankdag.
+- **Meddelandet till kunden** är ett besked om dragningen: "412,00 kr dras via Autogiro den 28 december 2026". Det har ingen uppgift om vart man betalar, men en rad om att beloppet ska finnas på kontot dagen före. Meddelandets innehåll har `collection` med dagen.
+- **Betald eller krediterad först:** betalar kunden fakturan på annat sätt, eller krediteras den, makuleras dragningen. Har dragningen redan skickats går makuleringen till Bankgirot i nästa fil. En delvis kreditering makulerar också hela dragningen, och det som är kvar betalas som en faktura.
+
 ## Dragningar och filen till Bankgirot
 
 En dragning är en betalning med Autogiro för en faktura (ADR 0042). Den beställs för ett betalarkonto som betalar med autogiro.
@@ -267,8 +281,8 @@ En dragning är en betalning med Autogiro för en faktura (ADR 0042). Den bestä
 **Exempel:** Annas faktura på 412 kr förfaller lördagen den 26 december 2026, som är annandag jul. Dragningen får betalningsdagen måndag 28 december. I nästa fil står den som en TK82-post med beloppet `000000041200` och fakturans OCR.
 
 *Inte byggt än:*
-- Betalsättet autogiro på betalarkontot, och att faktureringen beställer och makulerar dragningarna (steg 7e, nästa PR).
-- Svaren från Bankgirot (steg 7f).
+- Svaren från Bankgirot (steg 7f): medgivanden som blir aktiva, dragningar som blir inbetalningar eller misslyckas, och återbetalningar.
+- Att byta betalsätt i back office. Det görs med API:t.
 - Meddelandet till kunden när bolaget makulerar.
 - Medgivanden från internetbanken.
 

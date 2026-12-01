@@ -3799,6 +3799,75 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PayerAccount' }
 
+  /v1/payer-accounts/{accountId}/payment-method-changes:
+    parameters:
+      - { name: accountId, in: path, required: true, schema: { type: string, pattern: '^bac_[A-Za-z0-9]+$' } }
+    post:
+      tags: [billing]
+      operationId: changePaymentMethod
+      x-permission: billing:write
+      summary: Change how a payer account pays
+      description: |
+        Requires the permission `billing:write` (ADR 0042). From the account's
+        next invoice. Autogiro needs an active mandate for the account (`409`
+        otherwise) and SE with SEK; invoice can always be chosen. An invoice to
+        an account with autogiro is the notice of the draw, and payments draws it
+        on the due date or the next bank day.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentMethodChangeRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '200':
+          description: The account with its new method
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayerAccount' }
+    get:
+      tags: [billing]
+      operationId: listPaymentMethodChanges
+      x-permission: billing:read
+      summary: "A payer account's changes of payment method, oldest first"
+      description: Requires the permission `billing:read`.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [accountId, seq, paymentMethod, reason, changedBy, changedAt]
+                      properties:
+                        accountId: { type: string }
+                        seq: { type: integer, minimum: 1 }
+                        paymentMethod: { type: string, enum: [invoice, autogiro] }
+                        reason: { type: string }
+                        changedBy: { type: string }
+                        changedAt: { $ref: '#/components/schemas/DateTime' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/invoices:
     get:
       tags: [billing]
@@ -8002,6 +8071,14 @@ components:
           propertyNames: { pattern: '^[A-Z]{2}$' }
           additionalProperties: { $ref: '#/components/schemas/MarketNoticeSettings' }
 
+    PaymentMethodChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [paymentMethod, reason]
+      properties:
+        paymentMethod: { type: string, enum: [invoice, autogiro] }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+
     PayerAccount:
       type: object
       additionalProperties: false
@@ -8012,7 +8089,7 @@ components:
         partyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
         currency: { $ref: '#/components/schemas/Currency' }
-        paymentMethod: { type: string, enum: [invoice], description: 'How the payer pays. Autogiro, direct debit, Swish and card come with the payments module.' }
+        paymentMethod: { type: string, enum: [invoice, autogiro], description: 'How the payer pays: by invoice, or by Autogiro with an active mandate (ADR 0042). Card and Swish pay an invoice once (ADR 0040).' }
         createdAt: { $ref: '#/components/schemas/DateTime' }
         balance:
           type: object
@@ -8637,6 +8714,7 @@ components:
         id: { type: string, pattern: '^inv_[A-Za-z0-9]+$' }
         number: { type: string, description: 'From the market''s unbroken series per year, e.g. SE-2026-000001.' }
         accountId: { type: string }
+        paymentMethod: { type: string, enum: [autogiro], description: 'autogiro: the notice of a draw, which payments makes on the due date or the next bank day (ADR 0042). Omitted: an invoice to pay.' }
         partyId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
         currency: { $ref: '#/components/schemas/Currency' }
@@ -8929,7 +9007,7 @@ components:
             - claim-decision.v1: claimId, claimNo, policyId, animalId, decisionId, seq, outcome, payout, automated, mainReason and steps (keys and values, as the decision's explanation), deviation when a handler decided against the proposal, reviewAvailable, and review from the settings.
             - claim-information-request.v1 and claim-information-reminder.v1: claimId, claimNo, policyId, animalId, requestId, items, note, dueDate.
             - claim-information-expired.v1: the same without note, and decidedOnAvailableBasis.
-            - invoice.v1: invoiceId, invoiceNo, issueDate, dueDate, total, reference (type and value), lines (policyId, periodStart, periodEnd, premium, tax, fee, amount), and payment from the settings.
+            - invoice.v1: invoiceId, invoiceNo, issueDate, dueDate, total, reference (type and value), lines (policyId, periodStart, periodEnd, premium, tax, fee, amount), and payment from the settings. With Autogiro also collection (method autogiro, paymentDate): the notice of the draw (ADR 0042).
             - payment-reminder.v1: invoiceId, invoiceNo, dueDate, open (amount and currency), reference (type and value), and payment from the settings.
             - credit-note.v1: creditNoteId, creditNoteNo, invoiceId, invoiceNo, issueDate, total (amount and currency), cause (the policy event that made it, e.g. policy.cancelled, or manual or credit-proposal), and lines (policyId, amount). Never the person's reason, which may be an internal note.
             Every type gets sender from the settings when it is set.

@@ -77,14 +77,26 @@ export const BILLING_MARKET_RULES: Record<string, BillingMarketRules> = {
   },
 };
 
+export type PaymentMethod = 'invoice' | 'autogiro';
+
+/** A change of a payer account's payment method, with who made it and why (ADR 0042, punkt 1). */
+export interface PaymentMethodChange {
+  accountId: string;
+  seq: number;
+  paymentMethod: PaymentMethod;
+  reason: string;
+  changedBy: string;
+  changedAt: Timestamp;
+}
+
 /** One payer per market and currency (ADR 0040, punkt 2). The payer is the policyholder. */
 export interface PayerAccount {
   id: string;
   partyId: string;
   market: string;
   currency: string;
-  /** How the payer pays. Only invoice until payments exists (ADR 0040, steg 3). */
-  paymentMethod: 'invoice';
+  /** How the payer pays: by invoice, or by Autogiro with a mandate (ADR 0042, punkt 1). */
+  paymentMethod: PaymentMethod;
   createdAt: Timestamp;
 }
 
@@ -194,6 +206,8 @@ export interface Invoice {
   reference: { type: ReferenceType; value: string };
   lines: InvoiceLine[];
   total: number;
+  /** How it is paid: with autogiro it is the notice of the draw, and payments draws it (ADR 0042). Omitted: invoice. */
+  paymentMethod?: 'autogiro';
   /** The invoicing run that made it: 'scheduler' or a person. */
   createdBy: string;
   createdAt: Timestamp;
@@ -279,6 +293,10 @@ export interface BillingStore {
    */
   addPlan(account: PayerAccount, plan: PlanRecord): Promise<boolean>;
   account(id: string): Promise<PayerAccount | null>;
+  /** Sets the account's payment method and keeps the change. Throws InvoiceConflictError if change seq is taken. */
+  changePaymentMethod(change: PaymentMethodChange): Promise<void>;
+  /** Oldest first. */
+  paymentMethodChanges(accountId: string): Promise<PaymentMethodChange[]>;
   accountFor(partyId: string, market: string, currency: string): Promise<PayerAccount | null>;
   /** Oldest first. */
   accounts(filter: { partyId?: string; market?: string }): Promise<PayerAccount[]>;
@@ -500,10 +518,43 @@ export interface BillingDeps {
   rules?: Record<string, BillingMarketRules>;
   /** The policy module, for unpaid premium. Omitted: no notices of cancellation. */
   policyActions?: PolicyActions;
+  /** Whether a payer account has an active mandate for Autogiro, from payments (ADR 0042). Omitted: autogiro cannot be chosen. */
+  mandates?: { hasActiveMandate(payerAccountId: string): Promise<boolean> };
 }
 
 export class BillingService {
   constructor(private readonly d: BillingDeps) {}
+
+  /**
+   * Changes how a payer account pays (ADR 0042, punkt 1), from its next
+   * invoice. Autogiro needs an active mandate for the account; invoice can
+   * always be chosen, e.g. when the mandate ends.
+   */
+  async changePaymentMethod(accountId: string, input: { paymentMethod: PaymentMethod; reason: string }, by: string): Promise<PayerAccount> {
+    const account = await this.d.store.account(accountId);
+    if (!account) throw new BillingError('not_found', `Payer account ${accountId} does not exist`);
+    if (!['invoice', 'autogiro'].includes(input.paymentMethod)) throw new BillingError('validation', `Unknown payment method '${input.paymentMethod}'`);
+    const reason = (input.reason ?? '').trim();
+    if (!reason) throw new BillingError('validation', 'A reason is required');
+    if (account.paymentMethod === input.paymentMethod) throw new BillingError('conflict', `The account pays by ${input.paymentMethod} already`);
+    if (input.paymentMethod === 'autogiro') {
+      if (account.market !== 'SE' || account.currency !== 'SEK') throw new BillingError('validation', 'Autogiro is for SE and SEK');
+      if (!(await this.d.mandates?.hasActiveMandate(accountId))) throw new BillingError('conflict', `Payer account ${accountId} has no active mandate for Autogiro`);
+    }
+    const seq = (await this.d.store.paymentMethodChanges(accountId)).length + 1;
+    try {
+      await this.d.store.changePaymentMethod({ accountId, seq, paymentMethod: input.paymentMethod, reason, changedBy: by, changedAt: this.d.clock.now() });
+    } catch (e) {
+      if (e instanceof InvoiceConflictError) throw new BillingError('conflict', `Payer account ${accountId} was changed by someone else`);
+      throw e;
+    }
+    return (await this.d.store.account(accountId))!;
+  }
+
+  async paymentMethodChanges(accountId: string): Promise<PaymentMethodChange[]> {
+    if (!(await this.d.store.account(accountId))) throw new BillingError('not_found', `Payer account ${accountId} does not exist`);
+    return this.d.store.paymentMethodChanges(accountId);
+  }
 
   /**
    * Makes the premium plan a policy event calls for: policy.issued and
@@ -1461,6 +1512,8 @@ export class BillingService {
             reference: { type: rules.paymentReference, value: paymentReference(rules.paymentReference, `${year}${String(no).padStart(6, '0')}`) },
             lines: planned.lines,
             total: planned.total,
+            // An account with autogiro gets the notice of the draw, and payments draws the invoice (ADR 0042, punkt 4).
+            ...(account.paymentMethod === 'autogiro' ? { paymentMethod: 'autogiro' as const } : {}),
             createdBy: by,
             createdAt: now,
           }),
@@ -1481,6 +1534,7 @@ export class BillingService {
                 currency: i.currency,
                 reference: i.reference.value,
                 policyIds: [...new Set(i.lines.map((l) => l.policyId))],
+                paymentMethod: i.paymentMethod ?? 'invoice',
               },
             },
           ],
@@ -1523,6 +1577,19 @@ export class InMemoryBillingStore implements BillingStore {
   private readonly matches = new Map<string, PaymentMatch>();
   private readonly allocationList: Allocation[] = [];
   private readonly dunningSteps = new Map<string, DunningStep[]>();
+  private readonly methodChanges: PaymentMethodChange[] = [];
+
+  async changePaymentMethod(change: PaymentMethodChange) {
+    if (this.methodChanges.some((c) => c.accountId === change.accountId && c.seq === change.seq)) throw new InvoiceConflictError(`Change ${change.seq} of ${change.accountId} is taken`);
+    const account = this.accountsById.get(change.accountId);
+    if (!account) throw new Error(`Payer account ${change.accountId} does not exist`);
+    this.methodChanges.push(structuredClone(change));
+    account.paymentMethod = change.paymentMethod;
+  }
+
+  async paymentMethodChanges(accountId: string) {
+    return structuredClone(this.methodChanges.filter((c) => c.accountId === accountId));
+  }
 
   async dunning(invoiceIds: string[]) {
     return new Map(invoiceIds.map((id) => [id, structuredClone(this.dunningSteps.get(id) ?? [])]));

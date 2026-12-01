@@ -60,7 +60,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'payment.matched': { source: 'billing', subject: 'paymentId', fields: ['accountId', 'amount', 'currency', 'how', 'bookedOn', 'invoiceId'] },
   'invoice.overdue': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'dueDate', 'open', 'currency', 'reference', 'reminderNo'] },
   'invoice.paid': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'total', 'currency', 'paidWith', 'paymentId', 'paidOn'] },
-  'invoice.issued': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'issueDate', 'dueDate', 'total', 'currency', 'reference', 'policyIds'] },
+  'invoice.issued': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'issueDate', 'dueDate', 'total', 'currency', 'reference', 'policyIds', 'paymentMethod'] },
   // A day of verifications closed and handed over (ADR 0040). The file with GET /v1/day-closes/{market}/{day}/file.
   'accounting.day_closed': { source: 'accounting', subject: 'day', fields: ['verificationCount', 'totals', 'chartVersion', 'unmapped', 'csvSha256'] },
   // A run failed (ADR 0037), for the insurer's operations to alert on. The error stays inside Petvold.
