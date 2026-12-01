@@ -58,6 +58,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'mandate.activated': { source: 'payments', subject: 'mandateId', fields: ['partyId', 'payerAccountId', 'scheme', 'payerNumber'] },
   'mandate.ended': { source: 'payments', subject: 'mandateId', fields: ['partyId', 'payerAccountId', 'scheme', 'status', 'code'] },
   'collection.failed': { source: 'payments', subject: 'collectionId', fields: ['invoiceId', 'payerAccountId', 'partyId', 'amount', 'currency', 'paymentDate', 'code'] },
+  'payment.reversed': { source: 'payments', subject: 'paymentId', fields: ['provider', 'amount', 'currency', 'reference', 'reversedOn', 'reasonCode'] },
   'payment.succeeded': { source: 'payments', subject: 'paymentId', fields: ['direction', 'provider', 'amount', 'currency', 'reference', 'bookedOn'] },
   // A payment belongs to a payer now (ADR 0040): by its reference, or matched by a person.
   'payment.matched': { source: 'billing', subject: 'paymentId', fields: ['accountId', 'amount', 'currency', 'how', 'bookedOn', 'invoiceId'] },

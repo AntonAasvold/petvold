@@ -5,7 +5,7 @@
  */
 import type pg from 'pg';
 import type { Timestamp } from '@petvold/common';
-import { PayoutConflictError, type AutogiroFile, type AutogiroReportRecord, type Collection, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
+import { PayoutConflictError, type AutogiroFile, type AutogiroReportRecord, type Collection, type PaymentReversal, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -333,6 +333,25 @@ export class PostgresPaymentsStore implements PaymentsStore {
       `select report_id, kind, written_on::text as written_on, sha256, imported_by, imported_at, outcome from payments.autogiro_report order by imported_at desc, report_id collate "C" desc`,
     );
     return rows.map((r) => ({ id: r.report_id, kind: r.kind, writtenOn: r.written_on, sha256: r.sha256, importedBy: r.imported_by, importedAt: iso(r.imported_at), outcome: r.outcome }));
+  }
+
+  async addReversal(r: PaymentReversal, events: PaymentEvent[]): Promise<boolean> {
+    let added = false;
+    await this.inTx(async (client) => {
+      const res = await client.query(
+        `insert into payments.payment_reversal (payment_id, amount, reason_code, reversed_on, at) values ($1, $2, $3, $4, $5) on conflict (payment_id) do nothing`,
+        [r.paymentId, r.amount, r.reasonCode, r.reversedOn, r.at],
+      );
+      added = res.rowCount === 1;
+      if (added) await insertEvents(client, events);
+    });
+    return added;
+  }
+
+  async reversal(paymentId: string): Promise<PaymentReversal | null> {
+    const { rows } = await this.pool.query(`select payment_id, amount, reason_code, reversed_on::text as reversed_on, at from payments.payment_reversal where payment_id = $1`, [paymentId]);
+    const r = rows[0];
+    return r ? { paymentId: r.payment_id, amount: Number(r.amount), reasonCode: r.reason_code, reversedOn: r.reversed_on, at: iso(r.at) } : null;
   }
 
   private async inTx(fn: (client: pg.PoolClient) => Promise<void>): Promise<void> {

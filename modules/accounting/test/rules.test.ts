@@ -114,3 +114,11 @@ test('split keeps the sum and the order of weights', () => {
   assert.deepEqual(split(7, [0, 3, 1]), [0, 5, 2]);
   assert.deepEqual(split(2, [1, 1, 1]), [1, 1, 0], 'never more than the weight');
 });
+
+test("a payment the payer's bank took back: the bank pays it out, and the payer owes again; unmatched it leaves the unmatched (ADR 0042)", async () => {
+  const { service } = setup();
+  const matched = (await service.handleEvent(ev('receipt.reversed', { id: 'e_rr1', paymentId: 'pay_1' }, { accountId: 'bac_1', amount: 41_200, currency: 'SEK', reversedOn: '2027-01-12', invoiceIds: ['inv_1'] })))!;
+  assert.deepEqual([matched.bookingDate, sums(matched)], ['2027-01-12', { 'premium-receivable': 41_200, bank: -41_200 }]);
+  const unmatched = (await service.handleEvent(ev('receipt.reversed', { id: 'e_rr2', paymentId: 'pay_2' }, { amount: 12_300, currency: 'SEK', reversedOn: '2027-01-12', invoiceIds: [] })))!;
+  assert.deepEqual(sums(unmatched), { 'unmatched-payments': 12_300, bank: -12_300 });
+});

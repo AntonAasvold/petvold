@@ -4,7 +4,7 @@
  * plans never change.
  */
 import type pg from 'pg';
-import { InvoiceConflictError, MatchConflictError, type Recovery, type AccountLedger, type Allocation, type BillingEvent, type CreditApplication, type CreditProposal, type DunningStep, type Refund, type BillingStore, type CreditNote, type Invoice, type InvoiceFilter, type PayerAccount, type PaymentMatch, type PaymentMethodChange, type PaymentReceipt, type PlanRecord } from './index.ts';
+import { InvoiceConflictError, MatchConflictError, type Recovery, type AccountLedger, type Allocation, type BillingEvent, type CreditApplication, type CreditProposal, type DunningStep, type Refund, type BillingStore, type CreditNote, type Invoice, type InvoiceFilter, type PayerAccount, type PaymentMatch, type PaymentMethodChange, type PaymentReceipt, type ReceiptReversal, type PlanRecord } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -365,7 +365,7 @@ export class PostgresBillingStore implements BillingStore {
 
   /** The account's ledger, read with the given connection: inside a transaction, after the account's lock. */
   private async ledgerWith(db: Queryable, accountId: string): Promise<AccountLedger> {
-    const [inv, cred, alloc, rec, apps, refunded, offset] = await Promise.all([
+    const [inv, cred, alloc, rec, apps, refunded, offset, rev] = await Promise.all([
       db.query(`select ${INVOICE} from billing.invoice i where i.account_id = $1 order by i.created_at, i.invoice_no collate "C"`, [accountId]),
       db.query(`select ${CREDIT} from billing.credit_note c where c.account_id = $1 order by c.created_at, c.credit_note_no collate "C"`, [accountId]),
       db.query(`select payment_id, invoice_id, account_id, amount from billing.allocation where account_id = $1 order by payment_id collate "C", invoice_id collate "C"`, [accountId]),
@@ -373,15 +373,63 @@ export class PostgresBillingStore implements BillingStore {
       db.query(`select ${APPLICATION} from billing.credit_application where account_id = $1 order by at, application_id collate "C"`, [accountId]),
       db.query(`select coalesce(sum(amount), 0) as refunded from billing.refund where account_id = $1`, [accountId]),
       db.query(`select coalesce(sum(r.amount), 0) as offset from billing.recovery r join billing.recovery_decision d using (recovery_id) where r.account_id = $1 and d.outcome = 'offset'`, [accountId]),
+      db.query(`select payment_id, amount, allocations from billing.payment_reversal where account_id = $1 order by at, payment_id collate "C"`, [accountId]),
     ]);
+    // A reversal takes back what the payment paid: negative allocations beside the ones that never change.
+    const reversed = rev.rows.map((r) => ({ paymentId: String(r.payment_id), amount: Number(r.amount), allocations: r.allocations as { invoiceId: string; amount: number }[] }));
     return {
       invoices: inv.rows.map(invoice),
       creditNotes: cred.rows.map(creditNote),
-      allocations: alloc.rows.map(allocation),
-      received: Number(rec.rows[0].received),
+      allocations: [...alloc.rows.map(allocation), ...reversed.flatMap((r) => r.allocations.map((a) => ({ paymentId: r.paymentId, invoiceId: a.invoiceId, accountId, amount: -a.amount })))],
+      received: Number(rec.rows[0].received) - reversed.reduce((s, r) => s + r.amount, 0),
       creditApplications: apps.rows.map(application),
       refunded: Number(refunded.rows[0].refunded),
       offset: Number(offset.rows[0].offset),
+    };
+  }
+
+  async addReversal(r: ReceiptReversal, events: BillingEvent[]): Promise<boolean> {
+    const db = await this.pool.connect();
+    try {
+      await db.query('begin');
+      const { rowCount } = await db.query(
+        `insert into billing.payment_reversal (payment_id, account_id, amount, reason, reversed_on, allocations, at, source_event_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (payment_id) do nothing`,
+        [r.paymentId, r.accountId ?? null, r.amount, r.reason, r.reversedOn, JSON.stringify(r.allocations), r.at, r.sourceEventId],
+      );
+      if (!rowCount) {
+        await db.query('rollback');
+        return false;
+      }
+      for (const e of events) {
+        await db.query(`insert into billing.outbox (event_id, type, payment_id, market, occurred_at, data) values ($1, $2, $3, $4, $5, $6)`, [e.id, e.type, e.paymentId, e.market, e.occurredAt, JSON.stringify(e.data)]);
+      }
+      await db.query('commit');
+      return true;
+    } catch (err) {
+      await db.query('rollback');
+      throw err;
+    } finally {
+      db.release();
+    }
+  }
+
+  async reversal(paymentId: string): Promise<ReceiptReversal | null> {
+    const { rows } = await this.pool.query(
+      `select payment_id, account_id, amount, reason, reversed_on::text as reversed_on, allocations, at, source_event_id from billing.payment_reversal where payment_id = $1`,
+      [paymentId],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      paymentId: r.payment_id,
+      ...(r.account_id ? { accountId: r.account_id } : {}),
+      amount: Number(r.amount),
+      reason: r.reason,
+      reversedOn: r.reversed_on,
+      allocations: r.allocations,
+      at: iso(r.at),
+      sourceEventId: r.source_event_id,
     };
   }
 

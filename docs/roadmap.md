@@ -223,7 +223,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
     - [ ] Autogiro via Bankgirot och SEPA-autogiro, och Swish direkt utan Stripe (ADR 0042):
       - [x] 7d: bankdagar, medgivanden och betalarnummer
       - [x] 7e: betalsätt autogiro, besked om dragningen och filen till Bankgirot
-      - [ ] 7f: Bankgirots rapporter in: medgivanden, dragningar, avvisade och återbetalningar
+      - [x] 7f: Bankgirots rapporter in: medgivanden, dragningar, avvisade och återbetalningar
       - [ ] 7g: SEPA-autogiro (`pain.008`, `pain.002`)
       - [ ] 7h: Swish direkt, utbetalningar först
   - [x] Back office: betalarens konto, fakturor, okopplade inbetalningar, utbetalningar och återkrav:

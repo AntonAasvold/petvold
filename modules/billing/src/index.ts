@@ -29,7 +29,7 @@ import {
 } from '@petvold/billing-core';
 
 export { PAYMENT_INTERVALS, type PaymentInterval, type PlanInput, type PremiumPlan, type ReferenceType } from '@petvold/billing-core';
-import { accountBalance, allocate, applyCredit, invoiceBalances, type AccountLedger, type Allocation, type CreditApplication, type InvoiceBalance, type PaymentMatch, type PaymentReceipt, type ReceivedPayment, type Refund } from './receipts.ts';
+import { accountBalance, allocate, applyCredit, invoiceBalances, type AccountLedger, type Allocation, type CreditApplication, type InvoiceBalance, type PaymentMatch, type PaymentReceipt, type ReceiptReversal, type ReceivedPayment, type Refund } from './receipts.ts';
 export * from './receipts.ts';
 import { cancellationsToVoid, nextDunningAction, type DunningRules, type DunningStep, type NoticedCancellation } from './dunning.ts';
 export * from './dunning.ts';
@@ -216,7 +216,7 @@ export interface Invoice {
 /** What the module tells others (ADR 0008, 0033). Written with the change. */
 export interface BillingEvent {
   id: string;
-  type: 'invoice.issued' | 'invoice.credited' | 'invoice.paid' | 'invoice.overdue' | 'refund.ordered' | 'payment.matched' | 'recovery.proposed' | 'recovery.decided';
+  type: 'invoice.issued' | 'invoice.credited' | 'invoice.paid' | 'invoice.overdue' | 'refund.ordered' | 'payment.matched' | 'recovery.proposed' | 'recovery.decided' | 'receipt.reversed';
   /** invoice.*: the invoice. */
   invoiceId?: string;
   /** refund.ordered: the refund. */
@@ -347,6 +347,13 @@ export interface BillingStore {
    */
   addMatch(match: PaymentMatch, plan: (ledger: AccountLedger) => { allocations: Allocation[]; events: BillingEvent[] }): Promise<void>;
   receipt(paymentId: string): Promise<{ receipt: PaymentReceipt; match: PaymentMatch | null; allocations: Allocation[] } | null>;
+  /**
+   * Adds a payment's reversal with its events. The ledger then takes back its
+   * allocations and what it added to the account. false, and nothing added, if
+   * the payment is reversed already.
+   */
+  addReversal(r: ReceiptReversal, events: BillingEvent[]): Promise<boolean>;
+  reversal(paymentId: string): Promise<ReceiptReversal | null>;
   /** Oldest first. */
   receipts(filter: { accountId?: string; market?: string; unmatched?: boolean }): Promise<{ receipt: PaymentReceipt; match: PaymentMatch | null; allocations: Allocation[] }[]>;
   /** The account's invoices, credit notes, allocations and received total. */
@@ -1395,6 +1402,52 @@ export class BillingService {
   }
 
   /**
+   * A payment the payer's bank took back (payment.reversed, ADR 0042, punkt
+   * 6). What it paid of each invoice is taken back, newest first, so the
+   * invoices open again and their reminders follow; the rest comes off the
+   * payer's credit, which may then be owed. An unmatched payment just leaves
+   * the unmatched ones. Gives receipt.reversed, which accounting books.
+   */
+  async handlePaymentReversal(e: { id: string; type: string; paymentId?: string; market: string; occurredAt: Timestamp; data: Record<string, unknown> }): Promise<ReceiptReversal | null> {
+    if (e.type !== 'payment.reversed' || !e.paymentId) return null;
+    const r = await this.d.store.receipt(e.paymentId);
+    if (!r) return null;
+    const earlier = await this.d.store.reversal(e.paymentId);
+    if (earlier) return earlier;
+    const amount = Math.min(Number(e.data.amount), r.receipt.amount);
+    let left = amount;
+    const taken: { invoiceId: string; amount: number }[] = [];
+    for (const a of [...r.allocations].reverse()) {
+      if (left <= 0) break;
+      const take = Math.min(left, a.amount);
+      if (take > 0) taken.push({ invoiceId: a.invoiceId, amount: take });
+      left -= take;
+    }
+    const reason = `Reversed by the payer's bank (${String(e.data.provider ?? 'payments')}, code ${String(e.data.reasonCode ?? '')})`;
+    const reversal: ReceiptReversal = {
+      paymentId: e.paymentId,
+      ...(r.match ? { accountId: r.match.accountId } : {}),
+      amount,
+      reason,
+      reversedOn: String(e.data.reversedOn ?? marketDate(e.market, e.occurredAt)),
+      allocations: taken,
+      at: this.d.clock.now(),
+      sourceEventId: e.id,
+    };
+    await this.d.store.addReversal(reversal, [
+      {
+        id: this.d.ids.next('bev'),
+        type: 'receipt.reversed',
+        paymentId: e.paymentId,
+        market: e.market,
+        occurredAt: reversal.at,
+        data: { amount, currency: r.receipt.currency, reversedOn: reversal.reversedOn, ...(r.match ? { accountId: r.match.accountId } : {}), invoiceIds: taken.map((t) => t.invoiceId) },
+      },
+    ]);
+    return (await this.d.store.reversal(e.paymentId))!;
+  }
+
+  /**
    * A person matches an unmatched payment (ADR 0040, punkt 6): to a payer
    * account, or to an invoice, which it then pays first. The account must be
    * in the payment's market and currency.
@@ -1403,6 +1456,7 @@ export class BillingService {
     const r = await this.d.store.receipt(paymentId);
     if (!r) throw new BillingError('not_found', `Payment ${paymentId} does not exist`);
     if (r.match) throw new BillingError('conflict', `Payment ${paymentId} is matched already`);
+    if (await this.d.store.reversal(paymentId)) throw new BillingError('conflict', `Payment ${paymentId} was taken back by the payer's bank`);
     if (Boolean(input.accountId) === Boolean(input.invoiceId)) throw new BillingError('validation', 'Give accountId or invoiceId');
     const invoice = input.invoiceId ? await this.d.store.invoice(input.invoiceId) : null;
     if (input.invoiceId && !invoice) throw new BillingError('validation', `Invoice ${input.invoiceId} does not exist`);
@@ -1633,11 +1687,16 @@ export class InMemoryBillingStore implements BillingStore {
   }
 
   async ledger(accountId: string): Promise<AccountLedger> {
-    const received = this.receiptList.filter((r) => this.matches.get(r.paymentId)?.accountId === accountId).reduce((s, r) => s + r.amount, 0);
+    const reversed = this.reversalList.filter((r) => r.accountId === accountId);
+    const received = this.receiptList.filter((r) => this.matches.get(r.paymentId)?.accountId === accountId).reduce((s, r) => s + r.amount, 0) - reversed.reduce((s, r) => s + r.amount, 0);
     return structuredClone({
       invoices: this.invoiceList.filter((i) => i.accountId === accountId),
       creditNotes: this.creditList.filter((c) => c.accountId === accountId),
-      allocations: this.allocationList.filter((a) => a.accountId === accountId),
+      // A reversal takes back what the payment paid: negative allocations beside the ones that never change.
+      allocations: [
+        ...this.allocationList.filter((a) => a.accountId === accountId),
+        ...reversed.flatMap((r) => r.allocations.map((a) => ({ paymentId: r.paymentId, invoiceId: a.invoiceId, accountId, amount: -a.amount }))),
+      ],
       received,
       creditApplications: this.applicationList.filter((a) => a.accountId === accountId),
       refunded: this.refundList.filter((r) => r.accountId === accountId).reduce((s, r) => s + r.amount, 0),
@@ -1647,6 +1706,19 @@ export class InMemoryBillingStore implements BillingStore {
 
   private readonly applicationList: CreditApplication[] = [];
   private readonly refundList: Refund[] = [];
+  private readonly reversalList: ReceiptReversal[] = [];
+
+  async addReversal(r: ReceiptReversal, events: BillingEvent[]) {
+    if (this.reversalList.some((x) => x.paymentId === r.paymentId)) return false;
+    this.reversalList.push(structuredClone(r));
+    this.outbox.push(...structuredClone(events));
+    return true;
+  }
+
+  async reversal(paymentId: string) {
+    const r = this.reversalList.find((x) => x.paymentId === paymentId);
+    return r ? structuredClone(r) : null;
+  }
   private readonly proposalList: CreditProposal[] = [];
   private readonly recoveryList: Recovery[] = [];
 

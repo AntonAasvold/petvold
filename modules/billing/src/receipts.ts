@@ -72,6 +72,23 @@ export interface Refund {
   by: string;
 }
 
+/**
+ * A payment the payer's bank took back (ADR 0042, punkt 6), e.g. a draw by
+ * Autogiro refunded. What it paid of each invoice is taken back, so the
+ * invoices open again; the rest comes off the payer's credit. Never changes.
+ */
+export interface ReceiptReversal {
+  paymentId: string;
+  /** The account the payment was matched to; none when it was unmatched. */
+  accountId?: string;
+  amount: number;
+  reason: string;
+  reversedOn: ISODate;
+  allocations: { invoiceId: string; amount: number }[];
+  at: Timestamp;
+  sourceEventId: string;
+}
+
 /** Everything on one payer account that payments are allocated against. */
 export interface AccountLedger {
   invoices: Invoice[];

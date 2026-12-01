@@ -174,6 +174,24 @@ export function billingStoreSuite(name: string, make: () => Promise<{ store: Bil
       assert.deepEqual(await store.allocations({ accountId: 'bac_x' }), []);
     });
 
+    test("a reversal is kept once with its event, and the ledger takes back what the payment paid (ADR 0042)", async () => {
+      const { store } = await make();
+      await store.addPlan(payer(), planRecord());
+      const inv = await store.addInvoice('SE', 2026, (no) => invoiceOf('inv_r', no, planRecord()), () => []);
+      const match: PaymentMatch = { paymentId: 'pay_1', accountId: 'bac_1', invoiceId: inv.id, how: 'reference', matchedBy: 'billing', matchedAt: '2026-12-01T10:00:00.000Z' };
+      await store.addReceipt(receipt(1), { match, plan: () => ({ allocations: [{ paymentId: 'pay_1', invoiceId: inv.id, accountId: 'bac_1', amount: 10_000 }], events: [] }) });
+      const reversal = { paymentId: 'pay_1', accountId: 'bac_1', amount: receipt(1).amount, reason: 'Reversed', reversedOn: '2027-01-12', allocations: [{ invoiceId: inv.id, amount: 10_000 }], at: '2027-01-12T10:00:00.000Z', sourceEventId: 'pev_r' };
+      const event = { id: 'bev_rr', type: 'receipt.reversed' as const, paymentId: 'pay_1', market: 'SE', occurredAt: reversal.at, data: { amount: reversal.amount } };
+      assert.equal(await store.addReversal(reversal, [event]), true);
+      assert.equal(await store.addReversal({ ...reversal, sourceEventId: 'pev_r2' }, [{ ...event, id: 'bev_rr2' }]), false, 'once');
+      assert.deepEqual(await store.reversal('pay_1'), reversal);
+      assert.equal(await store.reversal('pay_x'), null);
+      const ledger = await store.ledger('bac_1');
+      assert.equal(ledger.received, 0);
+      assert.deepEqual(ledger.allocations.map((a) => a.amount).sort((x, y) => x - y), [-10_000, 10_000]);
+      assert.deepEqual((await store.pendingEvents(50)).filter((e) => e.type === 'receipt.reversed').map((e) => [e.id, e.paymentId]), [['bev_rr', 'pay_1']]);
+    });
+
     test('an unmatched payment waits, is matched once, and the filters find it', async () => {
       const { store } = await make();
       await store.addPlan(payer(), planRecord());

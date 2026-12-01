@@ -73,7 +73,17 @@ export interface AutogiroReportRecord {
     collections: { paid: number; failed: number; retrying: number; unknown: number };
     /** The payments the paid draws became. */
     paymentIds: string[];
-    /** Refunds of earlier draws (TK77), kept for the step that reverses them. */
-    refunds: { payerNumber: string; originalPaymentDate: string; amount: number; reference: string; refundedOn: string; reasonCode: string }[];
+    /** Refunds of earlier draws (TK77): the payment each reversed, when Petvold has it. */
+    refunds: { payerNumber: string; originalPaymentDate: string; amount: number; reference: string; refundedOn: string; reasonCode: string; paymentId?: string }[];
   };
+}
+
+/** A payment the payer's bank took back (TK77, ADR 0042, punkt 6). Once per payment; the payment never changes. */
+export interface PaymentReversal {
+  paymentId: string;
+  amount: number;
+  /** Bankgirot's refund code: 01 no mandate, 02 mandate withdrawn, 03 amount above what was expected. */
+  reasonCode: string;
+  reversedOn: string;
+  at: Timestamp;
 }

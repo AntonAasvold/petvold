@@ -115,3 +115,32 @@ test('other events are not payments', async () => {
   assert.equal(await service.handlePaymentEvent({ ...payment(100, null), type: 'payment.failed' }), null);
   assert.equal(await service.handlePaymentEvent({ ...payment(100, null), data: { direction: 'outgoing' } }), null);
 });
+
+test("a payment the payer's bank takes back opens what it paid again, newest first; once (ADR 0042)", async () => {
+  const { service, store, dec, jan } = await twoInvoices();
+  // 500 kr on December's invoice of 400 kr: 100 kr goes on to January's.
+  const p = payment(dec.total + 10_000, dec.reference.value);
+  await service.handlePaymentEvent(p);
+  assert.equal((await service.invoice(dec.id)).status, 'paid');
+  const reversed = await service.handlePaymentReversal({ id: 'pev_r', type: 'payment.reversed', paymentId: p.paymentId, market: 'SE', occurredAt: '2026-12-21T09:00:00.000Z', data: { amount: dec.total + 10_000, provider: 'autogiro', reasonCode: '02', reversedOn: '2026-12-21' } });
+  // Taken back newest first: January's 100 kr, then December's 400 kr.
+  assert.deepEqual(reversed?.allocations, [{ invoiceId: jan.id, amount: 10_000 }, { invoiceId: dec.id, amount: dec.total }]);
+  assert.deepEqual([(await service.invoice(dec.id)).status, (await service.invoice(dec.id)).open], ['open', dec.total]);
+  assert.equal((await service.invoice(jan.id)).open, jan.total);
+  const account = await service.account(dec.accountId);
+  assert.deepEqual(account.balance, { open: dec.total + jan.total, credit: 0 });
+  const e = (await store.pendingEvents(100)).find((x) => x.type === 'receipt.reversed')!;
+  assert.deepEqual([e.paymentId, e.data.accountId, e.data.amount, e.data.invoiceIds], [p.paymentId, dec.accountId, dec.total + 10_000, [jan.id, dec.id]]);
+  // Again: nothing more.
+  await service.handlePaymentReversal({ id: 'pev_r2', type: 'payment.reversed', paymentId: p.paymentId, market: 'SE', occurredAt: '2026-12-21T09:00:00.000Z', data: { amount: 1 } });
+  assert.equal((await store.pendingEvents(100)).filter((x) => x.type === 'receipt.reversed').length, 1);
+});
+
+test('a reversed payment that was never matched leaves the unmatched ones, and cannot be matched later', async () => {
+  const { service, dec } = await twoInvoices();
+  const p = payment(12_300, null);
+  await service.handlePaymentEvent(p);
+  const r = await service.handlePaymentReversal({ id: 'pev_u', type: 'payment.reversed', paymentId: p.paymentId, market: 'SE', occurredAt: '2026-12-21T09:00:00.000Z', data: { amount: 12_300, reversedOn: '2026-12-21' } });
+  assert.deepEqual([r?.accountId, r?.allocations], [undefined, []]);
+  await assert.rejects(service.matchPayment(p.paymentId, { invoiceId: dec.id }, 'clerk'), (e: unknown) => e instanceof BillingError && e.code === 'conflict' && /taken back/.test(e.message));
+});

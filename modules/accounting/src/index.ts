@@ -234,6 +234,14 @@ export function verificationFor(
         ...base(String(e.data.currency), day, `Payment matched to payer account ${String(e.data.accountId)} (${String(e.data.how)})`, 'payment', e.paymentId!),
         lines: [debit('unmatched-payments', n('amount')), credit('premium-receivable', n('amount'), { payerAccountId: String(e.data.accountId) })],
       };
+    case 'receipt.reversed': {
+      // The payer's bank took the payment back (ADR 0042): the bank pays it out, and what it settled is owed again.
+      const accountId = typeof e.data.accountId === 'string' ? e.data.accountId : undefined;
+      return {
+        ...base(String(e.data.currency), String(e.data.reversedOn ?? day), `Payment ${e.paymentId} taken back by the payer's bank${accountId ? `, payer account ${accountId}` : ''}`, 'payment', e.paymentId!),
+        lines: [accountId ? debit('premium-receivable', n('amount'), { payerAccountId: accountId }) : debit('unmatched-payments', n('amount')), credit('bank', n('amount'))],
+      };
+    }
     case 'refund.ordered':
       return {
         ...base(String(e.data.currency), day, `Credit paid back to payer account ${String(e.data.accountId)}`, 'refund', e.refundId!),

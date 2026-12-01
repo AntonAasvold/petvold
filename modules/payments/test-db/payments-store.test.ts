@@ -16,7 +16,7 @@ after(async () => {
   await pool.end();
   await admin.end();
 });
-const clean = () => admin.query('truncate payments.autogiro_report, payments.autogiro_file, payments.collection, payments.mandate, payments.payer_number_series, payments.payout_file, payments.payment_file, payments.clinic_agreement_ending, payments.clinic_agreement, payments.outbox, payments.payout_step, payments.payout, payments.payee_account, payments.payment cascade');
+const clean = () => admin.query('truncate payments.payment_reversal, payments.autogiro_report, payments.autogiro_file, payments.collection, payments.mandate, payments.payer_number_series, payments.payout_file, payments.payment_file, payments.clinic_agreement_ending, payments.clinic_agreement, payments.outbox, payments.payout_step, payments.payout, payments.payee_account, payments.payment cascade');
 
 paymentsStoreSuite('PostgresPaymentsStore', async () => {
   await clean();

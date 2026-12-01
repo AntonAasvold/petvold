@@ -3022,8 +3022,8 @@ export interface paths {
          *       account back to invoices.
          *     - the payment specification: a draw with status 0 becomes a payment with
          *       the invoice's OCR, which billing matches; 1 and 2 fail it
-         *       (collection.failed); 9 leaves it retrying. Refunds (TK77) are kept
-         *       with the report for now.
+         *       (collection.failed); 9 leaves it retrying. A refund (TK77) reverses
+         *       the draw's payment (payment.reversed): what it paid opens again.
          *     - rejected payments: the draws fail with Bankgirot's comment code.
          *     Read all or nothing. The same report again answers 200 with
          *     `duplicate` and changes nothing. A report for another bankgiro is 422.
@@ -6028,7 +6028,7 @@ export interface components {
                     unknown: number;
                 };
                 paymentIds: string[];
-                /** @description Refunds the payers' banks made of earlier draws (TK77), not yet reversed. */
+                /** @description Refunds the payers' banks made of earlier draws (TK77): the payment is reversed, and what it paid opens again. */
                 refunds: {
                     payerNumber: string;
                     originalPaymentDate: components["schemas"]["Date"];
@@ -6036,6 +6036,8 @@ export interface components {
                     reference: string;
                     refundedOn: components["schemas"]["Date"];
                     reasonCode: string;
+                    /** @description The payment it reversed (payment.reversed); omitted when Petvold has no such payment. */
+                    paymentId?: string;
                 }[];
             };
         };
