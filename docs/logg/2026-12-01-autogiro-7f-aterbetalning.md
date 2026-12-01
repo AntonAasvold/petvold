@@ -1,4 +1,4 @@
-# Autogiro, steg 7f: återbetalningar vänder inbetalningen (PR #NN)
+# Autogiro, steg 7f: återbetalningar vänder inbetalningen (PR #206)
 
 **Datum:** 2026-12-01 **ADR:** 0042, 0040 **Moduler:** `payments`, `billing`, `accounting`, `api`, `webhooks`
 

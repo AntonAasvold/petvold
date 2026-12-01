@@ -43,7 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
-| 2026-12-01 | [Autogiro, steg 7f: återbetalningar vänder inbetalningen](2026-12-01-autogiro-7f-aterbetalning.md) | #NN |
+| 2026-12-01 | [Autogiro, steg 7f: återbetalningar vänder inbetalningen](2026-12-01-autogiro-7f-aterbetalning.md) | #206 |
 | 2026-12-01 | [Autogiro, steg 7f: Bankgirots rapporter in](2026-12-01-autogiro-7f-rapporter.md) | #205 |
 | 2026-12-01 | [Autogiro, steg 7e: betalsätt och besked om dragningen](2026-12-01-autogiro-7e-betalsatt.md) | #204 |
 | 2026-12-01 | [Autogiro, steg 7e: dragningar och filen till Bankgirot](2026-12-01-autogiro-7e-filen.md) | #203 |

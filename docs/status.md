@@ -27,7 +27,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Autogiro, steg 7e (filen), PR #203: Bankgirots Autogiro-format, dragningar per faktura och filen till Bankgirot med medgivanden, dragningar och makuleringar (`/v1/autogiro-files`, `/v1/collections`, migration 0076).
 - Autogiro, steg 7e (betalsätt), PR #204: ett betalarkonto byter till autogiro med aktivt medgivande. Fakturan blir ett besked om dragningen, och `payments` drar den och makulerar vid betalning eller kreditering (migration 0077). Steg 7e är klart.
 - Autogiro, steg 7f (rapporter), PR #205: medgivandeavisering, betalningsspecifikation och avvisade betalningar läses in (`/v1/autogiro-reports`). Medgivanden blir aktiva eller upphör, och dragningar blir inbetalningar eller misslyckas (`mandate.activated`, `mandate.ended`, `collection.failed`, migration 0078).
-- Autogiro, steg 7f (återbetalning), PR #NN: TK77 vänder inbetalningen (`payment.reversed`). `billing` öppnar fakturorna igen med negativa fördelningar, och `accounting` bokför tillbaka (migration 0079). Steg 7f är klart.
+- Autogiro, steg 7f (återbetalning), PR #206: TK77 vänder inbetalningen (`payment.reversed`). `billing` öppnar fakturorna igen med negativa fördelningar, och `accounting` bokför tillbaka (migration 0079). Steg 7f är klart.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
