@@ -2999,6 +2999,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/autogiro-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reports read from Bankgirot, newest first
+         * @description Requires the permission `payments:read`, with SE in the caller's markets.
+         */
+        get: operations["listAutogiroReports"];
+        put?: never;
+        /**
+         * Read a report from Bankgirot into Autogiro
+         * @description Requires the permission `payments:import` (ADR 0042, punkt 6). One of
+         *     Bankgirot's reports in the new layout, ISO 8859-1, at most 10 MB:
+         *     - the mandate notification (AG-MEDAVI): information code 04, 05 or 42
+         *       with comment 32 makes a mandate active; another comment, or 43, rejects
+         *       it; 03, 10, 44 and 46 cancel it. A mandate that ends sends its payer
+         *       account back to invoices.
+         *     - the payment specification: a draw with status 0 becomes a payment with
+         *       the invoice's OCR, which billing matches; 1 and 2 fail it
+         *       (collection.failed); 9 leaves it retrying. Refunds (TK77) are kept
+         *       with the report for now.
+         *     - rejected payments: the draws fail with Bankgirot's comment code.
+         *     Read all or nothing. The same report again answers 200 with
+         *     `duplicate` and changes nothing. A report for another bankgiro is 422.
+         */
+        post: operations["importAutogiroReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/collections": {
         parameters: {
             query?: never;
@@ -5956,6 +5992,51 @@ export interface components {
                 code?: string;
                 at: components["schemas"]["DateTime"];
                 paymentId?: string;
+            };
+        };
+        AutogiroReportUpload: {
+            /**
+             * Format: binary
+             * @description The report, ISO 8859-1 text, at most 10 MB.
+             */
+            file: string;
+        };
+        /** @description A report from Bankgirot read in (ADR 0042). Never changes. */
+        AutogiroReport: {
+            id: string;
+            /** @enum {string} */
+            kind: "mandate-notice" | "payment-specification" | "rejected-payments";
+            writtenOn: components["schemas"]["Date"];
+            sha256: string;
+            importedBy: string;
+            importedAt: components["schemas"]["DateTime"];
+            /** @description In an answer to an upload */
+            duplicate?: boolean;
+            outcome: {
+                mandates: {
+                    activated: number;
+                    rejected: number;
+                    cancelled: number;
+                    /** @description Notices of payer numbers Petvold does not know. */
+                    unknown: number;
+                };
+                collections: {
+                    paid: number;
+                    failed: number;
+                    retrying: number;
+                    /** @description Draws Petvold does not know; one paid still becomes a payment. */
+                    unknown: number;
+                };
+                paymentIds: string[];
+                /** @description Refunds the payers' banks made of earlier draws (TK77), not yet reversed. */
+                refunds: {
+                    payerNumber: string;
+                    originalPaymentDate: components["schemas"]["Date"];
+                    amount: number;
+                    reference: string;
+                    refundedOn: components["schemas"]["Date"];
+                    reasonCode: string;
+                }[];
             };
         };
         /** @description Where a payee, a party or a clinic, is paid (ADR 0040). Never changes; new details replace the old. The number is masked but for the last four. */
@@ -12278,6 +12359,78 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             410: components["responses"]["Gone"];
+        };
+    };
+    listAutogiroReports: {
+        parameters: {
+            query?: {
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AutogiroReport"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    importAutogiroReport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["AutogiroReportUpload"];
+            };
+        };
+        responses: {
+            /** @description Read before; nothing changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutogiroReport"];
+                };
+            };
+            /** @description What the report gave */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutogiroReport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     listCollections: {

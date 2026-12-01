@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compose } from '../src/composition.ts';
 import { createApp, validatorFor, type Principal } from '../src/index.ts';
+import { writeAutogiroReport } from '@petvold/payments';
+import { eventValidator } from '../src/events-contract.ts';
 
 const NOW = '2026-12-01T10:00:00.000Z';
 
@@ -25,7 +27,13 @@ async function setup() {
     const text = await res.text();
     return { status: res.status, body: (res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text) as any, headers: res.headers };
   };
-  return { call, inst };
+  const upload = async (path: string, token: string, content: string) => {
+    const form = new FormData();
+    form.set('file', new File([Buffer.from(content, 'latin1')], 'report.txt', { type: 'text/plain' }));
+    const res = await app.request(path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'idempotency-key': `key-${String(++key).padStart(8, '0')}` }, body: form });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  return { call, inst, upload };
 }
 
 const mandate = (o: Record<string, unknown> = {}) => ({
@@ -92,4 +100,35 @@ test('the file to Bankgirot through the API: a new mandate with the personal num
   assert.equal(draws.status, 200);
   assert.ok(validatorFor('Collection')(structuredClone(draws.body.items[0])), JSON.stringify(validatorFor('Collection').errors));
   assert.deepEqual([draws.body.items[0].status, draws.body.items[0].result.code], ['failed', 'no-mandate'], 'the mandate waits for Bankgirot');
+});
+
+test("Bankgirot's reports through the API: the mandate becomes active, the draw a payment, with events that follow the contract (ADR 0042, 7f)", async () => {
+  const { call, inst, upload } = await setup();
+  const m = await call('POST', '/v1/mandates', 'clerk', mandate());
+  const payee = { customerNumber: '123456', bankgiro: '9912346' };
+  const medavi = writeAutogiroReport(payee, { kind: 'mandate-notice', writtenOn: '2026-12-01', bankgiro: '9912346', notices: [{ payerNumber: m.body.payerNumber, infoCode: '04', commentCode: '32', actionDate: '2026-12-01' }] });
+  const r = await upload('/v1/autogiro-reports', 'clerk', medavi);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.ok(validatorFor('AutogiroReport')(structuredClone(r.body)), JSON.stringify(validatorFor('AutogiroReport').errors));
+  assert.equal((await call('GET', `/v1/mandates/${m.body.id}`, 'clerk')).body.status, 'active');
+  assert.deepEqual([(await upload('/v1/autogiro-reports', 'clerk', medavi)).status], [200], 'read before');
+  assert.equal((await upload('/v1/autogiro-reports', 'accountant', medavi)).status, 403, 'reading in needs payments:import');
+
+  const d = await inst.deps.payments!.orderCollection({ sourceEventId: 'evt_1', invoiceId: 'inv_1', payerAccountId: 'bac_1', partyId: 'pty_anna', market: 'SE', currency: 'SEK', amount: 41_200, dueDate: '2026-12-26', reference: '202600000121' });
+  const spec = writeAutogiroReport(payee, {
+    kind: 'payment-specification', writtenOn: '2026-12-28', bankgiro: '9912346', refunds: [],
+    collections: [{ payerNumber: m.body.payerNumber, paymentDate: d.paymentDate, amount: d.amount, reference: d.reference, status: '0' }],
+  });
+  const paid = await upload('/v1/autogiro-reports', 'clerk', spec);
+  assert.deepEqual([paid.status, paid.body.outcome.collections.paid], [201, 1]);
+  assert.equal((await call('GET', '/v1/collections?invoiceId=inv_1', 'clerk')).body.items[0].status, 'paid');
+  assert.equal((await call('GET', '/v1/autogiro-reports', 'accountant')).body.items.length, 2);
+  // The events are public and follow asyncapi.yaml.
+  const { toCloudEvent } = await import('@petvold/webhooks');
+  for (const e of await inst.stores.payments.pendingEvents(20)) {
+    const ce = toCloudEvent({ ...e } as never);
+    if (!ce) continue;
+    const v = eventValidator(e.type);
+    assert.ok(v(ce), `${e.type}: ${JSON.stringify(v.errors)}`);
+  }
 });

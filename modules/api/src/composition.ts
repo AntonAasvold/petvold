@@ -553,14 +553,17 @@ export async function compose(config: InstallationConfig): Promise<Installation>
         name: 'payments',
         pending: (limit) => paymentsStore.pendingEvents(limit),
         deliver: async (e) => {
-          log(`[event] ${e.type} ${e.paymentId ?? e.payoutId} ${e.data.amount} ${e.data.currency}`);
+          log(`[event] ${e.type} ${e.paymentId ?? e.payoutId ?? e.mandateId ?? e.collectionId}${e.data.amount !== undefined ? ` ${e.data.amount} ${e.data.currency}` : ''}`);
           // Billing matches it to an invoice, or leaves it among the unmatched (ADR 0040).
           const received = await billing.handlePaymentEvent(e);
           if (received) log(`[billing] ${received.paymentId} ${received.status}${received.match ? ` to ${received.match.accountId}` : ''}`);
+          // A mandate that ended sends the account back to invoices (ADR 0042, punkt 6).
+          const back = await billing.handleMandateEvent(e);
+          if (back) log(`[billing] ${back.id} pays by ${back.paymentMethod}: mandate ${e.mandateId} ended`);
           const booked = await accounting.handleEvent(e);
           if (booked) log(`[accounting] ${booked.number} ${booked.text}`);
           const queued = await webhooks.enqueue({ ...e });
-          if (queued) log(`[webhook] ${e.type} ${e.paymentId ?? e.payoutId} queued for ${queued} subscription(s)`);
+          if (queued) log(`[webhook] ${e.type} ${e.paymentId ?? e.payoutId ?? e.mandateId ?? e.collectionId} queued for ${queued} subscription(s)`);
         },
         markPublished: (ids, at) => paymentsStore.markPublished(ids, at),
       }),

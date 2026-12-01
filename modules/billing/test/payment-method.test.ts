@@ -56,3 +56,15 @@ test('an invoice to an account with autogiro says so, and so does its event', as
   const e = (await store.pendingEvents(50)).find((x) => x.type === 'invoice.issued')!;
   assert.deepEqual([e.data.paymentMethod, e.data.accountId, e.data.dueDate, e.data.reference], ['autogiro', 'bac_1', '2026-12-06', inv.reference.value]);
 });
+
+test('a mandate that ended at Bankgirot sends an account with autogiro back to invoices, once', async () => {
+  const { service } = setup(true);
+  await service.handlePolicyEvent(issued);
+  await service.changePaymentMethod('bac_1', { paymentMethod: 'autogiro', reason: 'Paper mandate' }, 'clerk');
+  const ended = { id: 'pev_9', type: 'mandate.ended', mandateId: 'mnd_1', data: { payerAccountId: 'bac_1', status: 'cancelled', code: '46/02' } };
+  const a = await service.handleMandateEvent(ended);
+  assert.equal(a?.paymentMethod, 'invoice');
+  assert.match((await service.paymentMethodChanges('bac_1')).at(-1)!.reason, /mnd_1 ended at Bankgirot \(cancelled, 46\/02\)/);
+  assert.equal(await service.handleMandateEvent(ended), null, 'again: it pays by invoice already');
+  assert.equal(await service.handleMandateEvent({ ...ended, type: 'mandate.activated' }), null);
+});

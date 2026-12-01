@@ -56,3 +56,24 @@ export function collectionStatus(c: Collection, sent: ReadonlySet<string>): Coll
   if (c.result) return c.result.status;
   return sent.has(c.id) ? 'sent' : 'ordered';
 }
+
+/** A report from Bankgirot read in (ADR 0042, punkt 6). Never changes. */
+export interface AutogiroReportRecord {
+  id: string;
+  kind: 'mandate-notice' | 'payment-specification' | 'rejected-payments';
+  writtenOn: string;
+  /** SHA-256 of the file as uploaded. The same report is read once. */
+  sha256: string;
+  importedBy: string;
+  importedAt: Timestamp;
+  outcome: {
+    /** Mandates Bankgirot approved, rejected or cancelled, and notices of mandates Petvold does not know. */
+    mandates: { activated: number; rejected: number; cancelled: number; unknown: number };
+    /** Draws paid, failed or checked again, and those Petvold does not know. */
+    collections: { paid: number; failed: number; retrying: number; unknown: number };
+    /** The payments the paid draws became. */
+    paymentIds: string[];
+    /** Refunds of earlier draws (TK77), kept for the step that reverses them. */
+    refunds: { payerNumber: string; originalPaymentDate: string; amount: number; reference: string; refundedOn: string; reasonCode: string }[];
+  };
+}

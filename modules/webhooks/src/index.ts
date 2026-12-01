@@ -17,7 +17,7 @@ export type Timestamp = string;
  * and 6). Anything else in a module's event stays inside Petvold: names, notes,
  * who did it. Types are versioned: a breaking change is a new `.vN`.
  */
-export type SubjectField = 'policyId' | 'applicationId' | 'claimId' | 'animalId' | 'noticeId' | 'runId' | 'invoiceId' | 'paymentId' | 'payoutId' | 'refundId' | 'recoveryId' | 'day';
+export type SubjectField = 'policyId' | 'applicationId' | 'claimId' | 'animalId' | 'noticeId' | 'runId' | 'invoiceId' | 'paymentId' | 'payoutId' | 'refundId' | 'recoveryId' | 'mandateId' | 'collectionId' | 'day';
 
 /** A request for information (ADR 0036): what was asked for and when it is due, never the note. */
 const INFORMATION_FIELDS = ['requestId', 'recipient', 'items', 'dueDate', 'status'];
@@ -55,6 +55,9 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   // A claim's payout lowered after it was ordered, proposed for recovery, and a person's decision on it (ADR 0040, punkt 8).
   'recovery.proposed': { source: 'billing', subject: 'recoveryId', fields: ['claimId', 'policyId', 'partyId', 'accountId', 'amount', 'currency'] },
   'recovery.decided': { source: 'billing', subject: 'recoveryId', fields: ['claimId', 'policyId', 'partyId', 'accountId', 'amount', 'currency', 'outcome'] },
+  'mandate.activated': { source: 'payments', subject: 'mandateId', fields: ['partyId', 'payerAccountId', 'scheme', 'payerNumber'] },
+  'mandate.ended': { source: 'payments', subject: 'mandateId', fields: ['partyId', 'payerAccountId', 'scheme', 'status', 'code'] },
+  'collection.failed': { source: 'payments', subject: 'collectionId', fields: ['invoiceId', 'payerAccountId', 'partyId', 'amount', 'currency', 'paymentDate', 'code'] },
   'payment.succeeded': { source: 'payments', subject: 'paymentId', fields: ['direction', 'provider', 'amount', 'currency', 'reference', 'bookedOn'] },
   // A payment belongs to a payer now (ADR 0040): by its reference, or matched by a person.
   'payment.matched': { source: 'billing', subject: 'paymentId', fields: ['accountId', 'amount', 'currency', 'how', 'bookedOn', 'invoiceId'] },
@@ -95,6 +98,8 @@ export interface SourceEvent {
   payoutId?: string;
   refundId?: string;
   recoveryId?: string;
+  mandateId?: string;
+  collectionId?: string;
   /** accounting.day_closed: the day. */
   day?: string;
   market: string;

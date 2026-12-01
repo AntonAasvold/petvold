@@ -5,7 +5,7 @@
  */
 import type pg from 'pg';
 import type { Timestamp } from '@petvold/common';
-import { PayoutConflictError, type AutogiroFile, type Collection, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
+import { PayoutConflictError, type AutogiroFile, type AutogiroReportRecord, type Collection, type Mandate, type ClinicAgreement, type PaymentFile, type PayoutFile, type Payee, type PayeeAccount, type PayoutFilter, type Payment, type PaymentEvent, type PaymentFilter, type PaymentsStore, type Payout, type PayoutStatus, type PayoutStep, type PayoutView } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -131,7 +131,7 @@ export class PostgresPaymentsStore implements PaymentsStore {
 
   async pendingEvents(limit: number): Promise<PaymentEvent[]> {
     const { rows } = await this.pool.query(
-      `select seq, event_id, type, payment_id, payout_id, market, occurred_at, data from payments.outbox where published_at is null order by seq limit $1`,
+      `select seq, event_id, type, payment_id, payout_id, mandate_id, collection_id, market, occurred_at, data from payments.outbox where published_at is null order by seq limit $1`,
       [limit],
     );
     return rows.map((r) => ({
@@ -139,6 +139,8 @@ export class PostgresPaymentsStore implements PaymentsStore {
       type: r.type,
       ...(r.payment_id ? { paymentId: r.payment_id } : {}),
       ...(r.payout_id ? { payoutId: r.payout_id } : {}),
+      ...(r.mandate_id ? { mandateId: r.mandate_id } : {}),
+      ...(r.collection_id ? { collectionId: r.collection_id } : {}),
       market: r.market,
       occurredAt: iso(r.occurred_at),
       data: r.data,
@@ -301,6 +303,50 @@ export class PostgresPaymentsStore implements PaymentsStore {
   async autogiroFile(id: string): Promise<AutogiroFile | null> {
     const { rows } = await this.pool.query(`select ${AG_FILE} from payments.autogiro_file where file_id = $1`, [id]);
     return rows[0] ? agFile(rows[0]) : null;
+  }
+
+  async setMandateStatus(id: string, status: Mandate['status'], statusCode: string | undefined, events: PaymentEvent[]): Promise<void> {
+    await this.inTx(async (client) => {
+      await client.query(`update payments.mandate set status = $2, status_code = $3 where mandate_id = $1`, [id, status, statusCode ?? null]);
+      await insertEvents(client, events);
+    });
+  }
+
+  async setCollectionResult(id: string, result: NonNullable<Collection['result']>, events: PaymentEvent[]): Promise<void> {
+    await this.inTx(async (client) => {
+      const res = await client.query(`update payments.collection set result = $2 where collection_id = $1 and (result is null or result->>'status' = 'retrying')`, [id, result]);
+      if (res.rowCount !== 1) throw new PayoutConflictError(`Collection ${id} has its answer`);
+      await insertEvents(client, events);
+    });
+  }
+
+  async addAutogiroReport(r: AutogiroReportRecord): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `insert into payments.autogiro_report (report_id, kind, written_on, sha256, imported_by, imported_at, outcome) values ($1, $2, $3, $4, $5, $6, $7) on conflict (sha256) do nothing`,
+      [r.id, r.kind, r.writtenOn, r.sha256, r.importedBy, r.importedAt, r.outcome],
+    );
+    return rowCount === 1;
+  }
+
+  async autogiroReports(): Promise<AutogiroReportRecord[]> {
+    const { rows } = await this.pool.query(
+      `select report_id, kind, written_on::text as written_on, sha256, imported_by, imported_at, outcome from payments.autogiro_report order by imported_at desc, report_id collate "C" desc`,
+    );
+    return rows.map((r) => ({ id: r.report_id, kind: r.kind, writtenOn: r.written_on, sha256: r.sha256, importedBy: r.imported_by, importedAt: iso(r.imported_at), outcome: r.outcome }));
+  }
+
+  private async inTx(fn: (client: pg.PoolClient) => Promise<void>): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('begin');
+      await fn(client);
+      await client.query('commit');
+    } catch (e) {
+      await client.query('rollback');
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   async eraseAutogiroFiles(partyId: string): Promise<number> {
@@ -503,11 +549,13 @@ async function insertStep(client: pg.PoolClient, payoutId: string, seq: number, 
 
 async function insertEvents(client: pg.PoolClient, events: PaymentEvent[]) {
   for (const e of events) {
-    await client.query(`insert into payments.outbox (event_id, type, payment_id, payout_id, market, occurred_at, data) values ($1, $2, $3, $4, $5, $6, $7)`, [
+    await client.query(`insert into payments.outbox (event_id, type, payment_id, payout_id, mandate_id, collection_id, market, occurred_at, data) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [
       e.id,
       e.type,
       e.paymentId ?? null,
       e.payoutId ?? null,
+      e.mandateId ?? null,
+      e.collectionId ?? null,
       e.market,
       e.occurredAt,
       e.data,

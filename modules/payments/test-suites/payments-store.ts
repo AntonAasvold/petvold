@@ -235,6 +235,33 @@ export function paymentsStoreSuite(name: string, make: () => Promise<{ store: Pa
       assert.equal(await store.eraseAutogiroFiles('pty_anna'), 0);
       assert.deepEqual([(await store.autogiroFile('agf_1'))?.content, (await store.autogiroFile('agf_2'))?.content], [null, '01…']);
     });
+
+    test("Bankgirot's answers: a mandate's status and a draw's result with their events, and each report once (ADR 0042)", async () => {
+      const { store } = await make();
+      await store.addMandate({
+        id: 'mnd_7', partyId: 'pty_anna', payerAccountId: 'bac_1', market: 'SE', scheme: 'autogiro', payerNumber: '0000000000000018',
+        account: { clearing: '8327', account: '9417628' }, source: 'paper', signedAt: '2026-11-30T15:00:00.000Z', status: 'pending', createdAt: '2026-11-30T16:00:00.000Z', createdBy: 'clerk',
+      });
+      const at = '2026-12-02T10:00:00.000Z';
+      await store.setMandateStatus('mnd_7', 'rejected', '04/23', [{ id: 'pev_m', type: 'mandate.ended', mandateId: 'mnd_7', market: 'SE', occurredAt: at, data: { status: 'rejected' } }]);
+      assert.deepEqual([(await store.mandate('mnd_7'))?.status, (await store.mandate('mnd_7'))?.statusCode], ['rejected', '04/23']);
+      await store.addCollection({
+        id: 'col_7', invoiceId: 'inv_7', payerAccountId: 'bac_1', partyId: 'pty_anna', market: 'SE', currency: 'SEK', amount: 41_200, dueDate: '2026-12-28', paymentDate: '2026-12-28',
+        reference: '202600000121', mandateId: 'mnd_7', payerNumber: '0000000000000018', sourceEventId: 'evt_7', createdAt: at,
+      });
+      await store.setCollectionResult('col_7', { status: 'retrying', code: 'status-9', at }, []);
+      await store.setCollectionResult('col_7', { status: 'failed', code: 'status-1', at }, [{ id: 'pev_c', type: 'collection.failed', collectionId: 'col_7', market: 'SE', occurredAt: at, data: { code: 'status-1' } }]);
+      await assert.rejects(store.setCollectionResult('col_7', { status: 'paid', at }, []), PayoutConflictError, 'a final answer stays');
+      assert.deepEqual((await store.collection('col_7'))?.result, { status: 'failed', code: 'status-1', at });
+      assert.deepEqual((await store.pendingEvents(10)).map((e) => [e.type, e.mandateId ?? e.collectionId]), [['mandate.ended', 'mnd_7'], ['collection.failed', 'col_7']]);
+      const report = {
+        id: 'agr_1', kind: 'payment-specification' as const, writtenOn: '2026-12-28', sha256: 'c'.repeat(64), importedBy: 'job', importedAt: at,
+        outcome: { mandates: { activated: 0, rejected: 0, cancelled: 0, unknown: 0 }, collections: { paid: 1, failed: 0, retrying: 0, unknown: 0 }, paymentIds: ['pay_1'], refunds: [] },
+      };
+      assert.equal(await store.addAutogiroReport(report), true);
+      assert.equal(await store.addAutogiroReport({ ...report, id: 'agr_2' }), false, 'the same checksum');
+      assert.deepEqual(await store.autogiroReports(), [report]);
+    });
   });
 }
 

@@ -551,6 +551,31 @@ export class BillingService {
     return (await this.d.store.account(accountId))!;
   }
 
+  /**
+   * A mandate that ended at Bankgirot, rejected or cancelled (mandate.ended,
+   * ADR 0042, punkt 6): an account that pays by autogiro goes back to invoice,
+   * from its next invoice. Repeats and accounts that pay by invoice give nothing.
+   */
+  async handleMandateEvent(e: { id: string; type: string; mandateId?: string; data: Record<string, unknown> }): Promise<PayerAccount | null> {
+    if (e.type !== 'mandate.ended') return null;
+    const account = await this.d.store.account(String(e.data.payerAccountId));
+    if (!account || account.paymentMethod !== 'autogiro') return null;
+    const seq = (await this.d.store.paymentMethodChanges(account.id)).length + 1;
+    try {
+      await this.d.store.changePaymentMethod({
+        accountId: account.id,
+        seq,
+        paymentMethod: 'invoice',
+        reason: `The mandate ${e.mandateId} ended at Bankgirot (${e.data.status}, ${e.data.code})`,
+        changedBy: 'payments',
+        changedAt: this.d.clock.now(),
+      });
+    } catch (err) {
+      if (!(err instanceof InvoiceConflictError)) throw err;
+    }
+    return this.d.store.account(account.id);
+  }
+
   async paymentMethodChanges(accountId: string): Promise<PaymentMethodChange[]> {
     if (!(await this.d.store.account(accountId))) throw new BillingError('not_found', `Payer account ${accountId} does not exist`);
     return this.d.store.paymentMethodChanges(accountId);
