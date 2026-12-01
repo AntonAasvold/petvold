@@ -32,7 +32,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Betalsätt i back office, PR #208: betalarkontots sida byter mellan faktura och autogiro (med aktivt medgivande), och en faktura med autogiro visar sin dragning.
 - En hel kull i ett anrop, PR #209: `POST /v1/litters/{id}/policies` ger en policy per valp hos uppfödaren, i en kullgrupp med grupprabatt. Allt kontrolleras först.
 - Ändring i fel ordning, PR #210: en ändring före en senare ändring gäller fram till den, och den senare läggs om ovanpå och prissätts igen (`change.rebased`, tillägg i ADR 0006). Utan tariff ger det 409.
-- ADR 0044 föreslagen, PR #NN: självriskperioden bara med oavbrutet skydd, höjd självrisk inom en öppen period som inställning, och behandling över förnyelsen till året den började. Väntar på beslut.
+- ADR 0044 föreslagen, PR #211: självriskperioden bara med oavbrutet skydd, höjd självrisk inom en öppen period som inställning, och behandling över förnyelsen till året den började. Väntar på beslut.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
