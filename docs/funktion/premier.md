@@ -280,8 +280,24 @@ En dragning är en betalning med Autogiro för en faktura (ADR 0042). Den bestä
 
 **Exempel:** Annas faktura på 412 kr förfaller lördagen den 26 december 2026, som är annandag jul. Dragningen får betalningsdagen måndag 28 december. I nästa fil står den som en TK82-post med beloppet `000000041200` och fakturans OCR.
 
+## Bankgirots rapporter
+
+Bankgirots rapporter läses in med `POST /v1/autogiro-reports` (multipart, fältet `file`) och rättigheten `payments:import`. Rapporterna är i den nya layouten, i ISO 8859-1. En rapport läses in helt eller inte alls. Samma rapport igen ger `200` med `duplicate` och ändrar ingenting.
+
+| Rapport | Vad den gör i Petvold |
+| --- | --- |
+| Medgivandeavisering (`AG-MEDAVI`) | Informationskod 04, 05 eller 42 med kommentar 32 gör medgivandet aktivt (`mandate.activated`). En annan kommentar, eller kod 43, avvisar det. Kod 03, 10, 44 och 46 makulerar det. Ett medgivande som upphör ger `mandate.ended`, och betalarkontot går tillbaka till faktura från nästa faktura. |
+| Betalningsspecifikation | En dragning med status 0 blir en inbetalning med fakturans OCR (`payment.succeeded`), och den kopplas till fakturan som andra inbetalningar. Status 1 (täckning saknas) och 2 (koppling saknas) gör att dragningen misslyckas (`collection.failed`). Fakturan står då kvar som obetald och påminnelsen följer. Status 9 betyder att Bankgirot försöker igen, och dragningen väntar på nästa rapport. |
+| Avvisade betalningar | Dragningen misslyckas med Bankgirots kommentarskod, till exempel `rejected-01` när medgivande saknas. |
+
+- **Bankgirot:** en rapport till ett annat bankgironummer än bolagets ger `422`.
+- **Okända poster:** en dragning som går igenom men som Petvold inte känner till blir ändå en inbetalning, eftersom pengarna har kommit.
+- **Rapporterna:** `GET /v1/autogiro-reports` listar dem med vad varje rapport gav.
+
+**Exempel:** Annas medgivande står som "Väntar på Bankgirot". Nästa dag läses medgivandeaviseringen in med kod 04/32, och medgivandet blir aktivt. Ekonomiavdelningen byter hennes betalarkonto till autogiro. Den 28 december läses betalningsspecifikationen in med hennes dragning på 412 kr och status 0, och fakturan blir betald.
+
 *Inte byggt än:*
-- Svaren från Bankgirot (steg 7f): medgivanden som blir aktiva, dragningar som blir inbetalningar eller misslyckas, och återbetalningar.
+- Återbetalningar från betalarens bank (TK77). De sparas med rapporten, men vänds inte än.
 - Att byta betalsätt i back office. Det görs med API:t.
 - Meddelandet till kunden när bolaget makulerar.
 - Medgivanden från internetbanken.

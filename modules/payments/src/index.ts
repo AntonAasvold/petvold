@@ -12,8 +12,8 @@
 import { isISODate, isMarketCode, marketDate, type ISODate, type Timestamp } from '@petvold/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { CANCELLATION_REASONS, cancellationDate, mandateStatusOn, mandateView, payerNumber, type Mandate, type MandateCancellationReason, type MandateSource } from './mandates.ts';
-import { collectionStatus, type AutogiroFile, type Collection, type CollectionStatus } from './collections.ts';
-import { autogiroFile, AutogiroFileError, type AutogiroOutgoing, type AutogiroPayee } from './autogiro-file.ts';
+import { collectionStatus, type AutogiroFile, type AutogiroReportRecord, type Collection, type CollectionStatus } from './collections.ts';
+import { autogiroFile, AutogiroFileError, readAutogiroReport, type AutogiroOutgoing, type AutogiroPayee, type MandateNotice } from './autogiro-file.ts';
 import { nextSwedishBankDay } from '@petvold/common';
 import { agreementInForce, maskDetails, payeeDetailsProblem, payeeOf, payoutGate, type ClinicAgreement, type Payee, type PayeeAccount, type PayeeMethod, type Payout, type PayoutRequest, type PayoutResult, type PayoutStatus, type PayoutStep, type PayoutView } from './payouts.ts';
 export * from './payouts.ts';
@@ -177,7 +177,11 @@ export interface Payment {
 
 export interface PaymentEvent {
   id: string;
-  type: 'payment.succeeded' | 'payout.paid' | 'payout.failed';
+  type: 'payment.succeeded' | 'payout.paid' | 'payout.failed' | 'mandate.activated' | 'mandate.ended' | 'collection.failed';
+  /** mandate.*: the mandate. */
+  mandateId?: string;
+  /** collection.*: the draw. */
+  collectionId?: string;
   /** payment.succeeded: the payment. */
   paymentId?: string;
   /** payout.*: the payout. */
@@ -261,6 +265,14 @@ export interface PaymentsStore {
   autogiroFile(id: string): Promise<AutogiroFile | null>;
   /** Empties the content of the files with the party in them. The number emptied now. */
   eraseAutogiroFiles(partyId: string): Promise<number>;
+  /** Sets the mandate's status from Bankgirot, with its events, in one transaction. */
+  setMandateStatus(id: string, status: Mandate['status'], statusCode: string | undefined, events: PaymentEvent[]): Promise<void>;
+  /** Sets the draw's result, with its events. Throws PayoutConflictError if it has a final one. */
+  setCollectionResult(id: string, result: NonNullable<Collection['result']>, events: PaymentEvent[]): Promise<void>;
+  /** false, and nothing added, if a report with the same checksum is there. */
+  addAutogiroReport(r: AutogiroReportRecord): Promise<boolean>;
+  /** Newest first. */
+  autogiroReports(): Promise<AutogiroReportRecord[]>;
 }
 
 export interface PayoutFilter {
@@ -843,6 +855,118 @@ export class PaymentsService {
     return this.d.store.autogiroFiles();
   }
 
+  autogiroReports(): Promise<AutogiroReportRecord[]> {
+    return this.d.store.autogiroReports();
+  }
+
+  /**
+   * Reads a report from Bankgirot (ADR 0042, punkt 6), all of it or nothing
+   * new if read before:
+   * - the mandate notification makes mandates active, rejected or cancelled
+   * - the payment specification makes a draw that went through a payment
+   *   (payment.succeeded, which billing matches to the invoice by its OCR), one
+   *   without funds or connection failed, and one to be checked again retrying
+   * - rejected payments make their draws failed, with Bankgirot's code.
+   * Refunds (TK77) are kept with the report for the step that reverses them.
+   */
+  async importAutogiroReport(content: string, by: string): Promise<AutogiroReportRecord & { duplicate: boolean }> {
+    const payee = this.d.autogiro;
+    if (!payee) throw new PaymentsError('not_found', 'The installation has no Autogiro customer number and bankgiro number');
+    let report;
+    try {
+      report = readAutogiroReport(content);
+    } catch (err) {
+      if (err instanceof AutogiroFileError) throw new PaymentsError('validation', err.message);
+      throw err;
+    }
+    if (report.bankgiro !== payee.bankgiro.replace(/^0+/, '')) throw new PaymentsError('validation', `The report is for bankgiro ${report.bankgiro}, not the insurer's`);
+    const sha256 = createHash('sha256').update(Buffer.from(content, 'latin1')).digest('hex');
+    const earlier = (await this.d.store.autogiroReports()).find((r) => r.sha256 === sha256);
+    if (earlier) return { ...earlier, duplicate: true };
+    const now = this.d.clock.now();
+    const outcome: AutogiroReportRecord['outcome'] = { mandates: { activated: 0, rejected: 0, cancelled: 0, unknown: 0 }, collections: { paid: 0, failed: 0, retrying: 0, unknown: 0 }, paymentIds: [], refunds: [] };
+    if (report.kind === 'mandate-notice') {
+      for (const n of report.notices) outcome.mandates[await this.applyMandateNotice(n, now)]++;
+    } else {
+      if (report.kind === 'payment-specification') outcome.refunds.push(...report.refunds);
+      for (const c of report.collections) {
+        const result = await this.applyCollectionResult(c, report.kind === 'rejected-payments' ? { status: 'failed', code: `rejected-${c.commentCode}` } : c.status === '0' ? { status: 'paid' } : c.status === '9' ? { status: 'retrying', code: 'status-9' } : { status: 'failed', code: `status-${c.status}` }, now);
+        outcome.collections[result.counted]++;
+        if (result.paymentId) outcome.paymentIds.push(result.paymentId);
+      }
+    }
+    const record: AutogiroReportRecord = { id: this.d.ids.next('agr'), kind: report.kind, writtenOn: report.writtenOn, sha256, importedBy: by, importedAt: now, outcome };
+    if (!(await this.d.store.addAutogiroReport(record))) {
+      const stored = (await this.d.store.autogiroReports()).find((r) => r.sha256 === sha256)!;
+      return { ...stored, duplicate: true };
+    }
+    return { ...record, duplicate: false };
+  }
+
+  /**
+   * One notice of a mandate (TK73). Information code 04, 05 or 42 with comment
+   * code 32 approves a new one; another comment rejects it. 43 (no answer from
+   * the bank) rejects; 03, 10, 44 and 46 cancel. A mandate that ends gives
+   * mandate.ended, so billing goes back to invoices for the account.
+   */
+  private async applyMandateNotice(n: MandateNotice, now: Timestamp): Promise<'activated' | 'rejected' | 'cancelled' | 'unknown'> {
+    const all = (await this.d.store.mandates({})).filter((m) => m.payerNumber === n.payerNumber && m.scheme === 'autogiro');
+    const m = all.filter((x) => x.status !== 'rejected' && x.status !== 'cancelled').at(-1) ?? all.at(-1);
+    if (!m) return 'unknown';
+    const code = `${n.infoCode}/${n.commentCode}`;
+    const status: Mandate['status'] = ['04', '05', '42'].includes(n.infoCode) ? (n.commentCode === '32' ? 'active' : 'rejected') : n.infoCode === '43' ? 'rejected' : 'cancelled';
+    if (m.status === status) return status === 'active' ? 'activated' : status;
+    const event: PaymentEvent =
+      status === 'active'
+        ? { id: this.d.ids.next('pev'), type: 'mandate.activated', mandateId: m.id, market: m.market, occurredAt: now, data: { partyId: m.partyId, payerAccountId: m.payerAccountId, scheme: m.scheme, payerNumber: m.payerNumber } }
+        : { id: this.d.ids.next('pev'), type: 'mandate.ended', mandateId: m.id, market: m.market, occurredAt: now, data: { partyId: m.partyId, payerAccountId: m.payerAccountId, scheme: m.scheme, status, code } };
+    await this.d.store.setMandateStatus(m.id, status, status === 'active' ? undefined : code, [event]);
+    return status === 'active' ? 'activated' : status;
+  }
+
+  /**
+   * A draw's answer from Bankgirot, found by payer number, reference and day.
+   * Paid: a payment with the invoice's OCR, so billing matches it. A paid
+   * draw Petvold does not know still becomes a payment: the money came.
+   */
+  private async applyCollectionResult(
+    c: { payerNumber: string; paymentDate: string; amount: number; reference: string },
+    answer: { status: 'paid' | 'failed' | 'retrying'; code?: string },
+    now: Timestamp,
+  ): Promise<{ counted: 'paid' | 'failed' | 'retrying' | 'unknown'; paymentId?: string }> {
+    const draw = (await this.d.store.collections({})).find((x) => x.payerNumber === c.payerNumber && x.reference === c.reference && x.paymentDate === c.paymentDate);
+    let paymentId: string | undefined;
+    if (answer.status === 'paid') {
+      const payment: Payment = {
+        id: this.d.ids.next('pay'),
+        direction: 'incoming',
+        status: 'succeeded',
+        provider: 'autogiro',
+        providerRef: `${c.payerNumber}:${c.reference}:${c.paymentDate}`,
+        market: draw?.market ?? 'SE',
+        currency: draw?.currency ?? 'SEK',
+        amount: c.amount,
+        reference: c.reference,
+        bookedOn: c.paymentDate,
+        receivedAt: now,
+      };
+      const added = await this.d.store.addPayment(payment, succeeded(this.d.ids.next('pev'), payment));
+      paymentId = added ? payment.id : (await this.d.store.byProviderRef('autogiro', payment.providerRef))?.id;
+    }
+    if (!draw) return { counted: 'unknown', ...(paymentId ? { paymentId } : {}) };
+    if (draw.result && draw.result.status !== 'retrying') return { counted: draw.result.status, ...(paymentId ? { paymentId } : {}) };
+    const events: PaymentEvent[] =
+      answer.status === 'failed'
+        ? [{ id: this.d.ids.next('pev'), type: 'collection.failed', collectionId: draw.id, market: draw.market, occurredAt: now, data: { invoiceId: draw.invoiceId, payerAccountId: draw.payerAccountId, partyId: draw.partyId, amount: draw.amount, currency: draw.currency, paymentDate: draw.paymentDate, code: answer.code } }]
+        : [];
+    try {
+      await this.d.store.setCollectionResult(draw.id, { status: answer.status, ...(answer.code ? { code: answer.code } : {}), at: now, ...(paymentId ? { paymentId } : {}) }, events);
+    } catch (err) {
+      if (!(err instanceof PayoutConflictError)) throw err;
+    }
+    return { counted: answer.status, ...(paymentId ? { paymentId } : {}) };
+  }
+
   async autogiroFile(id: string): Promise<AutogiroFile> {
     const f = await this.d.store.autogiroFile(id);
     if (!f) throw new PaymentsError('not_found', `Autogiro file ${id} does not exist`);
@@ -1157,6 +1281,29 @@ export class InMemoryPaymentsStore implements PaymentsStore {
   async autogiroFile(id: string) {
     const f = this.agFiles.find((x) => x.id === id);
     return f ? structuredClone(f) : null;
+  }
+  private readonly reports: AutogiroReportRecord[] = [];
+  async setMandateStatus(id: string, status: Mandate['status'], statusCode: string | undefined, events: PaymentEvent[]) {
+    const m = this.mandateList.find((x) => x.id === id);
+    if (!m) throw new Error(`Mandate ${id} does not exist`);
+    m.status = status;
+    if (statusCode) m.statusCode = statusCode;
+    else delete m.statusCode;
+    this.outbox.push(...structuredClone(events));
+  }
+  async setCollectionResult(id: string, result: NonNullable<Collection['result']>, events: PaymentEvent[]) {
+    const c = this.collectionList.find((x) => x.id === id);
+    if (!c || (c.result && c.result.status !== 'retrying')) throw new PayoutConflictError(`Collection ${id} has its answer`);
+    c.result = structuredClone(result);
+    this.outbox.push(...structuredClone(events));
+  }
+  async addAutogiroReport(r: AutogiroReportRecord) {
+    if (this.reports.some((x) => x.sha256 === r.sha256)) return false;
+    this.reports.push(structuredClone(r));
+    return true;
+  }
+  async autogiroReports() {
+    return structuredClone([...this.reports].reverse());
   }
   async eraseAutogiroFiles(partyId: string) {
     const todo = this.agFiles.filter((f) => f.content !== null && f.partyIds.includes(partyId));

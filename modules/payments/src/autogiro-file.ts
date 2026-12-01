@@ -209,3 +209,35 @@ export function readAutogiroReport(content: string): AutogiroReport {
   if (kind === 'payment-specification') return { kind, writtenOn, bankgiro, collections, refunds };
   return { kind, writtenOn, bankgiro, collections };
 }
+
+/**
+ * A report as Bankgirot writes it, for tests and the demo's fake bank (ADR
+ * 0042): the same layout readAutogiroReport reads, one section. Not for
+ * production: Bankgirot writes the real ones.
+ */
+export function writeAutogiroReport(p: AutogiroPayee, report: AutogiroReport, writtenAt = '000000'): string {
+  const head = (content: string) => record(['01', alpha('AUTOGIRO', 20, 'layout'), blank(2), ymd(report.writtenOn), writtenAt.padEnd(12, '0').slice(0, 12), alpha(content, 20, 'content'), num(p.customerNumber, 6, 'customerNumber'), num(p.bankgiro, 10, 'bankgiro')]);
+  const bg = num(p.bankgiro, 10, 'bankgiro');
+  const lines: string[] = [];
+  if (report.kind === 'mandate-notice') {
+    lines.push(head('AG-MEDAVI'));
+    for (const n of report.notices) lines.push(record(['73', bg, num(n.payerNumber, 16, 'payerNumber'), num(0, 16, 'account'), num(0, 12, 'personalNumber'), blank(5), num(n.infoCode, 2, 'infoCode'), num(n.commentCode, 2, 'commentCode'), ymd(n.actionDate), blank(7)]));
+    lines.push(record(['09', ymd(report.writtenOn), '9900', num(report.notices.length, 7, 'count'), blank(59)]));
+  } else if (report.kind === 'payment-specification') {
+    lines.push(head('BET. SPEC & STOPP TK'));
+    const done = report.collections.filter((c) => c.status === '0');
+    for (const c of report.collections) {
+      lines.push(record(['82', ymd(c.paymentDate), '0', blank(3), blank(1), num(c.payerNumber, 16, 'payerNumber'), num(c.amount, 12, 'amount'), bg, alpha(c.reference, 16, 'reference'), blank(8), blank(2), c.status ?? '0']));
+    }
+    for (const r of report.refunds) {
+      lines.push(record(['77', ymd(r.originalPaymentDate), '0', blank(3), blank(1), num(r.payerNumber, 16, 'payerNumber'), num(r.amount, 12, 'amount'), bg, alpha(r.reference, 16, 'reference'), ymd(r.refundedOn), num(r.reasonCode, 2, 'reasonCode'), blank(1)]));
+    }
+    lines.push(record(['09', ymd(report.writtenOn), '9900', num(done.length ? 1 : 0, 6, 'deposits'), num(done.length, 12, 'payments'), num(0, 6, 'withdrawals'), num(0, 12, 'payouts'), num(report.refunds.length, 6, 'refunds'), blank(24)]));
+  } else {
+    lines.push(head('AVVISADE BET UPPDR'));
+    for (const c of report.collections) lines.push(record(['82', ymd(c.paymentDate), '0', blank(3), num(c.payerNumber, 16, 'payerNumber'), num(c.amount, 12, 'amount'), alpha(c.reference, 16, 'reference'), num(c.commentCode ?? '01', 2, 'commentCode'), blank(20)]));
+    const total = report.collections.reduce((s, c) => s + c.amount, 0);
+    lines.push(record(['09', ymd(report.writtenOn), '9900', num(0, 6, 'payouts'), num(0, 12, 'payoutTotal'), num(report.collections.length, 6, 'collections'), num(total, 12, 'collectionTotal'), blank(30)]));
+  }
+  return lines.map((l) => `${l}\r\n`).join('');
+}

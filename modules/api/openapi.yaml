@@ -4357,6 +4357,75 @@ paths:
             text/plain:
               schema: { type: string }
 
+  /v1/autogiro-reports:
+    post:
+      tags: [payments]
+      operationId: importAutogiroReport
+      x-permission: payments:import
+      summary: Read a report from Bankgirot into Autogiro
+      description: |
+        Requires the permission `payments:import` (ADR 0042, punkt 6). One of
+        Bankgirot's reports in the new layout, ISO 8859-1, at most 10 MB:
+        - the mandate notification (AG-MEDAVI): information code 04, 05 or 42
+          with comment 32 makes a mandate active; another comment, or 43, rejects
+          it; 03, 10, 44 and 46 cancel it. A mandate that ends sends its payer
+          account back to invoices.
+        - the payment specification: a draw with status 0 becomes a payment with
+          the invoice's OCR, which billing matches; 1 and 2 fail it
+          (collection.failed); 9 leaves it retrying. Refunds (TK77) are kept
+          with the report for now.
+        - rejected payments: the draws fail with Bankgirot's comment code.
+        Read all or nothing. The same report again answers 200 with
+        `duplicate` and changes nothing. A report for another bankgiro is 422.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AutogiroReportUpload' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '200':
+          description: Read before; nothing changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutogiroReport' }
+        '201':
+          description: What the report gave
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutogiroReport' }
+    get:
+      tags: [payments]
+      operationId: listAutogiroReports
+      x-permission: payments:read
+      summary: The reports read from Bankgirot, newest first
+      description: Requires the permission `payments:read`, with SE in the caller's markets.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The reports
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AutogiroReport' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/collections:
     get:
       tags: [payments]
@@ -8507,6 +8576,64 @@ components:
             code: { type: string, description: "Bankgirot's status or comment code, or no-mandate." }
             at: { $ref: '#/components/schemas/DateTime' }
             paymentId: { type: string }
+
+    AutogiroReportUpload:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary, description: 'The report, ISO 8859-1 text, at most 10 MB.' }
+
+    AutogiroReport:
+      type: object
+      additionalProperties: false
+      required: [id, kind, writtenOn, sha256, importedBy, importedAt, outcome]
+      description: A report from Bankgirot read in (ADR 0042). Never changes.
+      properties:
+        id: { type: string, pattern: '^agr_[A-Za-z0-9]+$' }
+        kind: { type: string, enum: [mandate-notice, payment-specification, rejected-payments] }
+        writtenOn: { $ref: '#/components/schemas/Date' }
+        sha256: { type: string }
+        importedBy: { type: string }
+        importedAt: { $ref: '#/components/schemas/DateTime' }
+        duplicate: { type: boolean, description: In an answer to an upload, the report was read before. }
+        outcome:
+          type: object
+          additionalProperties: false
+          required: [mandates, collections, paymentIds, refunds]
+          properties:
+            mandates:
+              type: object
+              additionalProperties: false
+              required: [activated, rejected, cancelled, unknown]
+              properties:
+                activated: { type: integer }
+                rejected: { type: integer }
+                cancelled: { type: integer }
+                unknown: { type: integer, description: Notices of payer numbers Petvold does not know. }
+            collections:
+              type: object
+              additionalProperties: false
+              required: [paid, failed, retrying, unknown]
+              properties:
+                paid: { type: integer }
+                failed: { type: integer }
+                retrying: { type: integer }
+                unknown: { type: integer, description: 'Draws Petvold does not know; one paid still becomes a payment.' }
+            paymentIds: { type: array, items: { type: string } }
+            refunds:
+              type: array
+              description: Refunds the payers' banks made of earlier draws (TK77), not yet reversed.
+              items:
+                type: object
+                additionalProperties: false
+                required: [payerNumber, originalPaymentDate, amount, reference, refundedOn, reasonCode]
+                properties:
+                  payerNumber: { type: string }
+                  originalPaymentDate: { $ref: '#/components/schemas/Date' }
+                  amount: { type: integer }
+                  reference: { type: string }
+                  refundedOn: { $ref: '#/components/schemas/Date' }
+                  reasonCode: { type: string }
 
     PayeeAccount:
       type: object

@@ -1357,6 +1357,27 @@ export function createApp(d: AppDeps) {
     });
   });
 
+  // Bankgirot's reports in (ADR 0042, punkt 6): mandate notifications, payment specifications, rejected payments.
+  app.post('/v1/autogiro-reports', async (c) => {
+    if (!seesPayment(c.get('scope'), 'SE')) return problem(c, 403, 'Not permitted', 'Autogiro is in SE, outside the caller\'s scope');
+    const length = Number(c.req.header('content-length') ?? 0);
+    if (length > MAX_PAYMENT_FILE_BYTES + 64 * 1024) return problem(c, 413, `The file is larger than ${MAX_PAYMENT_FILE_BYTES / 1024 / 1024} MB`);
+    const form = await c.req.parseBody().catch(() => null);
+    const file = form?.file;
+    if (!(file instanceof File)) return problem(c, 422, 'The request is multipart/form-data with the file in the part file');
+    if (file.size > MAX_PAYMENT_FILE_BYTES) return problem(c, 413, `The file is larger than ${MAX_PAYMENT_FILE_BYTES / 1024 / 1024} MB`);
+    // Bankgirot's files are ISO 8859-1.
+    const body = Buffer.from(await file.arrayBuffer()).toString('latin1');
+    return idempotent(c, { sha256: sha256(new TextEncoder().encode(body)) }, async () => {
+      const { duplicate, ...report } = await payments.importAutogiroReport(body, c.get('principal').subject);
+      return { status: duplicate ? 200 : 201, body: { ...report, duplicate } };
+    });
+  });
+
+  app.get('/v1/autogiro-reports', async (c) => {
+    return sendPage(c, seesPayment(c.get('scope'), 'SE') ? await payments.autogiroReports() : []);
+  });
+
   app.get('/v1/autogiro-files', async (c) => {
     const files = seesPayment(c.get('scope'), 'SE') ? await payments.autogiroFiles() : [];
     return sendPage(c, files.map(({ content, partyIds: _p, ...f }) => ({ ...f, erased: content === null })));

@@ -1,7 +1,7 @@
 /** Bankgirot's Autogiro files, checked against the positions in the technical manual (November 2021). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AutogiroFileError, autogiroClearing, autogiroFile, readAutogiroReport } from '../src/autogiro-file.ts';
+import { AutogiroFileError, autogiroClearing, autogiroFile, readAutogiroReport, writeAutogiroReport } from '../src/autogiro-file.ts';
 
 const PAYEE = { customerNumber: '123456', bankgiro: '9912346' };
 
@@ -94,4 +94,22 @@ test('anything else is refused', () => {
   assert.throws(() => readAutogiroReport('short line'), /80/);
   assert.throws(() => readAutogiroReport(opening('MEDGIVANDEREGISTER')), /Unknown report/);
   assert.throws(() => readAutogiroReport([opening('AG-MEDAVI'), rec([[1, '82']])].join('\r\n')), /unexpected record TK82/);
+});
+
+test('the report writer for tests and the demo writes what the reader reads, all three kinds', () => {
+  const reports = [
+    { kind: 'mandate-notice' as const, writtenOn: '2026-12-02', bankgiro: '9912346', notices: [{ payerNumber: '0000000000000018', infoCode: '04', commentCode: '32', actionDate: '2026-12-02' }] },
+    {
+      kind: 'payment-specification' as const,
+      writtenOn: '2026-12-28',
+      bankgiro: '9912346',
+      collections: [
+        { payerNumber: '0000000000000018', paymentDate: '2026-12-28', amount: 41_200, reference: '202600000121', status: '0' as const },
+        { payerNumber: '0000000000000026', paymentDate: '2026-12-28', amount: 30_000, reference: '202600000139', status: '1' as const },
+      ],
+      refunds: [{ payerNumber: '0000000000000042', originalPaymentDate: '2026-11-28', amount: 10_000, reference: '202600000105', refundedOn: '2026-12-15', reasonCode: '02' }],
+    },
+    { kind: 'rejected-payments' as const, writtenOn: '2026-12-02', bankgiro: '9912346', collections: [{ payerNumber: '0000000000000018', paymentDate: '2026-12-28', amount: 41_200, reference: '202600000121', commentCode: '01' }] },
+  ];
+  for (const r of reports) assert.deepEqual(readAutogiroReport(writeAutogiroReport(PAYEE, r)), r);
 });

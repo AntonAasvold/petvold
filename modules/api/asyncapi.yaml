@@ -74,6 +74,9 @@ channels:
       paymentSucceeded: { $ref: '#/components/messages/paymentSucceeded' }
       payoutPaid: { $ref: '#/components/messages/payoutPaid' }
       payoutFailed: { $ref: '#/components/messages/payoutFailed' }
+      mandateActivated: { $ref: '#/components/messages/mandateActivated' }
+      mandateEnded: { $ref: '#/components/messages/mandateEnded' }
+      collectionFailed: { $ref: '#/components/messages/collectionFailed' }
 
 operations:
   sendEvent:
@@ -129,6 +132,9 @@ operations:
       - { $ref: '#/channels/subscription/messages/paymentSucceeded' }
       - { $ref: '#/channels/subscription/messages/payoutPaid' }
       - { $ref: '#/channels/subscription/messages/payoutFailed' }
+      - { $ref: '#/channels/subscription/messages/mandateActivated' }
+      - { $ref: '#/channels/subscription/messages/mandateEnded' }
+      - { $ref: '#/channels/subscription/messages/collectionFailed' }
 
 components:
   messageTraits:
@@ -670,6 +676,42 @@ components:
             properties:
               type: { const: petvold.payout.failed.v1 }
               data: { $ref: '#/components/schemas/PayoutData' }
+    mandateActivated:
+      name: petvold.mandate.activated.v1
+      title: mandate.activated
+      summary: 'Bankgirot approved a mandate for Autogiro (ADR 0042). The payer account may now pay by autogiro.'
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.mandate.activated.v1 }
+              data: { $ref: '#/components/schemas/MandateActivatedData' }
+    mandateEnded:
+      name: petvold.mandate.ended.v1
+      title: mandate.ended
+      summary: 'Bankgirot rejected or cancelled a mandate (ADR 0042). An account that paid by autogiro pays by invoice from its next invoice.'
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.mandate.ended.v1 }
+              data: { $ref: '#/components/schemas/MandateEndedData' }
+    collectionFailed:
+      name: petvold.collection.failed.v1
+      title: collection.failed
+      summary: "A draw by Autogiro did not go through (ADR 0042): no funds, no connection, or rejected. The invoice stays open, and its reminder follows."
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.collection.failed.v1 }
+              data: { $ref: '#/components/schemas/CollectionFailedData' }
     noticeCreated:
       name: petvold.notice.created.v1
       title: notice.created
@@ -966,6 +1008,40 @@ components:
         paymentInterval: { type: string, enum: [year, half-year, quarter, month], description: 'How often the customer chose to pay (ADR 0040).' }
         applicationId: { type: string, pattern: '^app_[A-Za-z0-9]+$' }
         life: { $ref: '#/components/schemas/LifeCover' }
+    MandateActivatedData:
+      type: object
+      additionalProperties: false
+      required: [mandateId, partyId, payerAccountId, scheme, payerNumber]
+      properties:
+        mandateId: { type: string, pattern: '^mnd_[A-Za-z0-9]+$' }
+        partyId: { type: string }
+        payerAccountId: { type: string }
+        scheme: { type: string, enum: [autogiro] }
+        payerNumber: { type: string }
+    MandateEndedData:
+      type: object
+      additionalProperties: false
+      required: [mandateId, partyId, payerAccountId, scheme, status, code]
+      properties:
+        mandateId: { type: string, pattern: '^mnd_[A-Za-z0-9]+$' }
+        partyId: { type: string }
+        payerAccountId: { type: string }
+        scheme: { type: string, enum: [autogiro] }
+        status: { type: string, enum: [rejected, cancelled] }
+        code: { type: string, description: "Bankgirot's information and comment code, e.g. 46/02." }
+    CollectionFailedData:
+      type: object
+      additionalProperties: false
+      required: [collectionId, invoiceId, payerAccountId, partyId, amount, currency, paymentDate, code]
+      properties:
+        collectionId: { type: string, pattern: '^col_[A-Za-z0-9]+$' }
+        invoiceId: { type: string }
+        payerAccountId: { type: string }
+        partyId: { type: string }
+        amount: { type: integer, description: Minor units. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        paymentDate: { $ref: '#/components/schemas/Date' }
+        code: { type: string, description: "Why: status-1 no funds, status-2 no connection, rejected-NN with Bankgirot's comment code." }
     PolicyChangedData:
       type: object
       additionalProperties: false
