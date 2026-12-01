@@ -41,7 +41,7 @@ test('a mandate is registered, listed, read and cancelled through the API, maske
   const { call } = await setup();
   const res = await call('POST', '/v1/mandates', 'clerk', mandate());
   assert.equal(res.status, 201, JSON.stringify(res.body));
-  assert.ok(validatorFor('Mandate')(res.body), JSON.stringify(validatorFor('Mandate').errors));
+  assert.ok(validatorFor('Mandate')(structuredClone(res.body)), JSON.stringify(validatorFor('Mandate').errors));
   assert.deepEqual([res.body.status, res.body.payerNumber, res.body.account.account], ['pending', '0000000000000018', '***7628']);
   const list = await call('GET', '/v1/mandates?partyId=pty_anna', 'accountant');
   assert.deepEqual(list.body.items.map((m: { id: string }) => m.id), [res.body.id]);
@@ -58,7 +58,7 @@ test('a mandate is registered, listed, read and cancelled through the API, maske
   assert.equal(early.status, 422);
   const cancelled = await call('POST', `/v1/mandates/${res.body.id}/cancellations`, 'clerk', { reason: 'payer-request' });
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
-  assert.ok(validatorFor('Mandate')(cancelled.body));
+  assert.ok(validatorFor('Mandate')(structuredClone(cancelled.body)));
   assert.deepEqual([cancelled.body.status, cancelled.body.cancellation.effectiveDate], ['cancelled', '2026-12-01']);
   assert.equal((await call('POST', `/v1/mandates/${res.body.id}/cancellations`, 'clerk', { reason: 'payer-request' })).status, 409);
 });
