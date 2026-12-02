@@ -351,6 +351,12 @@ export interface DeductiblePeriod {
   /** Exclusive end date. */
   validTo: ISODate;
   openedByClaimId: string;
+  /**
+   * The stretch of unbroken cover it belongs to (ADR 0044): the policy and the
+   * first day of the cover, e.g. pol_1@2026-04-01. A period is used only in its
+   * own stretch. Omitted on periods from before: they follow the animal.
+   */
+  coverKey?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -551,6 +557,12 @@ export interface AssessmentInput {
   openDeductiblePeriod: DeductiblePeriod | null;
   /** Limit consumed before this claim, for the same policy year. */
   consumedBefore: MinorUnits;
+  /**
+   * The policy covers the claim without a break, with the same policyholder,
+   * from the first day of treatment to the last (ADR 0044). Then a treatment
+   * past the version's end, e.g. over the renewal, needs no person. Omitted: unknown.
+   */
+  coveredThroughTreatment?: boolean;
 }
 
 

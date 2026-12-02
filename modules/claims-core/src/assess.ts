@@ -137,7 +137,10 @@ export function assess(input: AssessmentInput): Assessment {
   if (policy.status !== 'active') {
     rule('POLICY_ACTIVE', 'fail', 'policy.inactive');
   } else if (policy.validTo && !dateLt(claim.treatmentTo, policy.validTo)) {
-    rule('POLICY_ACTIVE', 'review', 'policy.ends_during_treatment', { validTo: policy.validTo });
+    // The treatment goes past this version. If the policy goes on without a break, e.g. renewed, the claim
+    // belongs to the year the treatment began and needs no person (ADR 0044); otherwise a person looks.
+    if (input.coveredThroughTreatment) rule('POLICY_ACTIVE', 'pass', 'policy.continues_during_treatment', { validTo: policy.validTo });
+    else rule('POLICY_ACTIVE', 'review', 'policy.ends_during_treatment', { validTo: policy.validTo });
   } else {
     rule('POLICY_ACTIVE', 'pass', 'policy.active');
   }

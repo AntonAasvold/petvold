@@ -1048,3 +1048,19 @@ test('laid on top again, a later change keeps the life cover the earlier one set
   assert.deepEqual(await at('2026-07-01'), [2_000_000, 'standard']);
   assert.deepEqual(await at('2026-11-01'), [2_000_000, 'high']);
 });
+
+test('the unbroken cover: renewals and changes do not break it, a cancellation does (ADR 0044)', async () => {
+  const { s, issue, at } = lifeSetup('2022-06-01');
+  const p = await issue();
+  await s.change(p.id, { from: '2026-10-01', vetCare: { deductible: 'high' }, reason: 'Higher deductible' }, by);
+  at('2027-02-20T03:00:00.000Z');
+  await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
+  assert.deepEqual([await s.coverStart(p.id, '2026-05-01'), await s.coverStart(p.id, '2026-11-01'), await s.coverStart(p.id, '2027-06-01')], ['2026-04-01', '2026-04-01', '2026-04-01']);
+  assert.equal(await s.coverStart(p.id, '2026-03-01'), null, 'before the start');
+  // What was known before the renewal: no cover in the new term.
+  assert.equal(await s.coverStart(p.id, '2027-06-01', '2027-01-01T00:00:00.000Z'), null);
+  at('2027-05-01T10:00:00.000Z');
+  await s.cancel(p.id, { reason: 'need-ceased', receivedOn: '2027-05-01', effectiveDate: '2027-04-28', note: 'The dog has died.' }, by);
+  assert.equal(await s.coverStart(p.id, '2027-06-01'), null, 'cancelled');
+  assert.equal(await s.coverStart(p.id, '2027-04-20'), '2026-04-01');
+});

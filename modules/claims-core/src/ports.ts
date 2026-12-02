@@ -36,6 +36,13 @@ export interface PolicyPort {
    * knew at `knownAt` (omitted = now). null if no version applied on that date.
    */
   getPolicyAt(policyId: string, onDate: ISODate, knownAt?: Timestamp): Promise<PolicySnapshot | null>;
+  /**
+   * The first day of the unbroken cover that includes `onDate` (ADR 0044): the
+   * policy active every day since, with the same policyholder. null if it was
+   * not active that day. Omitted: the deductible period follows the animal, and
+   * a treatment past a version's end goes to a person, as before.
+   */
+  coverStart?(policyId: string, onDate: ISODate, knownAt?: Timestamp): Promise<ISODate | null>;
 }
 
 /** The product's claims rules (ADR 0021). Implemented by the decisioning module, or statically in tests. */
@@ -75,6 +82,8 @@ export interface ClaimsStore {
     diagnosisGroup: string,
     onDate: ISODate,
     excludeClaimId?: string,
+    /** Only a period of this stretch of unbroken cover, or one from before ADR 0044 without a key. */
+    coverKey?: string,
   ): Promise<DeductiblePeriod | null>;
 
   /**

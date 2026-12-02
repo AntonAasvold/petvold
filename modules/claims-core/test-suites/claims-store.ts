@@ -467,6 +467,20 @@ export function claimsStoreSuite(name: string, factory: StoreFactory): void {
       assert.equal(await store.findDeductiblePeriod('ani_suite', 'mag-tarm', '2026-11-01'), null);
     });
 
+    it('periods of different stretches of cover may overlap, and each is found only in its own; one without a key everywhere (ADR 0044)', async (store) => {
+      await save(store, claim('clm_a'));
+      await save(store, claim('clm_b'));
+      await save(store, claim('clm_c'));
+      const a = { ...period('dp_a', 'clm_a', '2026-10-01', '2027-02-03'), coverKey: 'pol_1@2026-04-01' };
+      const b = { ...period('dp_b', 'clm_b', '2026-12-01', '2027-04-05'), coverKey: 'pol_1@2026-11-15' };
+      await store.commitDecision(commit(decision('clm_a', 1, 0), [], a));
+      await store.commitDecision(commit(decision('clm_b', 1, 0), [], b));
+      assert.deepEqual(await store.findDeductiblePeriod('ani_suite', 'ora', '2026-12-10', undefined, 'pol_1@2026-11-15'), b);
+      assert.deepEqual(await store.findDeductiblePeriod('ani_suite', 'ora', '2026-12-10', undefined, 'pol_1@2026-04-01'), a);
+      assert.equal(await store.findDeductiblePeriod('ani_suite', 'ora', '2026-12-10', undefined, 'pol_2@2026-12-01'), null);
+      await assert.rejects(store.commitDecision(commit(decision('clm_c', 1, 0), [], { ...period('dp_c', 'clm_c', '2027-01-01', '2027-03-01'), coverKey: 'pol_1@2026-11-15' })), /clash/);
+    });
+
     it('periods opened by the claim itself can be excluded', async (store) => {
       await save(store, claim('clm_a'));
       await store.commitDecision(commit(decision('clm_a', 1, 0), [], period('dp_a', 'clm_a', '2026-10-01', '2027-02-03')));

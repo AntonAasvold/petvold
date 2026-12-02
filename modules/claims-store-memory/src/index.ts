@@ -150,14 +150,16 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
     return structuredClone([first, ...(this.corrections.get(claimId) ?? []).map((x) => ({ revision: x.correction.revision, data: x.data, correction: x.correction }))]);
   }
 
-  async findDeductiblePeriod(animalId: string, group: string, onDate: ISODate, excludeClaimId?: string) {
+  async findDeductiblePeriod(animalId: string, group: string, onDate: ISODate, excludeClaimId?: string, coverKey?: string) {
     const hit = this.periods.find(
       (p) =>
         p.animalId === animalId &&
         p.diagnosisGroup === group &&
         p.validFrom <= onDate &&
         onDate < p.validTo &&
-        p.openedByClaimId !== excludeClaimId,
+        p.openedByClaimId !== excludeClaimId &&
+        // A period of another stretch of cover does not count; one from before ADR 0044 has no key and does.
+        (!coverKey || !p.coverKey || p.coverKey === coverKey),
     );
     return hit ? { ...hit } : null;
   }
@@ -295,6 +297,7 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
         (p) =>
           p.animalId === deductiblePeriod.animalId &&
           p.diagnosisGroup === deductiblePeriod.diagnosisGroup &&
+          (p.coverKey ?? '') === (deductiblePeriod.coverKey ?? '') &&
           p.validFrom < deductiblePeriod.validTo &&
           deductiblePeriod.validFrom < p.validTo,
       );
