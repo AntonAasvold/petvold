@@ -82,7 +82,7 @@ Varje bedömning prövar reglerna i denna ordning och visar resultatet för var 
 | `POLICY_FOUND` | Finns en policy som gällde behandlingsdagen? | Ingen policy gällde | |
 | `MARKET_CURRENCY` | Samma marknad och valuta på skadan och policyn | Olika marknad eller valuta | |
 | `ANIMAL_MATCHES` | Skadan gäller det försäkrade djuret | Annat djur | |
-| `POLICY_ACTIVE` | Policyn är aktiv | Policyn är uppsagd | Policyn upphör under behandlingen |
+| `POLICY_ACTIVE` | Policyn är aktiv. Fortsätter behandlingen efter versionens slut, till exempel över förnyelsen, är regeln uppfylld om skyddet fortsätter utan uppehåll och med samma försäkringstagare (`policy.continues_during_treatment`, ADR 0044). Skadan hör då till året behandlingen började. | Policyn är uppsagd | Policyn upphör under behandlingen |
 | `COVERAGE` | Policyn har momentet veterinärvård | Momentet saknas | |
 | `WAITING_PERIOD` | Karenstiden från första tecknandet har passerat | Behandlingen började under karenstiden | |
 | `DIAGNOSIS_KNOWN` | Diagnosen finns i produktens diagnosgrupper | | Okänd diagnos |

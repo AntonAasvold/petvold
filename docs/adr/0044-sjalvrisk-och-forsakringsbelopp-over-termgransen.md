@@ -1,7 +1,7 @@
 # 0044. Självriskperiod och försäkringsbelopp över termgränsen
 
-- Status: Föreslagen
-- Datum: 2026-12-01
+- Status: Beslutad
+- Datum: 2026-12-01, beslutad 2026-12-02
 
 ## Sammanhang
 
@@ -22,6 +22,8 @@ En öppen självriskperiod används för en ny skada bara när alla dessa gälle
 
 Annars öppnar skadan en ny period. Den gamla perioden ändras aldrig. Den räknas bara inte längre för djuret, och de två perioderna får överlappa i tid för samma djur.
 
+*Byggt så (T1):* policymodulen ger första dagen för det obrutna skyddet (`coverStart`). Perioden får nyckeln `policy@första dagen` (`coverKey`), och bara perioder med samma nyckel hittas eller hindras från att överlappa. En period från före beslutet saknar nyckel och följer djuret som förut.
+
 **Förnyelser** bryter inte skyddet, eftersom policyn är densamma och aktiv utan uppehåll. `periodEndsAtRenewal` styr som förut om perioden slutar vid förnyelsen.
 
 ### 2. Höjd fast självrisk inom en öppen period: en inställning per produkt
@@ -36,7 +38,7 @@ Produktens självrisk får inställningen `deductible.raiseInOpenPeriod`:
 ### 3. En behandling över förnyelsen hör till året den började
 
 - **En skada vars behandling börjar före förnyelsen** och slutar efter belastar försäkringsåret då behandlingen **började**. Den bedöms med det årets villkor och försäkringsbelopp.
-- **Fortsätter policyn utan uppehåll** efter förnyelsen ger regeln `POLICY_ACTIVE` godkänt (`policy.renewed_during_treatment`), och skadan kan regleras automatiskt.
+- **Fortsätter policyn utan uppehåll** efter förnyelsen, eller efter en ändring, ger regeln `POLICY_ACTIVE` godkänt (`policy.continues_during_treatment`), och skadan kan regleras automatiskt.
 - **Upphör policyn under behandlingen** ger regeln som i dag granskning (`policy.ends_during_treatment`).
 - **Fakturan delas inte** på två år. Behövs det kan handläggaren registrera två skador.
 
@@ -47,7 +49,7 @@ Det här är Petvolds förval. Ett bolag med en annan regel får en inställning
 | Steg | Innehåll |
 | --- | --- |
 | **T1** | Perioden bara med oavbrutet skydd: `PolicyPort` får en kontroll av obrutet skydd med samma försäkringstagare, och tjänsten bortser från en period som inte uppfyller den. Överlappande perioder tillåts i lagret. |
-| **T2** | En behandling över förnyelsen hör till året den började, med `policy.renewed_during_treatment` |
+| **T2** | En behandling över förnyelsen hör till året den började, med `policy.continues_during_treatment` |
 | **T3** | `deductible.raiseInOpenPeriod` i katalogen och i beräkningen, med steget i förklaringen |
 
 ## Konsekvenser

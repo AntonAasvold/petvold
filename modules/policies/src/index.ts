@@ -937,6 +937,24 @@ export class PolicyService implements PolicyPort {
   }
 
   /** The claims engine's PolicyPort: the policy on the date, as known at `knownAt`. */
+  /**
+   * The first day of the unbroken cover that includes the day (ADR 0044): the
+   * policy active every day since, with the same policyholder, as known at
+   * `knownAt` (omitted: now). Renewals and changes do not break it; a
+   * cancellation, a gap or a new policyholder does. null if not active that day.
+   */
+  async coverStart(policyId: string, onDate: ISODate, knownAt?: Timestamp): Promise<ISODate | null> {
+    const all = await this.d.store.history(policyId).catch(() => [] as PolicyVersion[]);
+    const known = all.filter((v) => v.status === 'active' && (knownAt ? v.sysFrom <= knownAt && (!v.sysTo || knownAt < v.sysTo) : !v.sysTo));
+    let cur = known.find((v) => v.validFrom <= onDate && onDate < v.validTo);
+    if (!cur) return null;
+    for (;;) {
+      const prev = known.find((v) => v.validTo === cur!.validFrom && v.policyholderPartyId === cur!.policyholderPartyId);
+      if (!prev) return cur.validFrom;
+      cur = prev;
+    }
+  }
+
   async getPolicyAt(policyId: string, onDate: ISODate, knownAt?: Timestamp): Promise<PolicySnapshot | null> {
     const p = await this.d.store.get(policyId);
     if (!p) return null;

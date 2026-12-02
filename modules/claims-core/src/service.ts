@@ -200,6 +200,8 @@ export interface ClaimsServiceDeps {
 interface Assessed {
   assessment: Assessment;
   input: AssessmentInput;
+  /** The stretch of unbroken cover the claim began in (ADR 0044), for a period it opens. */
+  coverKey?: string;
 }
 
 /** How a decision came about: the motivation when it deviates, whether a person judged it, and the review it answers. */
@@ -969,24 +971,30 @@ export class ClaimsService {
     }
     const group = rules.diagnosisGroups[claim.diagnosisCode] ?? null;
     const scope = policy ? deductibleScope(claim, policy, group) : null;
+    // The stretch of unbroken cover the treatment began in, and whether it lasts to its end (ADR 0044).
+    const coverStart = policy && this.d.policies.coverStart ? await this.d.policies.coverStart(claim.policyId, claim.treatmentFrom, knownAt) : null;
+    const coverKey = coverStart ? `${claim.policyId}@${coverStart}` : undefined;
+    const coveredThroughTreatment =
+      coverStart && claim.treatmentTo > claim.treatmentFrom ? (await this.d.policies.coverStart!(claim.policyId, claim.treatmentTo, knownAt)) === coverStart : undefined;
     const openDeductiblePeriod = scope
-      ? await this.d.store.findDeductiblePeriod(claim.animalId, scope.diagnosisGroup, claim.treatmentFrom, ownClaimId)
+      ? await this.d.store.findDeductiblePeriod(claim.animalId, scope.diagnosisGroup, claim.treatmentFrom, ownClaimId, coverKey)
       : null;
     // A life claim uses nothing of the vet care annual limit (ADR 0043).
     const consumedBefore = policy && claim.kind !== 'life' ? await this.d.store.getConsumed(limitKey(claim.animalId, policy), ownClaimId) : 0;
     // The revision is not something the rules read: leaving it out keeps the inputHash of an unchanged basis.
     const { revision: _revision, ...assessed } = claim;
-    const input: AssessmentInput = { claim: assessed, policy, rules, openDeductiblePeriod, consumedBefore };
-    return { assessment: assess(input), input };
+    const input: AssessmentInput = { claim: assessed, policy, rules, openDeductiblePeriod, consumedBefore, ...(coveredThroughTreatment !== undefined ? { coveredThroughTreatment } : {}) };
+    return { assessment: assess(input), input, ...(coverKey ? { coverKey } : {}) };
   }
 
   private async commit(
     claim: Claim,
-    { assessment, input }: Assessed,
+    assessed: Assessed,
     action: 'accept' | 'reject',
     decidedBy: string,
     motivation: Motivation,
   ): Promise<ClaimDecision> {
+    const { assessment, input } = assessed;
     const prev = await this.latestDecision(claim.id);
     const now = this.d.clock.now();
     const { outcome, payout } = decisionAmounts(assessment, action);
@@ -1070,7 +1078,7 @@ export class ClaimsService {
     const calc = assessment.calculation;
     const scope = policy ? deductibleScope(claim, policy, assessment.diagnosisGroup) : null;
     if (outcome !== 'rejected' && calc?.opensDeductiblePeriod && scope) {
-      deductiblePeriod = { id: this.d.ids.next('dp'), animalId: claim.animalId, ...scope, openedByClaimId: claim.id };
+      deductiblePeriod = { id: this.d.ids.next('dp'), animalId: claim.animalId, ...scope, openedByClaimId: claim.id, ...(assessed.coverKey ? { coverKey: assessed.coverKey } : {}) };
     }
 
     const events: ClaimsEvent[] = [{ type: 'claim.decided', occurredAt: now, decision }];

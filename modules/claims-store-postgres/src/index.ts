@@ -372,14 +372,18 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
     diagnosisGroup: string,
     onDate: ISODate,
     excludeClaimId?: string,
+    coverKey?: string,
   ): Promise<DeductiblePeriod | null> {
+    // A period of another stretch of cover does not count; one from before ADR 0044 has no key and does.
     const { rows } = await this.pool.query(
-      `select id, animal_id, diagnosis_group, lower(valid) as valid_from, upper(valid) as valid_to, opened_by_claim_id
+      `select id, animal_id, diagnosis_group, lower(valid) as valid_from, upper(valid) as valid_to, opened_by_claim_id, cover_key
        from claims.deductible_period
        where animal_id = $1 and diagnosis_group = $2 and valid @> $3::date
          and ($4::text is null or opened_by_claim_id <> $4)
+         and ($5::text is null or cover_key is null or cover_key = $5)
+       order by cover_key nulls last
        limit 1`,
-      [animalId, diagnosisGroup, onDate, excludeClaimId ?? null],
+      [animalId, diagnosisGroup, onDate, excludeClaimId ?? null, coverKey ?? null],
     );
     const p = rows[0];
     return p
@@ -390,6 +394,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
           validFrom: p.valid_from,
           validTo: p.valid_to,
           openedByClaimId: p.opened_by_claim_id,
+          ...(p.cover_key ? { coverKey: p.cover_key } : {}),
         }
       : null;
   }
@@ -590,9 +595,9 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       await db.query(`delete from claims.deductible_period where opened_by_claim_id = $1`, [d.claimId]);
       if (p) {
         await db.query(
-          `insert into claims.deductible_period (id, animal_id, diagnosis_group, valid, opened_by_claim_id)
-           values ($1, $2, $3, daterange($4::date, $5::date, '[)'), $6)`,
-          [p.id, p.animalId, p.diagnosisGroup, p.validFrom, p.validTo, p.openedByClaimId],
+          `insert into claims.deductible_period (id, animal_id, diagnosis_group, valid, opened_by_claim_id, cover_key)
+           values ($1, $2, $3, daterange($4::date, $5::date, '[)'), $6, $7)`,
+          [p.id, p.animalId, p.diagnosisGroup, p.validFrom, p.validTo, p.openedByClaimId, p.coverKey ?? null],
         );
       }
       await insertEvents(db, events);

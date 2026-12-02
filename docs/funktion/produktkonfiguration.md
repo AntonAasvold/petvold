@@ -64,7 +64,9 @@ Exempel: Bella behandlas för öroninflammation 1 februari 2027, och en period �
 - **Den rörliga självrisken räknas alltid per skada** med de villkor som gäller på behandlingsdagen.
 - **Försäkringsbeloppet börjar alltid om** vid förnyelsen, oavsett inställningen.
 
-*(Planerat, M3: perioden ska bara fortsätta så länge skyddet är oavbrutet, alltså genom förnyelser men inte över ett avslut, ett uppehåll eller en ny ägare. I dag är perioden knuten till djuret.)*
+- **Perioden fortsätter bara med oavbrutet skydd** (ADR 0044): genom förnyelser och ändringar, men inte över ett avslut, ett uppehåll eller en ny ägare som tagit över policyn. Efter något av dem öppnar nästa skada en ny period med en ny fast självrisk. En period från före 2026-12-02 följer djuret som förut.
+
+**Exempel:** Bella behandlas för öroninflammation 4 juni, och perioden gäller 125 dagar. 15 augusti säljs Bella, och den nya ägaren tar över policyn. 1 september kommer hon tillbaka med samma diagnos. Perioden från juni gällde den förra ägaren, så den nya ägaren betalar en fast självrisk på 2 000 kr.
 
 ### Rörlig självrisk efter ålder
 
