@@ -17,6 +17,8 @@ export interface CalculationLike {
   remainingBefore: number;
   payout: number;
   cappedByLimit: boolean;
+  /** Of deductibleFixed, the raise at the renewal within an open period (ADR 0044). */
+  deductibleRaise?: number;
   /** A life claim (ADR 0043): the sum, the age and the share paid. */
   life?: { sum: number; ageYears: number; valueBp: number };
 }
@@ -55,7 +57,7 @@ export function waterfallSteps(c: CalculationLike): Step[] {
   };
   minus('nonReimbursable', c.nonReimbursable);
   minus('vatExcluded', c.vatExcluded);
-  minus('deductibleFixed', c.deductibleFixed, { opensPeriod: c.opensDeductiblePeriod });
+  minus('deductibleFixed', c.deductibleFixed, { opensPeriod: c.opensDeductiblePeriod, ...(c.deductibleRaise ? { raise: true } : {}) });
   minus('deductibleVariable', c.deductibleVariable, { percent: c.deductibleVariableBp / 100 });
   if (c.cappedByLimit) minus('limit', c.payableBeforeLimit - c.payout, { remaining: c.remainingBefore });
   steps.push({ key: 'payout', kind: 'result', amount: c.payout, from: 0, to: pct(c.payout, c.billed), params: {} });

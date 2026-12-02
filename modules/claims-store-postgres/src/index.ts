@@ -367,6 +367,11 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
     };
   }
 
+  async raisePaid(openedByClaimId: string, excludeClaimId?: string): Promise<boolean> {
+    const { rows } = await this.pool.query(`select 1 from claims.deductible_raise where opened_by_claim_id = $1 and ($2::text is null or claim_id <> $2) limit 1`, [openedByClaimId, excludeClaimId ?? null]);
+    return rows.length > 0;
+  }
+
   async findDeductiblePeriod(
     animalId: string,
     diagnosisGroup: string,
@@ -376,7 +381,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
   ): Promise<DeductiblePeriod | null> {
     // A period of another stretch of cover does not count; one from before ADR 0044 has no key and does.
     const { rows } = await this.pool.query(
-      `select id, animal_id, diagnosis_group, lower(valid) as valid_from, upper(valid) as valid_to, opened_by_claim_id, cover_key
+      `select id, animal_id, diagnosis_group, lower(valid) as valid_from, upper(valid) as valid_to, opened_by_claim_id, cover_key, fixed_amount
        from claims.deductible_period
        where animal_id = $1 and diagnosis_group = $2 and valid @> $3::date
          and ($4::text is null or opened_by_claim_id <> $4)
@@ -395,6 +400,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
           validTo: p.valid_to,
           openedByClaimId: p.opened_by_claim_id,
           ...(p.cover_key ? { coverKey: p.cover_key } : {}),
+          ...(p.fixed_amount !== null && p.fixed_amount !== undefined ? { fixed: Number(p.fixed_amount) } : {}),
         }
       : null;
   }
@@ -538,7 +544,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       : null;
   }
 
-  async commitDecision({ decision: d, journals, deductiblePeriod: p, evidence, events, closesReviewRequestId, closesProposalId }: DecisionCommit): Promise<void> {
+  async commitDecision({ decision: d, journals, deductiblePeriod: p, deductibleRaise, evidence, events, closesReviewRequestId, closesProposalId }: DecisionCommit): Promise<void> {
     if (evidence.decisionId !== d.id) throw new Error(`Evidence for ${evidence.decisionId} given with decision ${d.id}`);
     await this.tx(async (db) => {
       const a = d.assessment;
@@ -593,11 +599,16 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       );
       await insertJournals(db, journals);
       await db.query(`delete from claims.deductible_period where opened_by_claim_id = $1`, [d.claimId]);
+      // A new decision replaces the claim's raise of the fixed deductible, as its period (ADR 0044).
+      await db.query(`delete from claims.deductible_raise where claim_id = $1`, [d.claimId]);
+      if (deductibleRaise) {
+        await db.query(`insert into claims.deductible_raise (claim_id, opened_by_claim_id, amount) values ($1, $2, $3)`, [d.claimId, deductibleRaise.openedByClaimId, deductibleRaise.amount]);
+      }
       if (p) {
         await db.query(
-          `insert into claims.deductible_period (id, animal_id, diagnosis_group, valid, opened_by_claim_id, cover_key)
-           values ($1, $2, $3, daterange($4::date, $5::date, '[)'), $6, $7)`,
-          [p.id, p.animalId, p.diagnosisGroup, p.validFrom, p.validTo, p.openedByClaimId, p.coverKey ?? null],
+          `insert into claims.deductible_period (id, animal_id, diagnosis_group, valid, opened_by_claim_id, cover_key, fixed_amount)
+           values ($1, $2, $3, daterange($4::date, $5::date, '[)'), $6, $7, $8)`,
+          [p.id, p.animalId, p.diagnosisGroup, p.validFrom, p.validTo, p.openedByClaimId, p.coverKey ?? null, p.fixed ?? null],
         );
       }
       await insertEvents(db, events);

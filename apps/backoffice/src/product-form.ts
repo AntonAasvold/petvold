@@ -18,6 +18,8 @@ export interface DeductibleForm {
   fixedPer: 'period' | 'claim' | 'policy_year';
   periodDays: string;
   periodEndsAtRenewal: boolean;
+  /** A raise at the renewal applies in an open period too: the difference, once (ADR 0044). */
+  raiseInOpenPeriod: boolean;
   /** In per cent as typed, e.g. "25". */
   variable: string;
   /** Higher variable deductible by age, e.g. "8: 35; 10: 45" (age in years: per cent). */
@@ -107,6 +109,7 @@ export function productFormFrom(c: Content): ProductForm {
       fixedPer: d.terms?.fixedPer ?? 'period',
       periodDays: d.terms?.periodDays !== undefined ? String(d.terms.periodDays) : '',
       periodEndsAtRenewal: !!d.terms?.periodEndsAtRenewal,
+      raiseInOpenPeriod: !!d.terms?.raiseInOpenPeriod,
       variable: d.terms?.variableBp !== undefined ? percent(d.terms.variableBp) : '',
       byAge: (d.terms?.variableBpByAge ?? []).map((s: { fromAgeYears: number; bp: number }) => `${s.fromAgeYears}: ${percent(s.bp)}`).join('; '),
     })),
@@ -171,7 +174,7 @@ function lifeProblems(l: LifeForm, currency: string): string[] {
   return out;
 }
 
-export const emptyDeductible = (): DeductibleForm => ({ code: '', labels: {}, fixed: '', fixedPer: 'period', periodDays: '', periodEndsAtRenewal: false, variable: '', byAge: '' });
+export const emptyDeductible = (): DeductibleForm => ({ code: '', labels: {}, fixed: '', fixedPer: 'period', periodDays: '', periodEndsAtRenewal: false, raiseInOpenPeriod: false, variable: '', byAge: '' });
 
 function byAgeOf(text: string): { fromAgeYears: number; bp: number }[] | null {
   const parts = text.split(';').map((x) => x.trim()).filter(Boolean);
@@ -246,6 +249,7 @@ export function productContentFrom(f: ProductForm, base: Content = {}): Content 
             fixedPer: d.fixedPer,
             ...(d.fixedPer === 'period' ? { periodDays: intOf(d.periodDays) } : {}),
             ...(d.fixedPer === 'period' && d.periodEndsAtRenewal ? { periodEndsAtRenewal: true } : {}),
+            ...(d.fixedPer === 'period' && d.raiseInOpenPeriod ? { raiseInOpenPeriod: true } : {}),
             variableBp: bpOf(d.variable),
             ...(byAge.length ? { variableBpByAge: byAge } : {}),
           },

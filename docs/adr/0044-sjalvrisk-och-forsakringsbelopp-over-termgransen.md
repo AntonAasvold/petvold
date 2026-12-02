@@ -35,6 +35,8 @@ Produktens självrisk får inställningen `deductible.raiseInOpenPeriod`:
 | `false` (förval) | Som i dag: perioden behåller villkoren den öppnades med |
 | `true` | En skada i perioden med första behandlingsdag efter förnyelsen betalar skillnaden mellan den nya och den gamla fasta självrisken, en gång per period. Det är så Petvold läser Svedeas villkor. En sänkning ger ingenting tillbaka. |
 
+*Byggt så (T3):* perioden sparar den fasta självrisk den öppnades med (`fixed`). Den skada som betalar mellanskillnaden sparas i `claims.deductible_raise` med perioden den gäller, så att mellanskillnaden tas ut en gång. Ett nytt beslut om skadan ersätter den, som perioden. Beräkningen har `deductibleRaise`, och förklaringen har steget `deductible_raise`.
+
 ### 3. En behandling över förnyelsen hör till året den började
 
 - **En skada vars behandling börjar före förnyelsen** och slutar efter belastar försäkringsåret då behandlingen **började**. Den bedöms med det årets villkor och försäkringsbelopp.

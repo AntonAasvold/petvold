@@ -20,6 +20,7 @@ export type ExplanationStepCode =
   | 'vat_excluded'
   | 'deductible_fixed'
   | 'deductible_fixed_in_period'
+  | 'deductible_raise'
   | 'deductible_variable'
   | 'limit_capped'
   | 'life_sum'
@@ -149,7 +150,9 @@ function steps(d: ClaimDecision, evidence: DecisionEvidence | null): Explanation
   if (c.nonReimbursable > 0) add('non_reimbursable', -c.nonReimbursable);
   if (c.vatExcluded > 0) add('vat_excluded', -c.vatExcluded);
   const period = evidence?.input.openDeductiblePeriod;
-  if (c.deductibleFixed > 0) add('deductible_fixed', -c.deductibleFixed);
+  // A raise of the fixed deductible within the open period (ADR 0044): the difference, not the whole.
+  if (c.deductibleRaise && period) add('deductible_raise', -c.deductibleRaise, { validFrom: period.validFrom, validTo: period.validTo });
+  else if (c.deductibleFixed > 0) add('deductible_fixed', -c.deductibleFixed);
   else if (!c.opensDeductiblePeriod && period) {
     add('deductible_fixed_in_period', 0, { validFrom: period.validFrom, validTo: period.validTo });
   }

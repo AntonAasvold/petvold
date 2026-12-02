@@ -246,6 +246,13 @@ export interface DeductibleTerms {
    * The terms in force when the period opens decide its end.
    */
   periodEndsAtRenewal?: boolean;
+  /**
+   * Only for fixedPer 'period' (ADR 0044). false (default): a period keeps the
+   * fixed deductible it opened with. true: a fixed deductible raised at the
+   * renewal applies from it within an open period too: the first claim after
+   * the renewal in the period pays the difference, once per period.
+   */
+  raiseInOpenPeriod?: boolean;
   /** Variable deductible in basis points: 2500 = 25 %. */
   variableBp: number;
   /** Higher variable deductible from a given age; the highest applicable step wins. */
@@ -357,6 +364,8 @@ export interface DeductiblePeriod {
    * own stretch. Omitted on periods from before: they follow the animal.
    */
   coverKey?: string;
+  /** The fixed deductible the period opened with. Omitted on periods from before ADR 0044, T3. */
+  fixed?: MinorUnits;
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +417,8 @@ export interface Calculation {
   /** What the customer pays themselves of the billed amount. */
   customerShare: MinorUnits;
   cappedByLimit: boolean;
+  /** Of deductibleFixed, the raise at the renewal paid within an open period (ADR 0044). */
+  deductibleRaise?: MinorUnits;
   /** For a life claim (ADR 0043): the sum, the animal's age on the day it died, and the share of the sum paid. The other fields are then zero, except payout. */
   life?: { sum: MinorUnits; ageYears: number; valueBp: number };
 }
@@ -563,6 +574,8 @@ export interface AssessmentInput {
    * past the version's end, e.g. over the renewal, needs no person. Omitted: unknown.
    */
   coveredThroughTreatment?: boolean;
+  /** Another claim has paid the raise of the fixed deductible in the open period (ADR 0044). */
+  raisePaidInPeriod?: boolean;
 }
 
 

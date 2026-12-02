@@ -112,3 +112,14 @@ test('life cover as fields: off removes it, on needs sums, ages and a share by a
   assert.deepEqual(productFormProblems({ ...f, life: { ...f.life, endsAtAgeYears: '6', valueByAge: '6: 75' } }), ['product.badLifeAges', 'product.badLifeValue']);
   assert.deepEqual([lifeValueOf('0: 75; 6: 100'), lifeValueOf('0: 100; 6: 75; 6: 50'), breedAgesOf('x: 0')], [null, null, null]);
 });
+
+test('a raise at renewal in an open period is a setting of a period deductible (ADR 0044)', async () => {
+  const { productFormFrom, productContentFrom, emptyDeductible } = await import('../src/product-form.ts');
+  const content = { market: 'SE', currency: 'SEK', species: ['dog'], names: { sv: 'Hund' }, ruleSeries: 'SE-HUND', vetCare: { annualLimits: [6_000_000], defaultAnnualLimit: 6_000_000, deductibles: [{ code: 'standard', labels: { sv: 'Standard' }, terms: { fixed: 200_000, fixedPer: 'period', periodDays: 125, raiseInOpenPeriod: true, variableBp: 2_500 } }], defaultDeductible: 'standard', waitingPeriodDays: 30 } };
+  const f = productFormFrom(content);
+  assert.equal(f.deductibles[0]!.raiseInOpenPeriod, true);
+  assert.equal(productContentFrom(f, content).vetCare.deductibles[0].terms.raiseInOpenPeriod, true);
+  const perClaim = { ...f, deductibles: [{ ...f.deductibles[0]!, fixedPer: 'claim' as const }] };
+  assert.equal('raiseInOpenPeriod' in productContentFrom(perClaim, content).vetCare.deductibles[0].terms, false, 'only for a period');
+  assert.equal(emptyDeductible().raiseInOpenPeriod, false);
+});

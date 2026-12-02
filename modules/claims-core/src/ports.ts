@@ -87,6 +87,12 @@ export interface ClaimsStore {
   ): Promise<DeductiblePeriod | null>;
 
   /**
+   * Whether a claim other than `excludeClaimId` has paid the raise of the fixed
+   * deductible in the period that `openedByClaimId` opened (ADR 0044).
+   */
+  raisePaid(openedByClaimId: string, excludeClaimId?: string): Promise<boolean>;
+
+  /**
    * Consumed amount of the limit, according to the ledger (the balance of
    * `accounts.limitConsumed(limit)`). Only amounts in the limit's currency count.
    * The claim's own previously consumed amount is excluded on reassessment.
@@ -231,6 +237,8 @@ export interface DecisionCommit {
   decision: ClaimDecision;
   journals: LedgerJournal[];
   deductiblePeriod: DeductiblePeriod | null;
+  /** The raise of the fixed deductible this decision charged in an open period (ADR 0044), or null. Replaces the claim's earlier one. */
+  deductibleRaise?: { openedByClaimId: string; amount: MinorUnits } | null;
   /** What the decision was based on (ADR 0018). `evidence.decisionId` must be `decision.id`. */
   evidence: DecisionEvidence;
   /**

@@ -481,6 +481,19 @@ export function claimsStoreSuite(name: string, factory: StoreFactory): void {
       await assert.rejects(store.commitDecision(commit(decision('clm_c', 1, 0), [], { ...period('dp_c', 'clm_c', '2027-01-01', '2027-03-01'), coverKey: 'pol_1@2026-11-15' })), /clash/);
     });
 
+    it("a period keeps its fixed deductible, and a claim's raise in it is kept once and replaced by its next decision (ADR 0044)", async (store) => {
+      await save(store, claim('clm_a'));
+      await save(store, claim('clm_b'));
+      const p = { ...period('dp_a', 'clm_a', '2026-10-01', '2027-02-03'), fixed: 200_000 };
+      await store.commitDecision(commit(decision('clm_a', 1, 0), [], p));
+      assert.equal((await store.findDeductiblePeriod('ani_suite', 'ora', '2026-11-01'))?.fixed, 200_000);
+      assert.equal(await store.raisePaid('clm_a'), false);
+      await store.commitDecision({ ...commit(decision('clm_b', 1, 0), [], null), deductibleRaise: { openedByClaimId: 'clm_a', amount: 100_000 } });
+      assert.deepEqual([await store.raisePaid('clm_a'), await store.raisePaid('clm_a', 'clm_b')], [true, false]);
+      await store.commitDecision({ ...commit(decision('clm_b', 2, 0), [], null), deductibleRaise: null });
+      assert.equal(await store.raisePaid('clm_a'), false, 'replaced by the next decision');
+    });
+
     it('periods opened by the claim itself can be excluded', async (store) => {
       await save(store, claim('clm_a'));
       await store.commitDecision(commit(decision('clm_a', 1, 0), [], period('dp_a', 'clm_a', '2026-10-01', '2027-02-03')));
