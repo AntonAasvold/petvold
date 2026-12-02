@@ -266,7 +266,13 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
   }
 
   /** Checks everything first and then changes, so an error never leaves half a decision behind. */
-  async commitDecision({ decision, journals, deductiblePeriod, evidence, events, closesReviewRequestId, closesProposalId }: DecisionCommit) {
+  private raises: { claimId: string; openedByClaimId: string; amount: number }[] = [];
+
+  async raisePaid(openedByClaimId: string, excludeClaimId?: string) {
+    return this.raises.some((r) => r.openedByClaimId === openedByClaimId && r.claimId !== excludeClaimId);
+  }
+
+  async commitDecision({ decision, journals, deductiblePeriod, deductibleRaise, evidence, events, closesReviewRequestId, closesProposalId }: DecisionCommit) {
     if (!this.claims.has(decision.claimId)) throw new Error(`Claim ${decision.claimId} does not exist`);
     if (this.closures.has(decision.claimId)) throw new StoreConflictError('claim_closed', `Claim ${decision.claimId} is closed`);
     const review = closesReviewRequestId ? this.reviews.find((r) => r.id === closesReviewRequestId) : undefined;
@@ -308,6 +314,9 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
     this.journals.push(...structuredClone(journals));
     this.periods = remaining;
     if (deductiblePeriod) this.periods.push({ ...deductiblePeriod });
+    // A new decision replaces the claim's raise, as its period.
+    this.raises = this.raises.filter((r) => r.claimId !== decision.claimId);
+    if (deductibleRaise) this.raises.push({ claimId: decision.claimId, ...deductibleRaise });
     if (review) Object.assign(review, { closedByDecisionId: decision.id, closedAt: decision.decidedAt });
     if (proposal) {
       Object.assign(proposal, { status: 'approved', closedBy: decision.approvedBy, closedAt: decision.decidedAt, decisionId: decision.id });

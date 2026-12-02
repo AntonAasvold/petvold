@@ -167,7 +167,7 @@ export function assess(input: AssessmentInput): Assessment {
 
   // 7. Calculation
   const usePeriod = terms.deductible.fixedPer !== 'claim';
-  const calculation = calculate(claim, policy, terms, rules, usePeriod ? input.openDeductiblePeriod : null, input.consumedBefore);
+  const calculation = calculate(claim, policy, terms, rules, usePeriod ? input.openDeductiblePeriod : null, input.consumedBefore, input.raisePaidInPeriod === true);
   if (calculation.cappedByLimit) {
     rule('LIMIT', 'info', 'limit.capped', { remaining: calculation.remainingBefore, currency: claim.currency });
   }
@@ -217,6 +217,7 @@ export function calculate(
   rules: ClaimsRules,
   openPeriod: DeductiblePeriod | null,
   consumedBefore: MinorUnits,
+  raisePaidInPeriod = false,
 ): Calculation {
   const nonReimb = new Set(rules.nonReimbursableCategories);
   const billed = claim.lines.reduce((s, l) => s + l.amount, 0);
@@ -229,7 +230,12 @@ export function calculate(
 
   const d = terms.deductible;
   const chargeFixed = d.fixedPer === 'claim' || openPeriod === null;
-  const deductibleFixed = chargeFixed ? Math.min(d.fixed, base) : 0;
+  // A fixed deductible raised at the renewal, within a period opened before it: the difference, once (ADR 0044).
+  const raise =
+    !chargeFixed && d.fixedPer === 'period' && d.raiseInOpenPeriod === true && openPeriod?.fixed !== undefined && openPeriod.validFrom < policy.policyYearStart && !raisePaidInPeriod
+      ? Math.max(0, d.fixed - openPeriod.fixed)
+      : 0;
+  const deductibleFixed = chargeFixed ? Math.min(d.fixed, base) : Math.min(raise, base);
   const afterFixed = base - deductibleFixed;
   const deductibleVariableBp = variableBpFor(terms, ageInYears(policy.animalBirthDate, claim.treatmentFrom));
   const deductibleVariable = applyBp(afterFixed, deductibleVariableBp);
@@ -255,6 +261,7 @@ export function calculate(
     payout,
     customerShare: billed - payout,
     cappedByLimit: payout < payableBeforeLimit,
+    ...(!chargeFixed && deductibleFixed > 0 ? { deductibleRaise: deductibleFixed } : {}),
   };
 }
 

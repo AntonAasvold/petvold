@@ -6802,6 +6802,7 @@ components:
         payout: { $ref: '#/components/schemas/Money' }
         customerShare: { $ref: '#/components/schemas/Money' }
         cappedByLimit: { type: boolean }
+        deductibleRaise: { $ref: '#/components/schemas/Money', description: 'Of deductibleFixed, the raise at the renewal paid within an open deductible period (ADR 0044).' }
         life:
           type: object
           required: [sum, ageYears, valueBp]
@@ -7667,6 +7668,7 @@ components:
         fixedPer: { type: string, enum: [period, claim, policy_year] }
         periodDays: { type: integer, minimum: 1, maximum: 3650, description: Required when fixedPer is period. }
         periodEndsAtRenewal: { type: boolean }
+        raiseInOpenPeriod: { type: boolean, description: 'Only with fixedPer period (ADR 0044). true: a fixed deductible raised at the renewal applies from it in an open period too; the first claim after the renewal in the period pays the difference, once. false or omitted: the period keeps the fixed deductible it opened with.' }
         variableBp: { type: integer, minimum: 0, maximum: 10000, description: 'Basis points: 2500 = 25 %.' }
         variableBpByAge:
           type: array
@@ -10496,7 +10498,7 @@ components:
           properties:
             step:
               type: string
-              enum: [billed, non_reimbursable, vat_excluded, deductible_fixed, deductible_fixed_in_period, deductible_variable, limit_capped, life_sum, life_value, payout]
+              enum: [billed, non_reimbursable, vat_excluded, deductible_fixed, deductible_fixed_in_period, deductible_raise, deductible_variable, limit_capped, life_sum, life_value, payout]
             amount:
               type: integer
               description: In the smallest currency unit. Reductions are negative, so the steps add up to the payout.

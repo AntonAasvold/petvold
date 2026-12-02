@@ -534,9 +534,10 @@ function validateDeductible(code: string, t: DeductibleTerms, fail: (m: string) 
   if (t.fixedPer === 'period' && (!Number.isSafeInteger(t.periodDays) || t.periodDays! < 1 || t.periodDays! > 3650)) {
     fail(`${at}: periodDays 1-3650 is required when fixedPer is period`);
   }
-  if (t.fixedPer !== 'period' && (t.periodDays !== undefined || t.periodEndsAtRenewal !== undefined)) {
-    fail(`${at}: periodDays and periodEndsAtRenewal apply only when fixedPer is period`);
+  if (t.fixedPer !== 'period' && (t.periodDays !== undefined || t.periodEndsAtRenewal !== undefined || t.raiseInOpenPeriod !== undefined)) {
+    fail(`${at}: periodDays, periodEndsAtRenewal and raiseInOpenPeriod apply only when fixedPer is period`);
   }
+  if (t.raiseInOpenPeriod !== undefined && typeof t.raiseInOpenPeriod !== 'boolean') fail(`${at}: raiseInOpenPeriod must be true or false`);
   const bp = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 10_000;
   if (!bp(t.variableBp)) fail(`${at}: variableBp must be 0-10000`);
   for (const s of t.variableBpByAge ?? []) {

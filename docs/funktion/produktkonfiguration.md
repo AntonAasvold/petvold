@@ -35,6 +35,7 @@ Versioneras med produkten, till exempel `SE-HUND-2026.2`. Ett beslut sparar vilk
 | `deductible.fixedPer` | När den fasta självrisken tas ut, se nedan | `period` |
 | `deductible.periodDays` | Periodens längd, när `fixedPer` är `period` | 125 dagar |
 | `deductible.periodEndsAtRenewal` | Slutar perioden när försäkringsåret slutar? Se nedan. | `false` (standard) |
+| `deductible.raiseInOpenPeriod` | Gäller en höjd fast självrisk från förnyelsen också i en öppen period? Se nedan. | `false` (standard) |
 | `deductible.variableBp` | Rörlig självrisk i baspunkter (2500 = 25 %) | 2500 |
 | `deductible.variableBpByAge` | Högre rörlig självrisk från en viss ålder | *(inte satt för Bella)* |
 
@@ -60,7 +61,14 @@ Exempel: Bella behandlas för öroninflammation 1 februari 2027, och en period �
 | **Ersättning** | **3 000 kr** | **1 500 kr** |
 
 - **Standard är att perioden fortsätter.** En sjukdom ger en fast självrisk, oavsett när förnyelsen sker.
-- **Villkoren när perioden öppnas avgör när den slutar.** Om inställningen eller den fasta självrisken ändras vid förnyelsen påverkas bara nya perioder.
+- **Villkoren när perioden öppnas avgör när den slutar.** Om inställningen eller den fasta självrisken ändras vid förnyelsen påverkas bara nya perioder, utom med `raiseInOpenPeriod` (nedan).
+- **En höjd fast självrisk i en öppen period** (`raiseInOpenPeriod`, ADR 0044):
+  - Med `false`, som är standard, behåller perioden den fasta självrisk den öppnades med.
+  - Med `true` gäller en höjning vid förnyelsen från förnyelsen också i en öppen period, som i [Svedeas villkor](https://www.svedea.se/media/cn1dvf3e/villkor_hundforsakring_2026-01-01.pdf). Den första skadan efter förnyelsen i perioden betalar mellanskillnaden, en gång per period, och förklaringen visar steget `deductible_raise`.
+  - En sänkning ger ingenting tillbaka.
+  - En period från före 2026-12-02 vet inte vilken fast självrisk den öppnades med, så där tas ingen mellanskillnad ut.
+
+  **Exempel:** i tabellen ovan höjs den fasta självrisken från 2 000 kr till 3 000 kr vid förnyelsen 1 april. Med `raiseInOpenPeriod` betalar skadan 15 april 1 000 kr i fast självrisk, och en skada 1 maj i samma period ingenting.
 - **Den rörliga självrisken räknas alltid per skada** med de villkor som gäller på behandlingsdagen.
 - **Försäkringsbeloppet börjar alltid om** vid förnyelsen, oavsett inställningen.
 

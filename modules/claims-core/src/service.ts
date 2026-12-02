@@ -979,11 +979,21 @@ export class ClaimsService {
     const openDeductiblePeriod = scope
       ? await this.d.store.findDeductiblePeriod(claim.animalId, scope.diagnosisGroup, claim.treatmentFrom, ownClaimId, coverKey)
       : null;
+    // A raise of the fixed deductible is paid once per period (ADR 0044).
+    const raisePaidInPeriod = openDeductiblePeriod && policy?.vetCare?.deductible.raiseInOpenPeriod ? await this.d.store.raisePaid(openDeductiblePeriod.openedByClaimId, ownClaimId) : false;
     // A life claim uses nothing of the vet care annual limit (ADR 0043).
     const consumedBefore = policy && claim.kind !== 'life' ? await this.d.store.getConsumed(limitKey(claim.animalId, policy), ownClaimId) : 0;
     // The revision is not something the rules read: leaving it out keeps the inputHash of an unchanged basis.
     const { revision: _revision, ...assessed } = claim;
-    const input: AssessmentInput = { claim: assessed, policy, rules, openDeductiblePeriod, consumedBefore, ...(coveredThroughTreatment !== undefined ? { coveredThroughTreatment } : {}) };
+    const input: AssessmentInput = {
+      claim: assessed,
+      policy,
+      rules,
+      openDeductiblePeriod,
+      consumedBefore,
+      ...(coveredThroughTreatment !== undefined ? { coveredThroughTreatment } : {}),
+      ...(raisePaidInPeriod ? { raisePaidInPeriod } : {}),
+    };
     return { assessment: assess(input), input, ...(coverKey ? { coverKey } : {}) };
   }
 
@@ -1078,8 +1088,17 @@ export class ClaimsService {
     const calc = assessment.calculation;
     const scope = policy ? deductibleScope(claim, policy, assessment.diagnosisGroup) : null;
     if (outcome !== 'rejected' && calc?.opensDeductiblePeriod && scope) {
-      deductiblePeriod = { id: this.d.ids.next('dp'), animalId: claim.animalId, ...scope, openedByClaimId: claim.id, ...(assessed.coverKey ? { coverKey: assessed.coverKey } : {}) };
+      deductiblePeriod = {
+        id: this.d.ids.next('dp'),
+        animalId: claim.animalId,
+        ...scope,
+        openedByClaimId: claim.id,
+        ...(assessed.coverKey ? { coverKey: assessed.coverKey } : {}),
+        ...(policy?.vetCare ? { fixed: policy.vetCare.deductible.fixed } : {}),
+      };
     }
+    const deductibleRaise =
+      outcome !== 'rejected' && calc?.deductibleRaise && input.openDeductiblePeriod ? { openedByClaimId: input.openDeductiblePeriod.openedByClaimId, amount: calc.deductibleRaise } : null;
 
     const events: ClaimsEvent[] = [{ type: 'claim.decided', occurredAt: now, decision }];
     // An increase in the payout is ordered for payment (ADR 0019). A decrease is not a negative order.
@@ -1115,6 +1134,7 @@ export class ClaimsService {
         decision,
         journals,
         deductiblePeriod,
+        deductibleRaise,
         evidence,
         events,
         ...(motivation.reviewRequestId ? { closesReviewRequestId: motivation.reviewRequestId } : {}),

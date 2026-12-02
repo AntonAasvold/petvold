@@ -68,10 +68,10 @@ Mål: kunna teckna en hundförsäkring och reglera en skada från början till s
 - [x] PolicyGroup: kull och hushåll, med medlemskap över tid och utträde vid försäljning (ADR 0007)
 - [x] Teckna en hel kull i ett anrop, med en policy per djur och en kullgrupp
 - [x] Ändring i fel ordning (en ändring registreras bakåt i tiden efter en senare ändring, ADR 0006)
-- [ ] Självriskperiod och försäkringsbelopp över termgränsen (ADR 0044):
+- [x] Självriskperiod och försäkringsbelopp över termgränsen (ADR 0044):
   - [x] T1: perioden bara med oavbrutet skydd, samma policy och försäkringstagare
   - [x] T2: en behandling över förnyelsen hör till året den började
-  - [ ] T3: höjd fast självrisk inom en öppen period, en inställning per produkt
+  - [x] T3: höjd fast självrisk inom en öppen period, en inställning per produkt
 
 **Före första kund** (från [granskningen 2026-11-15](granskning/2026-11-15-arkitektur-och-funktion.md))
 - [x] Kompositionsrot för drift: `server.ts` utan exempeldata, med relä för händelser (A1, A5)

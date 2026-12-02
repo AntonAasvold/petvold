@@ -34,10 +34,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Ändring i fel ordning, PR #210: en ändring före en senare ändring gäller fram till den, och den senare läggs om ovanpå och prissätts igen (`change.rebased`, tillägg i ADR 0006). Utan tariff ger det 409.
 - ADR 0044 föreslagen, PR #211: självriskperioden bara med oavbrutet skydd, höjd självrisk inom en öppen period som inställning, och behandling över förnyelsen till året den började. Väntar på beslut.
 - ADR 0044 beslutad, T1 och T2, PR #212: självriskperioden följer det obrutna skyddet (`coverKey`, migration 0080), och en behandling över förnyelsen regleras automatiskt när skyddet fortsätter (`policy.continues_during_treatment`).
+- ADR 0044, T3, PR #NN: `deductible.raiseInOpenPeriod` gör att en höjd fast självrisk vid förnyelsen ger mellanskillnaden en gång i en öppen period (migration 0081). ADR 0044 är byggd.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
-2. Pröva demon på servern efter `./reset.sh`, med scenario 6b för Autogiro. Sedan det som är kvar under Nästa i färdplanen: ändringar i fel ordning (ADR 0006), självriskperiod och försäkringsbelopp över termgränsen, och kullar i ett anrop.
+2. Pröva demon på servern efter `./reset.sh`, med scenario 6b för Autogiro. Sedan det som är kvar under Nästa i färdplanen: att flytta `assess` och `calculate` till `decisioning-core`, simulering av tariffer och prisvillkor mot sparade priser, och rabatter som regler.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

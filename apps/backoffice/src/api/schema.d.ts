@@ -4509,6 +4509,8 @@ export interface components {
             payout: components["schemas"]["Money"];
             customerShare: components["schemas"]["Money"];
             cappedByLimit: boolean;
+            /** @description Of deductibleFixed, the raise at the renewal paid within an open deductible period (ADR 0044). */
+            deductibleRaise?: components["schemas"]["Money"];
             /** @description For a life claim (ADR 0043): the sum, the animal's age on the day it died, and the share of the sum paid. The vet care fields are then zero, except payout. */
             life?: {
                 sum: components["schemas"]["Money"];
@@ -5197,6 +5199,8 @@ export interface components {
             /** @description Required when fixedPer is period. */
             periodDays?: number;
             periodEndsAtRenewal?: boolean;
+            /** @description Only with fixedPer period (ADR 0044). true: a fixed deductible raised at the renewal applies from it in an open period too; the first claim after the renewal in the period pays the difference, once. false or omitted: the period keeps the fixed deductible it opened with. */
+            raiseInOpenPeriod?: boolean;
             /** @description Basis points: 2500 = 25 %. */
             variableBp: number;
             variableBpByAge?: {
@@ -7579,7 +7583,7 @@ export interface components {
         };
         ExplanationStep: components["schemas"]["Reason"] & {
             /** @enum {string} */
-            step: "billed" | "non_reimbursable" | "vat_excluded" | "deductible_fixed" | "deductible_fixed_in_period" | "deductible_variable" | "limit_capped" | "life_sum" | "life_value" | "payout";
+            step: "billed" | "non_reimbursable" | "vat_excluded" | "deductible_fixed" | "deductible_fixed_in_period" | "deductible_raise" | "deductible_variable" | "limit_capped" | "life_sum" | "life_value" | "payout";
             /** @description In the smallest currency unit. Reductions are negative, so the steps add up to the payout. */
             amount: number;
         };

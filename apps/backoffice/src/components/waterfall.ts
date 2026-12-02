@@ -119,6 +119,7 @@ export class Waterfall extends LitElement {
       case 'vatExcluded':
         return msg('VAT is not reimbursed in this market', { id: 'wf.vat' });
       case 'deductibleFixed':
+        if (s.params.raise) return msg('Raised at the renewal: the difference, once in the open period', { id: 'wf.fixedRaise' });
         return s.params.opensPeriod
           ? msg('Once per period: opens a deductible period for the diagnosis group', { id: 'wf.fixedOpens' })
           : msg('Once per claim', { id: 'wf.fixed' });

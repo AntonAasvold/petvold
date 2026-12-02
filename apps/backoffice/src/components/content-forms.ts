@@ -379,7 +379,10 @@ export class ProductContentForm extends LitElement {
         ${d.fixedPer === 'period'
           ? html`<wa-checkbox .checked=${d.periodEndsAtRenewal} @change=${(e: Event) => this.setDeductible(i, { periodEndsAtRenewal: (e.target as HTMLInputElement).checked })}
               >${msg('The period ends at renewal', { id: 'product.endsAtRenewal' })}</wa-checkbox
-            >`
+            >
+              <wa-checkbox .checked=${d.raiseInOpenPeriod} @change=${(e: Event) => this.setDeductible(i, { raiseInOpenPeriod: (e.target as HTMLInputElement).checked })}
+                >${msg('A raise at renewal applies in an open period: the difference, once', { id: 'product.raiseInOpenPeriod' })}</wa-checkbox
+              >`
           : nothing}
       </div>
     </div>`;

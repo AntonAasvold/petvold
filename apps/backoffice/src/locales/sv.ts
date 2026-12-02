@@ -1520,4 +1520,6 @@ export const templates: Record<string, string> = {
   'account.methodSaved': 'Bytt. Det gäller från nästa faktura.',
   'account.paysAutogiro': 'Betalar med autogiro',
   'account.paysInvoice': 'Betalar med faktura',
+  'product.raiseInOpenPeriod': 'En höjning vid förnyelsen gäller i en öppen period: mellanskillnaden, en gång',
+  'wf.fixedRaise': 'Höjd vid förnyelsen: mellanskillnaden, en gång i den öppna perioden',
 };
