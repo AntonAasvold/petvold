@@ -43,7 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
-| 2026-12-02 | [ADR 0044, T1 och T2: obrutet skydd och behandling över förnyelsen](2026-12-02-adr-0044-t1-t2.md) | #NN |
+| 2026-12-02 | [ADR 0044, T1 och T2: obrutet skydd och behandling över förnyelsen](2026-12-02-adr-0044-t1-t2.md) | #212 |
 | 2026-12-01 | [ADR 0044: självriskperiod och försäkringsbelopp över termgränsen, föreslagen](2026-12-01-adr-0044.md) | #211 |
 | 2026-12-01 | [Ändring i fel ordning](2026-12-01-andring-fel-ordning.md) | #210 |
 | 2026-12-01 | [En hel kull i ett anrop](2026-12-01-kull-i-ett-anrop.md) | #209 |
