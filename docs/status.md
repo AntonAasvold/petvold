@@ -35,7 +35,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - ADR 0044 föreslagen, PR #211: självriskperioden bara med oavbrutet skydd, höjd självrisk inom en öppen period som inställning, och behandling över förnyelsen till året den började. Väntar på beslut.
 - ADR 0044 beslutad, T1 och T2, PR #212: självriskperioden följer det obrutna skyddet (`coverKey`, migration 0080), och en behandling över förnyelsen regleras automatiskt när skyddet fortsätter (`policy.continues_during_treatment`).
 - ADR 0044, T3, PR #213: `deductible.raiseInOpenPeriod` gör att en höjd fast självrisk vid förnyelsen ger mellanskillnaden en gång i en öppen period (migration 0081). ADR 0044 är byggd.
-- ADR 0045 föreslagen, PR #NN: generell prissättning med en katalog över uppgifter, egna fält, faktorer som tabeller och rabatter som regler med villkor. Väntar på beslut.
+- ADR 0045 föreslagen, PR #214: generell prissättning med en katalog över uppgifter, egna fält, faktorer som tabeller och rabatter som regler med villkor. Väntar på beslut.
 
 **Nästa steg**
 1. Pröva demon på servern med `./reset.sh`, och scenarierna i [End-to-end-scenarier](end-to-end-scenario.md) för hand mot demotjänsten.
