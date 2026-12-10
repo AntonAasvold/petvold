@@ -401,7 +401,9 @@ Sidorna är filerna i `docs/` och byggs in i back office. Det finns ingen egen k
 
 **Exempel:** sök på `tillgodohavande`. Först kommer processen *Kreditering och tillgodohavanden*, sedan avsnitten i *Premier och betalningar*.
 
-Dokumentationen är på svenska oavsett språket i gränssnittet. Flödesdiagrammen visas som text och ritas på dokumentationssajten (`npm run site`).
+Dokumentationen är på svenska oavsett språket i gränssnittet.
+
+**Flödesdiagrammen** ritas som bilder, i designsystemets svart och vitt, som på GitHub och på dokumentationssajten (`npm run site`). De skrivs som ett ` ```mermaid `-block i sidan, och ett diagram som inte går att rita visas som kod. Allt ritas i webbläsaren, och inget skickas till någon annan tjänst.
 
 ## Arter och raser
 
@@ -417,6 +419,8 @@ Dokumentationen är på svenska oavsett språket i gränssnittet. Flödesdiagram
 Produkter och regeluppsättningar har samma livscykel (ADR 0021, 0023): utkast, granskning och publicering. En produkts försäljning kan sedan avslutas, och en regelversion kan avvecklas.
 
 1. **Nytt utkast.** "Nytt utkast från den här" kopierar innehållet från vald version. För en produkt föreslås nästa versionsnamn, till exempel `2026.2`. Regelversioner numreras av API:t.
+   - **En ny produkt** börjar med **Ny produkt** i listan, med `catalog:write`. Ange produktkoden, till exempel `SE-KATT-BAS`: versaler, siffror och bindestreck. En kod som redan finns nekas. Produktens sida säger att den inte har några versioner än, och **Skriv den första versionen** öppnar ett tomt formulär med årets första versionsnamn och dagens datum. Ingenting sparas förrän utkastet sparas, och produkten syns i listan först då. I API:t är det samma anrop som för ett nytt utkast, `POST /v1/products/{product}/versions` med en ny kod.
+   - **En ny regelserie** går ännu inte att börja i back office. Skapa den första versionen med `POST /v1/rule-sets/{series}/versions`.
 2. **Ändra.** Formuläret används för produkter och skaderegler, men det går också att växla till JSON.
    - **En produkt:** marknad och valuta, namn per språk, arter, serierna för skaderegler, tariff, prisvillkor och teckningsregler, försäkringsbeloppen, självriskerna och inställningarna för policyer. En självrisk har kod, namn, fast belopp och hur ofta det tas ut, periodens längd, rörlig procent och högre procent efter ålder. Tomma inställningar får förvalet, som visas i grått. Produktens dokument redigeras i JSON.
      - **Livförsäkring** (ADR 0043) slås på med en ruta. Då anges livbeloppen, den högsta åldern för att lägga till livet, åldern då skyddet upphör, andra åldrar per ras, karensen vid sjukdom och andelen som betalas efter ålder, till exempel `0: 100; 6: 75; 8: 50`. Tariffen behöver livpriser för varje art innan produkten kan granskas.
