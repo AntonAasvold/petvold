@@ -1,4 +1,4 @@
-# Scenarierna städade (PR #…)
+# Scenarierna städade (PR #215)
 
 **Datum:** 2026-12-08 **ADR:** 0042, 0044, 0006 **Moduler:** inga, bara dokumentation
 
