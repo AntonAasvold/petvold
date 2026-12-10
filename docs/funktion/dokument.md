@@ -58,7 +58,7 @@ En fil öppnas aldrig via en permanent adress. Den som vill öppna den skapar en
 | `audience` | För | Gäller | Kräver |
 | --- | --- | --- | --- |
 | `internal` | En person i back office | 15 minuter | `documents:read` |
-| `customer` | Kunden, till exempel i en portal eller ett mejl | 60 sekunder till 7 dagar, förval 15 minuter | `documents:read` och `documents:share` |
+| `customer` | Kunden, till exempel i en portal eller ett mejl | 60 sekunder till 7 dagar, förval 15 minuter. En offerts PDF: till slutet av offertens sista dag. | `documents:read` och `documents:share` |
 
 - **Adressen** är `{PETVOLD_PUBLIC_URL}/d/{token}`. Den består av ett slumpat id och en signatur, och den säger varken vilket dokument eller vilken kund det gäller. Den kräver ingen inloggning, eftersom den signerade adressen själv är behörigheten.
 - **Svaret** har `Cache-Control: no-store`, `Referrer-Policy: no-referrer` och ett neutralt filnamn, så att adressen inte sparas eller läcker vidare.
@@ -66,6 +66,7 @@ En fil öppnas aldrig via en permanent adress. Den som vill öppna den skapar en
 - **Loggen:** `GET /v1/documents/{id}/links` visar varje länk, vem som skapade den och när den öppnades. Det är underlaget för vem som har sett dokumentet, till exempel vid en begäran om tillgång (GDPR artikel 15).
 - **Spärr:** `POST /v1/documents/{id}/links/{linkId}/revocations` (rättighet `documents:share`) gör att länken slutar fungera direkt.
 - **Petvold sparar inte adressen.** Skapa en ny länk när den behövs igen.
+- **En offerts PDF** (ADR 0047) har `customerLinksUntil`, slutet av offertens sista dag i marknadens tid. En kundlänk får gälla så länge, också längre än sju dagar, men inte längre. Efter den dagen går det inte att skapa en ny kundlänk (`410`). När offerten går ut eller dras tillbaka spärrar Petvold alla dess länkar. Se [Offerter](offerter.md#pdf-och-länk).
 
 ## PDF från Petvolds mallar
 
@@ -76,7 +77,7 @@ Petvold kan göra ett meddelande till en PDF med sina egna mallar (ADR 0038):
 - **Petvold gör underlaget.** Mallen fylls med meddelandets innehåll, och dessutom med uppgifter som läses när PDF:en görs: mottagarens namn och adress, djurets namn och skälens text. Skälen har samma text som i API:t. Namn och adresser sparas aldrig i meddelandet.
 - **Gotenberg gör PDF:en.** Den blir PDF/A-2b och PDF/UA-1, och Gotenberg hämtar ingenting utifrån.
 - **Dokumentet** hör till meddelandet och gäller mottagaren. Det finns alltså i kundens lista. Det sparar mallens namn, marknad, språk, version och kontrollsumma, och en hash av datan (`template`). Samma mall och data ger samma dokument.
-- **Mallar finns** för `claim-decision` (skadebesked), `policy-confirmation` (försäkringsbrev) och `invoice` (faktura: belopp, förfallodag, OCR- eller RF-referens, vart kunden betalar och raderna med period och avgift), för Sverige på svenska och engelska. En annan typ ger `422`.
+- **Mallar finns** för `claim-decision` (skadebesked), `policy-confirmation` (försäkringsbrev) `invoice` (faktura: belopp, förfallodag, OCR- eller RF-referens, vart kunden betalar och raderna med period och avgift) och `offer` (offert, se [Offerter](offerter.md#pdf-och-länk)), för Sverige på svenska och engelska. En annan typ ger `422`.
 - **Utan Gotenberg** (`PETVOLD_GOTENBERG_URL`) svarar anropet `503`.
 - **En ny PDF** av samma meddelande blir ett nytt dokument.
 - **Dokumenten per meddelande:** `GET /v1/documents?noticeId=` listar dem.

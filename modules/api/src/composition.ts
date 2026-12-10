@@ -511,7 +511,12 @@ export async function compose(config: InstallationConfig): Promise<Installation>
         name: 'policies',
         pending: (limit) => policyStore.pendingEvents(limit),
         deliver: async (e) => {
-          log(`[event] ${e.type} ${e.policyId ?? e.applicationId}`);
+          log(`[event] ${e.type} ${e.policyId ?? e.applicationId ?? e.offerId}`);
+          // An offer that expired or was withdrawn: the customer's links to its PDF stop working (ADR 0047).
+          if (e.offerId && (e.type === 'offer.expired' || e.type === 'offer.withdrawn')) {
+            const revoked = await documents.revokeOfferLinks(e.offerId, `petvold:${e.type}`);
+            if (revoked) log(`[document] ${e.offerId}: ${revoked} link(s) revoked`);
+          }
           const notice = await communications.handlePolicyEvent(e);
           if (notice) log(`[notice] ${notice.type} ${notice.id} due ${notice.dueBy}`);
           const plan = await billing.handlePolicyEvent(e);

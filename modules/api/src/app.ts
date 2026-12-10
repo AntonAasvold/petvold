@@ -61,6 +61,7 @@ import {
 } from './permissions.ts';
 import { DocumentError, DocumentService, InMemoryBlobStore, InMemoryDocumentStore, MAX_UPLOAD_BYTES, sha256, type StoredDocument } from '@petvold/documents';
 import { makeNoticePdf } from './notice-pdf.ts';
+import { makeOfferPdf } from './offer-pdf.ts';
 import { localizeDeep, localizeExplanation, pickLocale, renderRule, type Locale } from './messages.ts';
 
 /**
@@ -1048,7 +1049,26 @@ export function createApp(d: AppDeps) {
     if (scope.clinicId || scope.policyIds || !(scope.markets === '*' || scope.markets.has(r.body.market))) {
       return problem(c, 403, 'Not permitted', 'The market is outside the caller\'s scope');
     }
-    return idempotent(c, r.body, async () => ({ status: 201, body: await policies.createOffer(r.body, c.get('principal').subject) }));
+    return idempotent(c, r.body, async () => {
+      const by = c.get('principal').subject;
+      const offer = await policies.createOffer(r.body, by);
+      // The offer is stored; its PDF is made now if it can be. Without it the answer says why, and it can be made later (ADR 0047).
+      const pdf = await makeOfferPdf(offerPdfDeps(), offer, by).then(
+        () => null,
+        (e: unknown) => {
+          if (!(e instanceof DocumentError && e.code === 'unavailable')) console.error(`[offer] ${offer.id}: the PDF was not made`, e);
+          return e instanceof DocumentError && e.code === 'unavailable' ? ('unavailable' as const) : ('failed' as const);
+        },
+      );
+      return { status: 201, body: { ...(await offerView(offer)), ...(pdf ? { pdfProblem: pdf } : {}) } };
+    });
+  });
+
+  const offerPdfDeps = () => ({ documents, products, catalog, parties, communications, clock: d.clock });
+  /** An offer with the PDFs made of it, newest first (ADR 0047). */
+  const offerView = async (o: Offer) => ({
+    ...o,
+    documents: (await documents.list({ offerId: o.id })).map((x) => ({ id: x.id, sha256: x.sha256, size: x.size, createdAt: x.createdAt })),
   });
 
   app.get('/v1/offers', async (c) => {
@@ -1076,13 +1096,22 @@ export function createApp(d: AppDeps) {
     return o;
   };
 
-  app.get('/v1/offers/:offerId', async (c) => send(c, await visibleOffer(c)));
+  app.get('/v1/offers/:offerId', async (c) => send(c, await offerView(await visibleOffer(c))));
 
   app.post('/v1/offers/:offerId/withdrawals', async (c) => {
     const o = await visibleOffer(c);
     const r = await readJson(c, 'OfferWithdrawalRequest');
     if (!r.ok) return r.res;
-    return idempotent(c, r.body, async () => ({ status: 201, body: await policies.withdrawOffer(o.id, r.body.reason, c.get('principal').subject) }));
+    return idempotent(c, r.body, async () => ({ status: 201, body: await offerView(await policies.withdrawOffer(o.id, r.body.reason, c.get('principal').subject)) }));
+  });
+
+  // The offer's PDF made again, e.g. when it could not be made with the offer. Only while the offer holds.
+  app.post('/v1/offers/:offerId/documents', async (c) => {
+    const o = await visibleOffer(c);
+    const r = await readJson(c, 'Empty');
+    if (!r.ok) return r.res;
+    if (o.status !== 'open') return problem(c, 409, `Offer ${o.id} is ${o.status}`, 'A PDF is made only of an open offer');
+    return idempotent(c, { offerId: o.id }, async () => ({ status: 201, body: await makeOfferPdf(offerPdfDeps(), o, c.get('principal').subject) }));
   });
 
 
@@ -2114,6 +2143,12 @@ export function createApp(d: AppDeps) {
       const n = await communications.get(doc.owner.noticeId).catch(() => null);
       return !!n && seesNotice(scope, n);
     }
+    // An offer's PDF follows the offer: offers:read, in the caller's markets (ADR 0047).
+    if (doc.owner.offerId) {
+      if (!can(c, 'offers:read')) return false;
+      const o = await policies.getOffer(doc.owner.offerId).catch(() => null);
+      return !!o && seesOffer(scope, o);
+    }
     if (doc.owner.claimId) {
       if (!can(c, 'claims:read')) return false;
       const claim = await d.service.getClaim(doc.owner.claimId).catch(() => null);
@@ -2159,6 +2194,7 @@ export function createApp(d: AppDeps) {
       ...(q('claimId') ? { claimId: q('claimId')! } : {}),
       ...(q('policyId') ? { policyId: q('policyId')! } : {}),
       ...(q('noticeId') ? { noticeId: q('noticeId')! } : {}),
+      ...(q('offerId') ? { offerId: q('offerId')! } : {}),
     };
     if (filter.partyId && !can(c, 'parties:read')) return problem(c, 403, 'Not permitted', 'A customer\'s documents need the permission parties:read');
     const found = await documents.list(filter);
@@ -2210,7 +2246,7 @@ export function createApp(d: AppDeps) {
         if (!(await seesDocument(c, doc))) continue;
         out.push({
           source: 'petvold',
-          type: doc.owner.noticeId ? 'notice' : 'attachment',
+          type: doc.owner.noticeId ? 'notice' : doc.owner.offerId ? 'offer' : 'attachment',
           at: doc.createdAt,
           documentId: doc.id,
           mediaType: doc.mediaType,
@@ -2222,6 +2258,7 @@ export function createApp(d: AppDeps) {
           ...(doc.filename ? { filename: doc.filename } : {}),
           ...(doc.owner.claimId ? { claimId: doc.owner.claimId } : {}),
           ...(doc.owner.policyId ? { policyId: doc.owner.policyId } : {}),
+          ...(doc.owner.offerId ? { offerId: doc.owner.offerId } : {}),
           ...(doc.erasedAt ? { erased: true } : {}),
         });
       }

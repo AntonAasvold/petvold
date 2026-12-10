@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-10 | [Offerter, O2: PDF:en och länken som gäller lika länge som offerten](2026-12-10-offerter-o2.md) | #224 |
 | 2026-12-10 | [Datumfältet pv-date med Vaadins kalender](2026-12-10-datumfaltet.md) | #223 |
 | 2026-12-10 | [Offerter, O1: offerten i policies med pris som gäller en tid](2026-12-10-offerter-o1.md) | #222 |
 | 2026-12-10 | [ADR 0047: offerter till blivande kunder, föreslagen](2026-12-10-adr-0047.md) | #221 |

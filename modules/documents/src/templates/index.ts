@@ -15,6 +15,9 @@ export interface RenderContext {
   /** The insurer, e.g. its name and contact details. */
   sender?: string;
   animalName?: string;
+  /** The species and breed in the document's language, from the reference data. */
+  speciesName?: string;
+  breedName?: string;
   productName?: string;
   /** A reason or a calculation step as text, the same text as the API's explanation. */
   reason?: (r: { reason: string; params: Record<string, string | number> }) => string;
@@ -197,10 +200,65 @@ ${lines
   return page(`${t.invoice} ${d.invoiceNo ?? ''}`.trim(), body, d);
 };
 
+/**
+ * The offer (ADR 0047): what is offered, the price per year and for the first
+ * period, how it is paid, the last day it holds, whether health questions
+ * follow, and the product's documents with their checksums, before the
+ * customer decides (ADR 0032). No address: the offer is sent by e-mail.
+ */
+const offer: Render = (d, ctx, { t, money, date, page }) => {
+  const v = d.vetCare ?? {};
+  const ded = v.deductible ?? {};
+  const currency = d.premium?.currency ?? 'SEK';
+  const docs: { type: string; language: string; sha256: string; uri: string }[] = d.productDocuments ?? [];
+  const animal = ctx.animalName ?? ctx.speciesName ?? d.animal?.species ?? '';
+  const body = `
+<p class="lead">${esc(t.offerLead.replace('{animal}', animal).replace('{date}', date(d.validUntil)))}</p>
+<div class="box">
+<dl>
+  <dt>${esc(t.offerNo)}</dt><dd class="mono">${esc(d.offerId)}</dd>
+  <dt>${esc(t.annualPremium)}</dt><dd>${esc(money(d.annualPremium !== undefined ? { amount: d.annualPremium, currency } : undefined))}</dd>
+  <dt>${esc(t.firstPeriodPremium)}</dt><dd>${esc(money(d.premium))}</dd>
+  <dt>${esc(t.payment)}</dt><dd>${esc(t[`interval.${d.paymentInterval}` as keyof TemplateTexts] ?? d.paymentInterval)}</dd>
+  <dt>${esc(t.offerValidUntil)}</dt><dd>${esc(date(d.validUntil))}</dd>
+</dl>
+</div>
+<h2>${esc(ctx.productName ?? d.productVersion)}</h2>
+<dl>
+  <dt>${esc(t.startDate)}</dt><dd>${esc(date(d.startDate))}</dd>
+  <dt>${esc(t.period)}</dt><dd>${esc(date(d.startDate))} – ${esc(date(d.endDate))}</dd>
+  <dt>${esc(t.annualLimit)}</dt><dd>${esc(money(v.annualLimit !== undefined ? { amount: v.annualLimit, currency } : undefined))}</dd>
+  <dt>${esc(t.deductible)}</dt><dd>${esc(t.fixedDeductible)} ${esc(money(ded.fixed !== undefined ? { amount: ded.fixed, currency } : undefined))}, ${esc(t.variableDeductible)} ${esc((ded.variableBp ?? 0) / 100)} %</dd>
+  <dt>${esc(t.waitingPeriod)}</dt><dd>${esc(v.waitingPeriodDays ?? '–')} ${esc(t.days)}</dd>
+  ${d.life ? `<dt>${esc(t.lifeSum)}</dt><dd>${esc(money({ amount: d.life.sum, currency }))}</dd>` : ''}
+  ${d.campaignCode ? `<dt>${esc(t.campaignCode)}</dt><dd class="mono">${esc(d.campaignCode)}</dd>` : ''}
+</dl>
+<h2>${esc(t.animal)}</h2>
+<dl>
+  ${ctx.animalName ? `<dt>${esc(t.animal)}</dt><dd>${esc(ctx.animalName)}</dd>` : ''}
+  <dt>${esc(t.species)}</dt><dd>${esc(ctx.speciesName ?? d.animal?.species)}</dd>
+  ${d.animal?.breed ? `<dt>${esc(t.breed)}</dt><dd>${esc(ctx.breedName ?? d.animal.breed)}</dd>` : ''}
+  <dt>${esc(t.birthDate)}</dt><dd>${esc(date(d.animal?.birthDate))}</dd>
+</dl>
+<p class="note">${esc(d.hasUnderwriting ? t.healthQuestions : t.noHealthQuestions)}</p>
+<p>${esc(t.howToAccept)}</p>
+${
+  docs.length
+    ? `<h2>${esc(t.preContract)}</h2>
+<p>${esc(t.preContractLead)}</p>
+<table><thead><tr><th scope="col"></th><th scope="col">${esc(t.checksum)}</th></tr></thead><tbody>
+${docs.map((x) => `<tr><td><a href="${esc(x.uri)}">${esc(t[`document.${x.type}` as keyof TemplateTexts] ?? x.type)}</a> (${esc(x.language)})<br><span class="mono">${esc(x.uri)}</span></td><td class="mono">${esc(x.sha256.slice(0, 16))}…</td></tr>`).join('\n')}
+</tbody></table>`
+    : ''
+}`;
+  return page(`${t.offer} ${d.offerId ?? ''}`.trim(), body, d);
+};
+
 const SOURCES: { name: string; version: number; render: Render }[] = [
   { name: 'claim-decision', version: 1, render: claimDecision },
   { name: 'policy-confirmation', version: 1, render: policyConfirmation },
   { name: 'invoice', version: 1, render: invoice },
+  { name: 'offer', version: 1, render: offer },
 ];
 
 /** The markets and languages the templates are made for. */

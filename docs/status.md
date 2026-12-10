@@ -14,11 +14,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - ADR 0047 föreslagen, PR #221: offerter till blivande kunder, som ett mejl via dokumentsystemet med en länk till en PDF. Priset gäller till offertens sista dag. Väntar på beslut.
 - Offerter O1, PR #222: ADR 0047 beslutad med standardvärdena. Offerten i `policies` (migration 0082) med pris som gäller till `validUntil`, `/v1/offers`, rättigheterna `offers:read` och `offers:write`, händelserna `offer.*` och körningen `policies.offer-expiry`.
 - Datumfältet, PR #223: `<pv-date>` med Vaadins kalender (Apache-2.0) i Petvolds utseende, först för startdagen i Ny försäkring. ISO-datum, måndag först, i dag streckad och vald dag helfylld. Vaadins användningsstatistik är utbytt mot en tom modul.
+- Offerter O2, PR #224: PDF:en med mallen `offer` och förköpsinformationen görs med offerten (migration 0083). En kundlänk gäller till slutet av offertens sista dag, och länkarna spärras när offerten går ut eller dras tillbaka. Utan Gotenberg finns offerten ändå, med `pdfProblem`.
 
 **Nästa steg**
 1. Besluta ADR 0045 (#214) och ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn och datumfältet på demoservern, och scenarierna för hand mot demotjänsten. Byt övriga datumfält till `<pv-date>` om det håller.
-3. ADR 0047, O2 till O6: PDF:en, mejlet, teckna från offert, gallringen och back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna. Därefter ADR 0045, P1 till P6.
+3. ADR 0047, O3 till O6: mejlet, teckna från offert, gallringen och back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna. Därefter ADR 0045, P1 till P6.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

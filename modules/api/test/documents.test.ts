@@ -203,3 +203,84 @@ test('with the setting petvold the relay makes the PDF when the notice is made; 
   assert.deepEqual(rows.map((x: any) => [x.source, x.documentId, x.noticeType]), [['petvold', n.document.id, n.type]]);
   rows.forEach((x: any) => valid('CustomerDocument', x));
 });
+
+test("an offer's PDF is made with the offer; the customer's link lasts as long as the offer and stops when it is withdrawn (ADR 0047)", async () => {
+  const html: string[] = [];
+  let now = '2026-11-20T10:00:00.000Z';
+  const clock = { now: () => now };
+  const inst = await compose({
+    databases: {},
+    engineVersion: 'test',
+    clock,
+    documents: { key: Buffer.alloc(32, 1).toString('base64'), publicBaseUrl: 'https://petvold.example.test', renderer: { render: async (i) => (html.push(i.html), new TextEncoder().encode('%PDF-1.7 offer')) } },
+  });
+  await seedSampleData(inst, clock);
+  while ((await inst.relay.tick()) > 0);
+  const people: Record<string, Principal> = {
+    ...tokens,
+    seller: { subject: 'seller@example.test', roles: ['policy-registrar'], markets: ['SE'] },
+    sender: { subject: 'document-system', roles: ['policy-registrar', 'document-service'], markets: ['SE'] },
+  };
+  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (people[t] ?? null) : null) } });
+  let n = 0;
+  const call = async (method: string, path: string, token: string, body?: unknown) => {
+    const res = await app.request(path, {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { 'content-type': 'application/json', 'idempotency-key': `key-offer-${++n}` } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const created = await call('POST', '/v1/offers', 'seller', {
+    market: 'SE',
+    productVersion: 'SE-HUND-PLUS@2026.1',
+    startDate: '2026-12-01',
+    animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2024-03-01', name: 'Rex' },
+    postalCode: '111 22',
+    recipient: { name: 'Eva Ek', email: 'eva@example.test' },
+    requestedVia: 'phone',
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  valid('Offer', created.body);
+  assert.equal(created.body.pdfProblem, undefined);
+  const [pdf] = created.body.documents;
+  const doc = await call('GET', `/v1/documents/${pdf.id}`, 'seller');
+  valid('Document', doc.body);
+  // The end of 20 December in Stockholm: the offer's last day.
+  assert.deepEqual([doc.body.owner, doc.body.partyIds, doc.body.template.name, doc.body.customerLinksUntil], [{ offerId: created.body.id }, [], 'offer', '2026-12-20T23:00:00.000Z']);
+  assert.match(html[0]!, /Rex/);
+  assert.match(html[0]!, /Labrador retriever/, 'the breed in the offer\'s language');
+  assert.match(html[0]!, /pre-contract/, "the product's documents, with their addresses");
+  assert.doesNotMatch(html[0]!, /111 22/, 'no postal code');
+  assert.equal((await call('GET', `/v1/documents/${pdf.id}`, 'handler')).status, 404, 'offers:read is needed');
+  assert.equal((await call('GET', `/v1/documents?offerId=${created.body.id}`, 'seller')).body.items.length, 1);
+
+  // A customer's link for 20 days: longer than a week, as long as the offer.
+  assert.equal((await call('POST', `/v1/documents/${pdf.id}/links`, 'sender', { audience: 'customer', seconds: 31 * 24 * 3600 })).status, 422);
+  const link = await call('POST', `/v1/documents/${pdf.id}/links`, 'sender', { audience: 'customer', seconds: 20 * 24 * 3600 });
+  assert.equal(link.status, 201);
+  const path = new URL(link.body.url).pathname;
+  assert.equal((await app.request(path)).status, 200);
+
+  // Made again, and withdrawn: the relay revokes the links.
+  assert.equal((await call('POST', `/v1/offers/${created.body.id}/documents`, 'seller', {})).status, 201);
+  assert.equal((await call('GET', `/v1/offers/${created.body.id}`, 'seller')).body.documents.length, 2);
+  await call('POST', `/v1/offers/${created.body.id}/withdrawals`, 'seller', { reason: 'Asked by mistake' });
+  now = '2026-11-20T10:05:00.000Z';
+  while ((await inst.relay.tick()) > 0);
+  assert.equal((await app.request(path)).status, 410);
+  assert.equal((await call('POST', `/v1/offers/${created.body.id}/documents`, 'seller', {})).status, 409);
+
+  // Without a renderer the offer is made, and the answer says why there is no PDF.
+  const without = await setup();
+  const plain = createApp({ ...without.inst.deps, auth: { authenticate: async (t) => (t ? (people[t] ?? null) : null) } });
+  const res = await plain.request('/v1/offers', {
+    method: 'POST',
+    headers: { authorization: 'Bearer seller', 'content-type': 'application/json', 'idempotency-key': 'key-offer-plain' },
+    body: JSON.stringify({ market: 'SE', productVersion: 'SE-HUND-PLUS@2026.1', startDate: '2026-12-01', animal: { species: 'dog', birthDate: '2024-03-01' }, recipient: { name: 'Eva', email: 'eva@example.test' }, requestedVia: 'email' }),
+  });
+  const body = (await res.json()) as any;
+  assert.deepEqual([res.status, body.pdfProblem, body.documents], [201, 'unavailable', []], JSON.stringify(body));
+  const again = await plain.request(`/v1/offers/${body.id}/documents`, { method: 'POST', headers: { authorization: 'Bearer seller', 'content-type': 'application/json', 'idempotency-key': 'key-offer-plain-2' }, body: '{}' });
+  assert.equal(again.status, 503);
+});
