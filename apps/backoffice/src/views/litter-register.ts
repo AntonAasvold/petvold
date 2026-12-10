@@ -20,6 +20,7 @@ import { loadReferences, type References } from '../reference.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -116,7 +117,7 @@ export class LitterRegister extends LitElement {
             <wa-select label=${msg('Species', { id: 'animal.species' })} value=${f.species} @change=${(e: Event) => this.set({ species: value(e) })}>
               ${(r?.species ?? []).map((s) => html`<wa-option value=${s.code}>${s.label}</wa-option>`)}
             </wa-select>
-            <wa-input type="date" label=${msg('Date of birth', { id: 'party.birthDate' })} .value=${f.birthDate} @input=${(e: Event) => this.set({ birthDate: value(e) })}></wa-input>
+            <pv-date label=${msg('Date of birth', { id: 'party.birthDate' })} .value=${f.birthDate} @change=${(e: Event) => this.set({ birthDate: value(e) })}></pv-date>
           </div>
           <div class="row">
             <wa-input label=${msg('Breeder (party id)', { id: 'litter.breeder' })} hint=${msg('Owns every animal from the birth date', { id: 'litter.breederHint' })} .value=${f.breederPartyId} @input=${(e: Event) => this.set({ breederPartyId: value(e) })}></wa-input>

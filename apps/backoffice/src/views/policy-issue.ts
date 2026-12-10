@@ -553,7 +553,7 @@ export class PolicyIssue extends LitElement {
                   <wa-select label=${msg('Breed (optional)', { id: 'sales.breed' })} value=${x.breed} ?disabled=${!breeds.length} @change=${(e: Event) => setProspect({ breed: value(e) })}>
                     ${breeds.map((b) => html`<wa-option value=${b.code}>${b.label}</wa-option>`)}
                   </wa-select>
-                  <wa-input type="date" label=${msg('Date of birth', { id: 'party.birthDate' })} max=${today()} .value=${x.birthDate} @change=${(e: Event) => setProspect({ birthDate: value(e) })}></wa-input>
+                  <pv-date label=${msg('Date of birth', { id: 'party.birthDate' })} max=${today()} .value=${x.birthDate} @change=${(e: Event) => setProspect({ birthDate: value(e) })}></pv-date>
                 </div>`}
           <div class="row">
             ${this.holder

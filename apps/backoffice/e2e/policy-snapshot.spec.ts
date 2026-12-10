@@ -14,7 +14,7 @@ test('the policy on a day: what the claims engine sees, and nothing before the p
   await expect(card.locator('.pv-dl__row').filter({ hasText: 'Annual limit' })).toContainText('60,000.00');
   await expect(card).toContainText('Riders:');
 
-  await card.locator('wa-input[type="date"]').locator('input').fill('2000-01-01');
+  await card.locator('pv-date').locator('input').fill('2000-01-01');
   await card.getByRole('button', { name: 'Show' }).click();
   await expect(card.getByRole('status')).toContainText('The policy was not in force that day');
 });

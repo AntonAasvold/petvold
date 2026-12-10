@@ -23,6 +23,7 @@ import { formatDate, formatDateTime, formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
 import type { Me } from '../permissions.ts';
 import { pvComponents } from '../styles/pv-components.ts';
+import '../components/pv-date.ts';
 
 type DayClose = components['schemas']['DayClose'];
 type Verification = components['schemas']['Verification'];
@@ -416,8 +417,8 @@ export class AccountingView extends LitElement {
       <wa-input label=${msg('Market', { id: 'money.market' })} .value=${this.market} @change=${(e: Event) => ((this.market = value(e).toUpperCase()), this.tab === 'chart' ? this.requestUpdate() : this.load())}></wa-input>
       ${this.tab === 'chart'
         ? nothing
-        : html`<wa-input type="date" label=${msg('From', { id: 'money.from' })} .value=${this.from} @change=${(e: Event) => ((this.from = value(e)), this.load())}></wa-input>
-            <wa-input type="date" label=${msg('To', { id: 'money.to' })} .value=${this.to} @change=${(e: Event) => ((this.to = value(e)), this.load())}></wa-input>`}
+        : html`<pv-date label=${msg('From', { id: 'money.from' })} .value=${this.from} @change=${(e: Event) => ((this.from = value(e)), this.load())}></pv-date>
+            <pv-date label=${msg('To', { id: 'money.to' })} .value=${this.to} @change=${(e: Event) => ((this.to = value(e)), this.load())}></pv-date>`}
     </form>`;
   }
 

@@ -16,6 +16,7 @@ import { formatDate, formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
 import { deductibleParts, snapshotQuery } from '../snapshot-logic.ts';
 import { pvComponents } from '../styles/pv-components.ts';
+import './pv-date.ts';
 
 type Snapshot = components['schemas']['PolicySnapshot'];
 
@@ -120,7 +121,7 @@ export class PolicySnapshot extends LitElement {
       <div class="pv-card__body">
         <form @submit=${(e: Event) => this.look(e)} novalidate>
           <p>${msg('What the claims engine sees on the day, as it was known at the time. Empty: as known now.', { id: 'snapshot.how' })}</p>
-          <wa-input type="date" label=${msg('Day', { id: 'accounting.day' })} .value=${this.date} @input=${(e: Event) => (this.date = value(e))}></wa-input>
+          <pv-date label=${msg('Day', { id: 'accounting.day' })} .value=${this.date} @change=${(e: Event) => (this.date = value(e))}></pv-date>
           <wa-input type="datetime-local" label=${msg('Known at (optional)', { id: 'snapshot.knownAt' })} .value=${this.knownAt} @input=${(e: Event) => (this.knownAt = value(e))}></wa-input>
           <wa-button type="submit" appearance="outlined" ?loading=${this.busy}>${msg('Show', { id: 'snapshot.show' })}</wa-button>
         </form>
