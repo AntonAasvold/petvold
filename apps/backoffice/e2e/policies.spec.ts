@@ -61,12 +61,12 @@ test('a transfer to a new owner is accepted from the policy', async ({ page, req
   expect(res.status()).toBe(201);
 
   await signIn(page, 'dev-seller');
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Proposals' }).click();
-  const grid = page.getByRole('grid', { name: 'Proposals' });
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Transfers and deaths' }).click();
+  const grid = page.getByRole('grid', { name: 'Transfers and deaths' });
   // The relay runs every second. The token lives in memory, so the list is fetched again by leaving and coming back, not by reloading.
   await expect(async () => {
     await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Policies' }).click();
-    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Proposals' }).click();
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Transfers and deaths' }).click();
     await expect(grid.getByRole('gridcell', { name: 'Transfer to a new owner' })).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15_000 });
   await grid.getByRole('gridcell', { name: 'Transfer to a new owner' }).click();

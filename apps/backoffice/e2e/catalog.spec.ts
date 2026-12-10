@@ -55,8 +55,8 @@ test('a product version: draft, review and publication with four eyes', async ({
 });
 
 test('a rule set version: a new draft is submitted and published by someone else', async ({ page }) => {
-  await signIn(page, 'dev-author', 'Rule sets');
-  await page.getByRole('grid', { name: 'Rule sets' }).getByRole('gridcell', { name: 'SE-HUND-VV', exact: true }).click();
+  await signIn(page, 'dev-author', 'Rules and tariffs');
+  await page.getByRole('grid', { name: 'Rules and tariffs' }).getByRole('gridcell', { name: 'SE-HUND-VV', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Rule set SE-HUND-VV' })).toBeVisible();
   await page.getByRole('button', { name: 'New draft from this' }).click();
   await page.getByLabel('In force from').fill(`${nextYear}-01-01`);
@@ -75,8 +75,8 @@ test('a rule set version: a new draft is submitted and published by someone else
   await expect(status(page)).toContainText('Done.');
 
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await signIn(page, 'dev-publisher', 'Rule sets');
-  await page.getByRole('grid', { name: 'Rule sets' }).getByRole('gridcell', { name: 'SE-HUND-VV', exact: true }).click();
+  await signIn(page, 'dev-publisher', 'Rules and tariffs');
+  await page.getByRole('grid', { name: 'Rules and tariffs' }).getByRole('gridcell', { name: 'SE-HUND-VV', exact: true }).click();
   await versions.getByRole('row').filter({ hasText: 'In review' }).getByRole('gridcell').first().click();
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(status(page)).toContainText('Done.');
@@ -84,11 +84,11 @@ test('a rule set version: a new draft is submitted and published by someone else
 });
 
 test('a tariff and price terms are edited as forms', async ({ page }) => {
-  await signIn(page, 'dev-author', 'Rule sets');
+  await signIn(page, 'dev-author', 'Rules and tariffs');
   const versions = page.getByRole('grid', { name: 'Versions' });
   const panel = page.locator('pv-versions-panel');
 
-  await page.getByRole('grid', { name: 'Rule sets' }).getByRole('gridcell', { name: 'SE-HUND-TARIFF', exact: true }).click();
+  await page.getByRole('grid', { name: 'Rules and tariffs' }).getByRole('gridcell', { name: 'SE-HUND-TARIFF', exact: true }).click();
   await page.getByRole('button', { name: 'New draft from this' }).click();
   await page.getByLabel('In force from').fill(`${nextYear}-01-01`);
   const tariff = page.locator('pv-tariff-content');
@@ -102,8 +102,8 @@ test('a tariff and price terms are edited as forms', async ({ page }) => {
   await versions.getByRole('row').filter({ hasText: 'Draft' }).getByRole('gridcell').first().click();
   await expect(panel.locator('pre')).toContainText('"suburb": 10500');
 
-  await page.getByRole('link', { name: 'Rule sets' }).first().click();
-  await page.getByRole('grid', { name: 'Rule sets' }).getByRole('gridcell', { name: 'SE-HUND-TERMS', exact: true }).click();
+  await page.getByRole('link', { name: 'Rules and tariffs' }).first().click();
+  await page.getByRole('grid', { name: 'Rules and tariffs' }).getByRole('gridcell', { name: 'SE-HUND-TERMS', exact: true }).click();
   await page.getByRole('button', { name: 'New draft from this' }).click();
   await page.getByLabel('In force from').fill(`${nextYear}-01-01`);
   const terms = page.locator('pv-price-terms-content');
@@ -115,10 +115,10 @@ test('a tariff and price terms are edited as forms', async ({ page }) => {
 });
 
 test('underwriting rules are edited as a form: a new question and what a yes leads to', async ({ page }) => {
-  await signIn(page, 'dev-author', 'Rule sets');
+  await signIn(page, 'dev-author', 'Rules and tariffs');
   const versions = page.getByRole('grid', { name: 'Versions' });
   const panel = page.locator('pv-versions-panel');
-  await page.getByRole('grid', { name: 'Rule sets' }).getByRole('gridcell', { name: 'SE-HUND-UW', exact: true }).click();
+  await page.getByRole('grid', { name: 'Rules and tariffs' }).getByRole('gridcell', { name: 'SE-HUND-UW', exact: true }).click();
   await page.getByRole('button', { name: 'New draft from this' }).click();
   await page.getByLabel('In force from').fill(`${nextYear}-01-01`);
   const uw = page.locator('pv-underwriting-content');

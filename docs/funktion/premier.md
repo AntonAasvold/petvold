@@ -168,7 +168,7 @@ Nycklarna börjar med `sk_test_` i testmiljön. Med `sk_live_` flyttas riktiga p
 
 ### Bankfiler (`bank-file`)
 
-Banken aviserar inbetalningarna till bolagets bankgiro eller konto i en fil enligt ISO 20022, `camt.054` (ADR 0040, punkt 12). Filen läses in av en person under **Pengar** i back office, eller av en integration som hämtar den från banken, med `POST /v1/payment-files` och rättigheten `payments:import`.
+Banken aviserar inbetalningarna till bolagets bankgiro eller konto i en fil enligt ISO 20022, `camt.054` (ADR 0040, punkt 12). Filen läses in av en person under **Betalningar** i back office, eller av en integration som hämtar den från banken, med `POST /v1/payment-files` och rättigheten `payments:import`.
 
 - **Varje bokförd insättning** (`CdtDbtInd` `CRDT` och status `BOOK`) blir en inbetalning. Det är en per transaktion i posten, eller posten själv när den saknar detaljer. Referensen är betalarens strukturerade referens, alltså OCR eller RF. Saknas den hamnar inbetalningen bland de okopplade.
 - **Uttag och poster som inte är bokförda** läses inte in.

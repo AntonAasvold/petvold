@@ -262,7 +262,7 @@ export class ReferenceView extends LitElement {
 
   render() {
     return html`
-      <h2>${msg('Reference data', { id: 'nav.reference' })}</h2>
+      <h2>${msg('Species and breeds', { id: 'nav.reference' })}</h2>
       <wa-tab-group @wa-tab-show=${(e: CustomEvent<{ name: string }>) => this.show(e.detail.name as ReferenceKind)}>
         ${REFERENCE_KINDS.map((k) => html`<wa-tab panel=${k} ?active=${k === this.kind}>${this.kindLabel(k)}</wa-tab>`)}
       </wa-tab-group>

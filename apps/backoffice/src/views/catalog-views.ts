@@ -289,12 +289,12 @@ export class RuleSetsView extends LitElement {
       { key: 'status', header: msg('Status', { id: 'claims.col.status' }), value: (s) => latest(s.versions)?.status ?? '–' },
       { key: 'from', header: msg('In force from', { id: 'catalog.effectiveFrom' }), value: (s) => (latest(s.versions) ? formatDate(latest(s.versions)!.effectiveFrom, lang) : '–') },
     ];
-    return html`<h2>${msg('Rule sets', { id: 'catalog.ruleSets' })}</h2>
+    return html`<h2>${msg('Rules and tariffs', { id: 'catalog.ruleSets' })}</h2>
       <pv-data-grid
         .columns=${columns}
         .rows=${this.items}
         ?loading=${this.loading}
-        label=${msg('Rule sets', { id: 'catalog.ruleSets' })}
+        label=${msg('Rules and tariffs', { id: 'catalog.ruleSets' })}
         @pv-row-activate=${(e: CustomEvent<{ row: SeriesItem }>) => navigate(`/rule-sets/${encodeURIComponent(e.detail.row.series)}`)}
       ></pv-data-grid>`;
   }
@@ -349,7 +349,7 @@ export class RuleSetDetail extends LitElement {
   }
 
   render() {
-    return html`${detailHead('/rule-sets', msg('Rule sets', { id: 'catalog.ruleSets' }), `${msg('Rule set', { id: 'catalog.ruleSet' })} ${this.series}`, this.series)}
+    return html`${detailHead('/rule-sets', msg('Rules and tariffs', { id: 'catalog.ruleSets' }), `${msg('Rule set', { id: 'catalog.ruleSet' })} ${this.series}`, this.series)}
       <pv-versions-panel .adapter=${this.adapter()} .me=${this.me}></pv-versions-panel>
       ${this.me?.permissions.includes('rules:simulate') ? html`<pv-rule-simulation .api=${this.api} series=${this.series}></pv-rule-simulation>` : nothing}`;
   }

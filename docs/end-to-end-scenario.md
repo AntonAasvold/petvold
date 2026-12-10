@@ -57,8 +57,8 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 | # | Gör (token) | Förväntat |
 | --- | --- | --- |
-| 1 | `dev-registrar`: Parter → **Registrera part**. En person med namn, adress och språk sv. Knappen syns bara med rättigheten `parties:write`. | Partens sida öppnas med ett nytt `pty_`-id. |
-| 1b | Parter → sök på en del av namnet, "Namn eller e-post". | Parten finns i listan över träffar med status Aktiv, och en rad öppnar partens sida. |
+| 1 | `dev-registrar`: Kunder → **Registrera part**. En person med namn, adress och språk sv. Knappen syns bara med rättigheten `parties:write`. | Partens sida öppnas med ett nytt `pty_`-id. |
+| 1b | Kunder → sök på en del av namnet, "Namn eller e-post". | Parten finns i listan över träffar med status Aktiv, och en rad öppnar partens sida. |
 | 2 | Partens sida → **Registrera djur**: hund, ras, kön, födelsedag och chipnummer. Ägaren är redan ifylld. | Djurets sida visar ägaren. Partens sida visar djuret under "Djur som parten äger i dag". |
 | 3 | `dev-all`: partens sida → djurlistan → **Teckna försäkring** på djuret. Det går också via Policyer → **Teckna försäkring**, med `dev-seller`. Välj ett startdatum och en produkt utan hälsofrågor, till exempel `SE-HUND-BAS@2026.1`. | Under "Pris" syns premien per år och per termin. Ett startdatum som ligger för långt fram nekas (`maxStartAheadDays`). |
 | 4 | Prova kampanjkoden `PUPPY2026`. | Priset ändras, och koden syns i prisets underlag. |
@@ -119,10 +119,10 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 1 | `dev-seller`: policyns sida → **Ändra valen**, till exempel självrisken, från ett datum. | En ny version gäller från datumet och syns under "Versioner över tid". Premien räknas om. |
 | 1b | **Ändra valen** igen, till exempel försäkringsbeloppet, från ett datum före ändringen i steg 1. | Den nya ändringen gäller fram till den förra ändringens dag, och den förra läggs om ovanpå med ett nytt nummer (`change.rebased`). Tariffen prissätter båda igen. En produkt utan tariff ger 409. |
 | 2 | **Förnya för hand**, eller som `dev-operations` Körningar → förnyelse → **Prova körningen** och **Kör nu**. | En ny termin skapas med ett nytt pris från tariffen och djurets nya ålder, och ett meddelande `renewal-notice` listar det som ändrats med den förra premien. Prova-körningen ändrar ingenting. |
-| 3 | `dev-registrar`: djurets sida → **Ägarbyte** → **Byt ägare** till Erik. | Ett erbjudande om att ta över policyn skapas. Det syns under Förslag, och meddelandet `transfer-offer` skapas. |
-| 4 | `dev-seller`: Förslag → **Godkänn**, med var den nya ägaren godkände. | Policyn har Erik som försäkringstagare från datumet. |
+| 3 | `dev-registrar`: djurets sida → **Ägarbyte** → **Byt ägare** till Erik. | Ett erbjudande om att ta över policyn skapas. Det syns under Ägarbyten och dödsfall, och meddelandet `transfer-offer` skapas. |
+| 4 | `dev-seller`: Ägarbyten och dödsfall → **Godkänn**, med var den nya ägaren godkände. | Policyn har Erik som försäkringstagare från datumet. |
 | 5 | **Säg upp policyn** med kundens uppsägning. Gör sedan **Ångra uppsägningen**. | Uppsägningen får ett slutdatum och ett meddelande `cancellation-confirmation`. Ångra återställer policyn. |
-| 6 | Djurets sida → **Rätta uppgifterna** och ange ett dödsdatum. Godkänn sedan förslaget att avsluta policyn under Förslag. | Djuret märks "Dött" och kan inte byta ägare. Policyn avslutas från dödsdatumet först när förslaget har godkänts. |
+| 6 | Djurets sida → **Rätta uppgifterna** och ange ett dödsdatum. Godkänn sedan förslaget att avsluta policyn under Ägarbyten och dödsfall. | Djuret märks "Dött" och kan inte byta ägare. Policyn avslutas från dödsdatumet först när förslaget har godkänts. |
 
 **Demotjänsten:** policyns sida visar terminerna i ordning (kontroll P2), ägarbytet från rätt försäkringstagare (P5), uppsägningen med premie tillbaka inom terminens premie (P3) och att den ångrats en gång (P4). Varje ändring, förnyelse och avslut ger en ny premieplan eller en kreditnota (B1, B2).
 
@@ -163,10 +163,10 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 2 | Demotjänsten → **Banken** → **Fakturering** (eller `dev-operations`: Körningar → `billing.invoicing` → **Kör nu**). | En faktura med den första delbetalningen och en OCR-referens. Den syns under Fakturor att betala i banken, och under betalarkontot i back office. |
 | 3 | Banken: **För lite** på fakturan. | Fakturan blir delvis betald. Inbetalningen syns på kundens konto i banken. |
 | 4 | Banken: **Betala** på samma faktura. | Fakturan blir betald (`invoice.paid`). |
-| 5 | Kör faktureringen igen när nästa delbetalning är nära, eller teckna en till policy. Banken: **Utan referens** på den nya fakturan. | Inbetalningen hamnar under Pengar → **Okopplade inbetalningar**. Fakturan är fortfarande obetald. |
-| 6 | `dev-billing`: Pengar → Okopplade inbetalningar → **Koppla** till kundens betalarkonto. | Inbetalningen kopplas, och fakturan blir betald. |
+| 5 | Kör faktureringen igen när nästa delbetalning är nära, eller teckna en till policy. Banken: **Utan referens** på den nya fakturan. | Inbetalningen hamnar under Betalningar → **Okopplade inbetalningar**. Fakturan är fortfarande obetald. |
+| 6 | `dev-billing`: Betalningar → Okopplade inbetalningar → **Koppla** till kundens betalarkonto. | Inbetalningen kopplas, och fakturan blir betald. |
 | 7 | `dev-handler`: registrera en skada på policyn efter karenstiden och besluta en ersättning. | En utbetalningsorder (`claim.payout_ordered`). Utbetalningen väntar på betaluppgifter. |
-| 8 | `dev-all`: partens sida → **Ge nya uppgifter** med ett svenskt konto. | Utbetalningen betalas ut (`payout.paid`), eller spärras om nya uppgifter ska kontrolleras först. Då släpper `dev-billing` den under Pengar → **Spärrade utbetalningar**. |
+| 8 | `dev-all`: partens sida → **Ge nya uppgifter** med ett svenskt konto. | Utbetalningen betalas ut (`payout.paid`), eller spärras om nya uppgifter ska kontrolleras först. Då släpper `dev-billing` den under Betalningar → **Spärrade utbetalningar**. |
 | 9 | `dev-seller`: **Säg upp policyn** med ånger inom fjorton dagar. | Policyn avslutas med premie tillbaka. Fakturan krediteras med en kreditnota, och det som betalats blir ett tillgodohavande på betalarkontot. |
 | 10 | `dev-billing`: betalarkontot → **Betala tillbaka**, eller kör `billing.credits` från banken. | En återbetalning (`refund.ordered`) som betalas ut till kundens konto (`payout.paid` med `purpose: premium-refund`). |
 | 11 | `dev-operations`: Körningar → `accounting.day-close` → **Kör nu**. `dev-accountant`: Bokföring → dagsavslutet. | Dagen balanserar, med kontonummer från kontoplanen. |

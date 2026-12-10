@@ -6,7 +6,7 @@ test('a party is registered, changed with a reason, and every change is in the h
   await page.getByRole('combobox', { name: 'Token' }).click();
   await page.getByRole('option', { name: 'dev-registrar', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Parties/ }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Customers/ }).click();
   await page.getByRole('button', { name: 'Register a party' }).click();
 
   const form = page.locator('pv-party-register');
@@ -46,7 +46,7 @@ async function signInAs(page: import('@playwright/test').Page, token: string) {
   await page.getByRole('combobox', { name: 'Token' }).click();
   await page.getByRole('option', { name: token, exact: true }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Parties/ }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Customers/ }).click();
 }
 
 // ADR 0039: a party is found by name, a number is removed, the processing restricted and lifted, and the party ended and reopened.
@@ -54,7 +54,7 @@ test('a party is found by name, and its number removed, its processing restricte
   await signInAs(page, 'dev-all');
   await page.getByRole('textbox', { name: 'Name or email' }).fill('erik');
   await page.getByRole('button', { name: 'Search' }).click();
-  const found = page.getByRole('grid', { name: 'Parties found' });
+  const found = page.getByRole('grid', { name: 'Customers found' });
   await expect(found.getByRole('row').filter({ hasText: 'Erik' })).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Register a party' }).click();
