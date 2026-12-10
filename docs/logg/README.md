@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-10 | [ADR 0047: offerter till blivande kunder, föreslagen](2026-12-10-adr-0047.md) | #221 |
 | 2026-12-10 | [Ny försäkring, steg för steg för kundtjänst](2026-12-10-ny-forsakring.md) | #220 |
 | 2026-12-10 | [Menyn i grupper med nya namn](2026-12-10-menyn-i-grupper.md) | #219 |
 | 2026-12-10 | [Flödesdiagrammen ritas i back office och på sajten](2026-12-10-diagram-i-dokumentationen.md) | #218 |

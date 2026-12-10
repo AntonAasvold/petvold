@@ -184,6 +184,14 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [ ] D3: funktionerna på engelska
 - [ ] D4: en engelsk version krävs av varje sida
 
+**Offerter (ADR 0047, föreslagen)**
+- [ ] O1: offerten i `policies` med pris som gäller till `validUntil`, API, händelser och körningen `policies.offer-expiry`
+- [ ] O2: mallen `offer` och PDF:en med förköpsinformationen, och kundlänkar som gäller lika länge som offerten
+- [ ] O3: meddelandet `offer` till en mottagare som inte är part, och demotjänsten som visar mejlet
+- [ ] O4: teckna från offert med `offerId`, offertens pris som manuellt pris, och kopplingen offert–kund–policy (`partyId`, `acceptedAs`, `POST /v1/offers/{id}/party`)
+- [ ] O5: gallring av offerter som inte antas (`offerRetentionDays`) och radering per e-postadress
+- [ ] O6: back office: Skicka som offert i Ny försäkring, Teckna från offert, sidan Offerter, offertens sida, och offerterna på kundens och policyns sida
+
 ## Senare
 
 **Demo** (ADR 0041)
