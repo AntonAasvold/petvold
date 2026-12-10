@@ -26,6 +26,37 @@ flowchart LR
 5. **Godkänd** ansökan blir en policy direkt. **Manuell prövning** väntar i kön. **Avslag** sparas med skälen, och kunden får ett besked.
 6. **Policyn** får premien från tariffen och prisvillkoren, och premieplanen görs ([Premie och faktura](premie-och-faktura.md)). Kunden får försäkringsbrevet ([Meddelanden](meddelanden.md)).
 
+## Kundtjänstens väg
+
+En kund ringer och vill försäkra sitt djur. Kundtjänst går igenom **Ny försäkring** i back office, ett steg i taget. Priset kommer först, så att kunden kan jämföra innan något registreras. Ingenting sparas förrän kunden godkänt och försäkringen tecknas eller ansökan skickas.
+
+```mermaid
+flowchart LR
+    P[1 Pris och jämförelse] --> K[2 Kund]
+    K --> D[3 Djur]
+    D --> H{Hälsofrågor?}
+    H -->|ja| F[4 Hälsofrågor]
+    H -->|nej| G
+    F --> G[5 Information och godkännande]
+    G --> B[6 Betalning]
+    B --> S[7 Sammanfattning]
+    S --> T[Teckna eller skicka ansökan]
+    T --> R[8 Resultat]
+```
+
+1. **Pris och jämförelse.** Art, ras, födelsedag, postnummer och startdag räcker. Petvold räknar ett pris för varje produkt som säljs för arten den dagen, med produktens förval, och kundtjänst jämför dem med kunden. Kunden väljer produkt, försäkringsbelopp, självrisk, livförsäkring och kampanjkod, och priset räknas om. Djuret behöver inte finnas i Petvold än. Postnumret används bara för zonen och sparas inte (TECK-25).
+2. **Kund.** Kundtjänst söker kunden med personnummer eller namn. Finns kunden inte registreras den i samma steg. En kund som är begränsad, anonymiserad eller avslutad kan inte teckna (TECK-02).
+3. **Djur.** Kundens levande djur av samma art visas. Kundtjänst väljer ett, eller registrerar djuret med det som redan sagts om art, ras och födelsedag. Är djuret redan försäkrat på startdagen säger steget när en ny policy tidigast kan börja (TECK-05).
+4. **Hälsofrågor,** bara när produkten har teckningsregler (TECK-01). Frågorna läses upp och alla besvaras (TECK-12). Priset visar vad svaren skulle leda till, utan att något sparas.
+5. **Information och godkännande.** Kunden ska ha fått villkoren och förköpsinformationen innan avtalet ingås (TECK-08). Kundtjänst markerar vad kunden fått, och anger kanal, tid och en referens till samtalet (TECK-07).
+6. **Betalning.** Hur ofta kunden betalar, av de intervall produkten har. Kunden betalar med faktura. Autogiro läggs till efteråt, på betalarkontot, när kunden skrivit under ett medgivande.
+7. **Sammanfattning.** Allt som tecknas, med priset räknat för det riktiga djuret och kunden. Det kan skilja sig från prisindikationen i steg 1, till exempel om kunden har grupprabatt eller zonen blev en annan. Då säger sammanfattningen det, och kundtjänst läser upp det nya priset. Kundtjänst läser upp sammanfattningen och tecknar.
+8. **Resultat.** En produkt utan teckningsregler ger en policy direkt. En ansökan blir godkänd, går till manuell prövning eller avslås (TECK-13), och resultatet säger vad som händer härnäst.
+
+Från djurets eller kundens sida börjar flödet med djuret eller kunden ifyllda.
+
+**Exempel:** Lena ringer om valpen Kajsa, en labrador född i mars. Kundtjänst anger hund, labrador, födelsedagen och postnummer 411 05. Två produkter visas: Hund Bas för 3 120 kr och Hund Plus för 4 680 kr per år. Lena väljer Plus med 60 000 kr i försäkringsbelopp. Lena finns inte i Petvold, så hon registreras med personnummer och adress. Kajsa registreras med chipnummer. Hälsofrågorna besvaras med nej, och Lena har fått villkoren och förköpsinformationen per e-post under samtalet. Hon vill betala varje månad. Sammanfattningen läses upp och försäkringen tecknas. Resultatet visar policyn.
+
 ## Regler för ansökan och policy
 
 | Id | Regel | Källa | Inställning |

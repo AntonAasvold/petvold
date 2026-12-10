@@ -116,6 +116,6 @@ test('a person\'s animals show their policy, and an uninsured animal is insured 
   await page.getByRole('button', { name: 'Search' }).click();
   const animals = page.getByRole('grid', { name: 'Animals owned today' });
   await expect(animals.getByRole('row').filter({ hasText: 'Max' }).getByRole('link', { name: /^pol_/ })).toBeVisible();
-  await animals.getByRole('row').filter({ hasText: 'Smilla' }).getByRole('button', { name: 'Issue a policy' }).click();
+  await animals.getByRole('row').filter({ hasText: 'Smilla' }).getByRole('button', { name: 'New policy' }).click();
   await expect(page).toHaveURL(/\/policies\/new\?animal=ani_smilla&holder=pty_owner003/);
 });

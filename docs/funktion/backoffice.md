@@ -81,7 +81,7 @@ Avsnittet Kunder (rätten `parties:read`) gäller personer och organisationer (A
 - **Registrera en part** (rätten `parties:write`): person eller organisation, marknad, namn, kontaktuppgifter, adress, språk och ett nummer om det finns. Appen säger vad som saknas innan något skickas, till exempel en adress som bara delvis är ifylld.
 - **Partens sida:**
   - **uppgifterna**, med personnummer och organisationsnummer först, där personnummer visas maskade. Ett nummer läggs till med "Lägg till ett nummer" i samma kort och tas bort med "Ta bort" på sin rad. Det blir ingen ny revision, eftersom numret har sin egen historik.
-  - **djuren som parten äger i dag**, med kolumnen "Försäkrad". Den visar policyn som försäkrar djuret i dag, vem som än är försäkringstagare. Ett djur utan policy har knappen "Teckna försäkring", som öppnar teckningen med djuret och parten ifyllda.
+  - **djuren som parten äger i dag**, med kolumnen "Försäkrad". Den visar policyn som försäkrar djuret i dag, vem som än är försäkringstagare. Ett djur utan policy har knappen "Ny försäkring", som öppnar Ny försäkring med djuret och parten ifyllda.
   - policyerna där parten är försäkringstagare, för den som får läsa policyer
   - **dokumenten** (ADR 0038): alla dokument om kunden i en lista, nyast först, med typ, vad de gäller och var de finns. Det gäller filer i Petvolds arkiv, brev som bolagets dokumentsystem har skickat och bilagor i bolagets arkiv. "Öppna" ger en länk som gäller i 15 minuter för en fil i Petvolds arkiv, och går till adressen för en fil i bolagets arkiv. Ett brev från bolaget visar sitt id i bolagets arkiv. Listan visar bara det man får se.
   - historiken med varje revision
@@ -95,18 +95,17 @@ En anonymiserad part kan inte ändras.
 
 ## Teckna och ändra policyer
 
-- **Teckna försäkring** (rätten `policies:write`) går att starta på tre ställen:
-  - **djurets sida**, med djur och ägare ifyllda
-  - **kundens sida**, i kortet med kundens policyer, med kunden som försäkringstagare. Formuläret listar kundens levande djur att välja bland, och ett annat djur kan anges med id.
-  - **sidan Policyer**, med ett tomt formulär
+- **Ny försäkring** (rätten `policies:write`) är kundtjänstens väg för att teckna, ett steg i taget (se [Teckning](../processer/teckning.md#kundtjänstens-väg)). Den startar från sidan Policyer, från djurets sida med djur och ägare ifyllda, och från kundens sida med kunden ifylld. Överst finns stegen. Ett avklarat steg har hel ram och går att gå tillbaka till, det aktuella är svart och de som återstår har streckad ram. Till höger visas priset hela vägen.
+  1. **Pris:** art, ras, födelsedag, postnummer och startdag räcker. **Visa priserna** räknar ett pris (`POST /v1/quotes`) för varje produktversion som säljs för arten den dagen, med produktens förval, och visar dem bredvid varandra med försäkringsbelopp, självrisk och om produkten har hälsofrågor. Valen kommer efter att en produkt valts: försäkringsbelopp, självrisk, **livförsäkring** (ADR 0043, inte för ett djur över produktens högsta ålder) och kampanjkod. Priset räknas om vid varje val. En produkt utan tariff får premien för en term angiven för hand. Postnumret skickas bara med prisanropet och sparas inte.
+  2. **Kund:** sök med personnummer, eller med namn eller e-post, och välj. **Ny kund** registrerar kunden i samma steg, med postnumret från prissteget ifyllt. En begränsad, anonymiserad eller avslutad kund kan inte teckna.
+  3. **Djur:** kundens levande djur av samma art att välja bland, eller **Registrera ett nytt djur** med art, ras och födelsedag ifyllda och kunden som ägare. Är djuret redan försäkrat på startdagen säger steget vilken policy och när en ny kan börja.
+  4. **Hälsofrågor,** bara för en produkt med teckningsregler (ADR 0031). En fråga om diagnoser som besvaras med ja kräver diagnoskoderna. När alla är besvarade visar priset vad svaren skulle ge.
+  5. **Information och godkännande:** vilka dokument kunden fått (villkor och förköpsinformation krävs, ADR 0032), kanal, tid och referens.
+  6. **Betalning:** hur ofta kunden betalar, av produktens intervall. Autogiro läggs till efteråt på betalarkontot.
+  7. **Sammanfattning** att läsa upp, med priset räknat för det riktiga djuret och kunden. Skiljer det sig från prisindikationen i första steget säger sammanfattningen det.
+  8. **Resultat:** policyn, eller ansökan som godkänd, till manuell prövning med sista dag för svar, eller avslagen.
 
-  Formuläret:
-  - **ett djur som redan är försäkrat** på startdagen ger en rad med policyn och den dag en ny policy kan börja, så att `409` inte blir en överraskning
-  - välj en produktversion som säljs för djurets art på startdagen, med årsbelopp, självrisk och kampanjkod
-  - **livförsäkring** för en produkt som har det (ADR 0043): inget, eller ett av produktens livbelopp. Är djuret äldre än produktens högsta ålder på startdagen går valet inte att göra, och formuläret säger varför. Prisindikationen visar livets del av årspremien före prisvillkoren.
-  - **prisindikation** från tariffen (`POST /v1/quotes`): grundpris, premie per år och för termen. En produkt utan tariff får premien för en term angiven för hand.
-  - **kundens godkännande:** kanal, tid, referens och, för en produkt med dokument, vilka dokument kunden fick se. Villkor och förköpsinformation krävs (ADR 0031, 0032).
-  - **en produkt med hälsofrågor** visar frågorna. Svaren skickas med en ansökan (`POST /v1/applications`), och ansökans sida öppnas: godkänd, godkänd med förbehåll, till manuell prövning eller avslag (ADR 0031). En fråga om diagnoser som besvaras med ja kräver diagnoskoderna. Prisindikationen visar vad svaren skulle ge.
+  **Fortsätt** stannar på det första steget där något saknas och säger vad. Inget sparas förrän kunden eller djuret registreras, eller försäkringen tecknas.
 - **Policyns sida** är byggd som skadans sida (se [Designsystemet](../teknik/designsystem.md#detaljsidan)):
   - **rubriken** "Policy för Bella", med id, status och Registrera skada
   - **en rad med fakta:** djuret och försäkringstagaren som länkar, marknad, sedan när och terminen

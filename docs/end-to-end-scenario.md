@@ -60,10 +60,10 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 1 | `dev-registrar`: Kunder → **Registrera part**. En person med namn, adress och språk sv. Knappen syns bara med rättigheten `parties:write`. | Partens sida öppnas med ett nytt `pty_`-id. |
 | 1b | Kunder → sök på en del av namnet, "Namn eller e-post". | Parten finns i listan över träffar med status Aktiv, och en rad öppnar partens sida. |
 | 2 | Partens sida → **Registrera djur**: hund, ras, kön, födelsedag och chipnummer. Ägaren är redan ifylld. | Djurets sida visar ägaren. Partens sida visar djuret under "Djur som parten äger i dag". |
-| 3 | `dev-all`: partens sida → djurlistan → **Teckna försäkring** på djuret. Det går också via Policyer → **Teckna försäkring**, med `dev-seller`. Välj ett startdatum och en produkt utan hälsofrågor, till exempel `SE-HUND-BAS@2026.1`. | Under "Pris" syns premien per år och per termin. Ett startdatum som ligger för långt fram nekas (`maxStartAheadDays`). |
+| 3 | `dev-all`: partens sida → djurlistan → **Ny försäkring** på djuret. Djuret och kunden är ifyllda, och produkterna som säljs för arten visas med pris. Välj en produkt utan hälsofrågor, till exempel `SE-HUND-BAS@2026.1`. | Priset till höger visar premien per år och för terminen. Ett startdatum som ligger för långt fram nekas (`maxStartAheadDays`). |
 | 4 | Prova kampanjkoden `PUPPY2026`. | Priset ändras, och koden syns i prisets underlag. |
-| 5 | Kryssa i de dokument som kunden har fått se och tryck **Teckna försäkringen**. | "The policy is issued." visas, och policyns sida öppnas med termin, villkor och historik. |
-| 6 | Försök teckna en gång till för samma djur och period. | Nekas, med texten att djuret redan är försäkrat. |
+| 5 | **Fortsätt** genom kund och djur. Kryssa i de dokument som kunden har fått, välj betalning och tryck **Teckna försäkringen** i sammanfattningen. | Resultatet säger att försäkringen är tecknad, med en länk till policyns sida med termin, villkor och historik. |
+| 6 | **En ny försäkring till** för samma djur och period. | Steget Djur säger att djuret redan är försäkrat och när en ny policy kan börja, och Fortsätt går inte vidare. |
 | 7 | `dev-documents`: Meddelanden → fliken Väntar. | Ett försäkringsbrev (`policy-confirmation`) för policyn, med "Skicka senast" om tre dagar och lagrummet FAL 2 kap. 4 §. |
 | 8 | Öppna det och tryck **Gör PDF**. | En PDF/A skapas och visas under "PDF från Petvold". **Öppna** visar brevet med kundens namn och adress, djurets namn, villkoren och dokumenten. |
 | 9 | **Rapportera ett utskick**: Skickat, kanal `digital-mailbox`, och dokument-id och sha256 från bolagets arkiv. | Status blir Skickat, och utskicket syns i tabellen. |
@@ -81,8 +81,8 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 | # | Gör (token) | Förväntat |
 | --- | --- | --- |
-| 1 | `dev-seller`: **Teckna försäkring** med `SE-HUND-PLUS@2026.1` för Saras hund Max. | Kortet **Hälsofrågor** visas, och en förhandsvisning säger vad svaren skulle ge. |
-| 2 | Svara Ja på en fråga om tidigare öroninflammation och tryck **Skicka ansökan**. | Ansökan hänvisas till prövning och syns under Ansökningar. |
+| 1 | `dev-seller`: Policyer → **Ny försäkring**. Ange hund och födelsedag, visa priserna och välj `SE-HUND-PLUS@2026.1`. Sök fram Sara och välj hunden Max. | Steget **Hälsofrågor** finns med, och priset säger vad svaren skulle ge när alla är besvarade. |
+| 2 | Svara Ja på en fråga om tidigare öroninflammation, gå vidare till sammanfattningen och tryck **Skicka ansökan**. | Resultatet säger att ansökan väntar på manuell prövning, med sista dag för svar. Den syns under Ansökningar. |
 | 3 | `dev-underwriter`: öppna ansökan → **Pröva** → **Godkänn och teckna policyn**, med undantaget diagnoskoden `ORA-OTIT`. | Policyn tecknas, och undantaget syns under Förbehåll på policyns sida. |
 | 4 | Skicka en ny ansökan för en annan hund och **Avslå** den med ett skäl. | Ansökan är avslagen, och ett meddelande `application-declined` skapas. |
 | 5 | `dev-documents`: öppna avslaget under Meddelanden. | Märkt "Text saknas", eftersom bolagets text om hur ett beslut prövas inte finns. Avslaget ligger i kön. |
@@ -146,7 +146,7 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 0a | `dev-registrar`: lägg till ett personnummer på fel part. Tryck **Ta bort** vid numret, ange ett skäl och tryck **Ta bort numret**. Lägg sedan till numret på rätt part. | Numret visas under "Borttagna nummer", maskerat och med skälet. Det går att lägga till på den andra parten. |
 | 0b | `dev-privacy`: partens sida → **Begränsning**. Ange ett datum och ett skäl och tryck **Begränsa behandlingen**. Häv sedan med **Häv begränsningen**. | Parten är märkt "Begränsad till". Den syns inte för `dev-registrar` vid sökning, men syns igen när begränsningen hävts. |
 | 0c | `dev-registrar`: för Bellas ägare Anna (`pty_owner001`), **Avsluta parten** med orsaken Avliden. | Nekas, eftersom Anna är försäkringstagare på `pol_bella`. Svaret anger policyn. |
-| 0d | Avsluta en part som inte har någon policy som löper, till exempel parten från 0a, med orsak, datum och skäl. Gör sedan **Öppna parten igen**. | Parten är märkt "Avslutad" med datumet, och Teckna försäkring och Registrera djur försvinner. När den öppnats igen är den aktiv. En policy som sagts upp löper till slutdatumet, och fram till dess kan försäkringstagaren inte avslutas. |
+| 0d | Avsluta en part som inte har någon policy som löper, till exempel parten från 0a, med orsak, datum och skäl. Gör sedan **Öppna parten igen**. | Parten är märkt "Avslutad" med datumet, och Ny försäkring och Registrera djur försvinner. När den öppnats igen är den aktiv. En policy som sagts upp löper till slutdatumet, och fram till dess kan försäkringstagaren inte avslutas. |
 | 1 | `dev-privacy`: partens sida → **Begär radering**. | Begäran väntar på en andra person. Det som lagen kräver att bolaget sparar raderas inte. |
 | 2 | `dev-privacy-2`: Radering → öppna begäran och godkänn den. | Parten anonymiseras. Namn och adress försvinner, men beslut och belopp finns kvar. |
 | 3 | `dev-operations`: Körningar → gallringen → **Prova körningen**. | Listan visar vad som skulle gallras enligt inställningen för gallring per marknad. |
