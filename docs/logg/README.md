@@ -43,7 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
-| 2026-12-10 | [Ny försäkring, steg för steg för kundtjänst](2026-12-10-ny-forsakring.md) | #NNN |
+| 2026-12-10 | [Ny försäkring, steg för steg för kundtjänst](2026-12-10-ny-forsakring.md) | #220 |
 | 2026-12-02 | [ADR 0044, T3: höjd fast självrisk inom en öppen period](2026-12-02-adr-0044-t3.md) | #213 |
 | 2026-12-02 | [ADR 0044, T1 och T2: obrutet skydd och behandling över förnyelsen](2026-12-02-adr-0044-t1-t2.md) | #212 |
 | 2026-12-01 | [ADR 0044: självriskperiod och försäkringsbelopp över termgränsen, föreslagen](2026-12-01-adr-0044.md) | #211 |
