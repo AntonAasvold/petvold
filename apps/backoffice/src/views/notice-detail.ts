@@ -267,7 +267,7 @@ export class NoticeDetail extends LitElement {
 
   render() {
     const crumbs = html`<nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
-      <a href="/notices" @click=${(e: Event) => (e.preventDefault(), navigate('/notices'))}>${msg('Notices', { id: 'notices.title' })}</a>
+      <a href="/notices" @click=${(e: Event) => (e.preventDefault(), navigate('/notices'))}>${msg('Customer notices', { id: 'notices.title' })}</a>
       <span aria-hidden="true">/</span>
       <span aria-current="page">${this.noticeId}</span>
     </nav>`;

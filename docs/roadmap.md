@@ -178,6 +178,12 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] Kö och beslut för manuell prövning, återkallelse och utgång
 - [ ] Rabatter som regler
 
+**Dokumentationen i back office på två språk** (ADR 0046, föreslagen)
+- [ ] D1: språket väljs i back office, `lint:docs` och `docs:stamp`
+- [ ] D2: affärsprocesserna på engelska
+- [ ] D3: funktionerna på engelska
+- [ ] D4: en engelsk version krävs av varje sida
+
 ## Senare
 
 **Demo** (ADR 0041)

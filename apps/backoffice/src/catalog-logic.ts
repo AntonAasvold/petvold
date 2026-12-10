@@ -48,3 +48,14 @@ export function nextProductVersion(versions: string[], year: number): string {
   const n = Math.max(0, ...same.map((m) => Number(m[2])));
   return `${year}.${n + 1}`;
 }
+
+/** What is wrong with a new product's code, as the API's pattern and the products that exist say; null when it can be used. */
+export function newProductCodeProblem(code: string, existing: string[]): 'pattern' | 'exists' | null {
+  if (!/^[A-Z0-9][A-Z0-9-]{1,63}$/.test(code)) return 'pattern';
+  return existing.includes(code) ? 'exists' : null;
+}
+
+/** Whether a person may start a new product or series of this kind. */
+export function mayCreate(kind: Kind, me: Me | null): boolean {
+  return !!me?.permissions.includes(PERMISSIONS[kind].write);
+}

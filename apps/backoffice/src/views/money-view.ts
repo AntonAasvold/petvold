@@ -737,7 +737,7 @@ export class MoneyView extends LitElement {
   render() {
     const tabs = moneyTabs(this.me);
     return html`
-      <h2>${msg('Money', { id: 'money.title' })}</h2>
+      <h2>${msg('Payments', { id: 'money.title' })}</h2>
       <wa-tab-group @wa-tab-show=${(e: CustomEvent<{ name: string }>) => this.show(e.detail.name as MoneyTab)}>
         ${tabs.map((t) => html`<wa-tab panel=${t} ?active=${t === this.tab}>${this.tabLabel(t)}</wa-tab>`)}
       </wa-tab-group>

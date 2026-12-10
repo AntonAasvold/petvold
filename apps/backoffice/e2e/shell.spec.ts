@@ -15,7 +15,7 @@ test('the top bar names Petvold and the back office, and the menu counts what wa
   await expect(overview).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: /^Claims/ })).not.toHaveAttribute('aria-current', 'page');
   // Sixten's refusal lacks the review text and stays in the notices that need a person.
-  await expect(nav.getByRole('link', { name: /^Notices/ }).locator('.pv-nav__count')).toHaveText(/^\d+\+?$/);
+  await expect(nav.getByRole('link', { name: /^Customer notices/ }).locator('.pv-nav__count')).toHaveText(/^\d+\+?$/);
   // The selected item is ink on paper: the design system's inverted state.
   const bg = await overview.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(bg).toBe('rgb(0, 0, 0)');
@@ -38,7 +38,7 @@ test('dev-all has every section of the back office in the menu', async ({ page }
   await page.getByRole('option', { name: 'dev-all', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
   const menu = page.getByRole('navigation', { name: 'Sections' });
-  for (const section of ['Overview', 'Claims', 'Policies', 'Parties', 'Animals', 'Erasure', 'Applications', 'Proposals', 'Notices', 'Webhooks', 'Runs', 'Products', 'Rule sets', 'Settings']) {
+  for (const section of ['Overview', 'Claims', 'Policies', 'Customers', 'Animals', 'Data erasure', 'Applications', 'Transfers and deaths', 'Customer notices', 'Payments', 'Accounting', 'Webhooks', 'Jobs', 'Products', 'Rules and tariffs', 'Species and breeds', 'Settings']) {
     await expect(menu.getByRole('link', { name: new RegExp(`^${section}`) })).toBeVisible();
   }
 });

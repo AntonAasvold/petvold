@@ -13,7 +13,7 @@ import '@awesome.me/webawesome/dist/components/icon/icon.js';
 import { apiClient, unwrap, type Api } from '../api/client.ts';
 import type { Session } from '../auth.ts';
 import { getLocale, useLocale, type Locale } from '../i18n.ts';
-import { countLabel, sectionsFor, type Me } from '../permissions.ts';
+import { can, countLabel, menuOf, sectionsFor, type Group, type Me } from '../permissions.ts';
 import { searchTarget } from '../policy-logic.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { match, navigate, type Route } from '../router.ts';
@@ -155,6 +155,21 @@ export class AppShell extends LitElement {
       .pv-nav__item wa-icon {
         font-size: 18px;
       }
+      .pv-nav__item.new {
+        margin-top: var(--space-2);
+        border: var(--border-hairline) solid var(--line-control);
+        font-weight: 600;
+      }
+      .group {
+        margin: var(--space-4) 0 var(--space-1);
+        padding: 0 14px;
+      }
+      .rule {
+        width: 100%;
+        margin: var(--space-3) 0;
+        border: 0;
+        border-top: var(--border-hairline) solid var(--line);
+      }
       .center {
         flex: 1;
         display: grid;
@@ -269,7 +284,7 @@ export class AppShell extends LitElement {
       { pattern: /^\/notices$/, render: () => html`<pv-notices-queue .api=${this.api}></pv-notices-queue>` },
       { pattern: /^\/notices\/(?<id>[^/]+)$/, render: (p) => html`<pv-notice-detail .api=${this.api} .me=${this.me} notice-id=${p.id!}></pv-notice-detail>` },
       { pattern: /^\/webhooks$/, render: () => html`<pv-webhooks .api=${this.api} .me=${this.me}></pv-webhooks>` },
-      { pattern: /^\/products$/, render: () => html`<pv-products .api=${this.api}></pv-products>` },
+      { pattern: /^\/products$/, render: () => html`<pv-products .api=${this.api} .me=${this.me}></pv-products>` },
       { pattern: /^\/products\/(?<id>[^/]+)$/, render: (p) => html`<pv-product-detail .api=${this.api} .me=${this.me} product=${p.id!}></pv-product-detail>` },
       { pattern: /^\/rule-sets$/, render: () => html`<pv-rule-sets .api=${this.api}></pv-rule-sets>` },
       { pattern: /^\/rule-sets\/(?<id>[^/]+)$/, render: (p) => html`<pv-rule-set-detail .api=${this.api} .me=${this.me} series=${p.id!}></pv-rule-set-detail>` },
@@ -339,12 +354,13 @@ export class AppShell extends LitElement {
       <div class="body">
         <nav class="side" aria-label=${msg('Sections', { id: 'nav.sections' })}>
           <div class="pv-nav">
-            ${sections.map(
-              (s) =>
-                html`<a class="pv-nav__item" href=${s.path} aria-current=${(s.path === '/' ? this.path === '/' : this.path.startsWith(s.path)) ? 'page' : nothing} @click=${(e: Event) => (e.preventDefault(), navigate(s.path))}>
-                  <wa-icon name=${s.icon} aria-hidden="true"></wa-icon><span>${this.label(s.label)}</span>
-                  ${this.counts[s.path] ? html`<span class="pv-nav__count" aria-label=${`${this.counts[s.path]} ${msg('waiting', { id: 'nav.waiting' })}`}>${this.counts[s.path]}</span>` : nothing}
-                </a>`,
+            ${menuOf(sections).map(
+              ({ section: s, heading, rule }) =>
+                html`${heading ? html`<h2 class="group pv-overline">${this.group(heading)}</h2>` : nothing}${rule ? html`<hr class="rule" />` : nothing}
+                  <a class="pv-nav__item" href=${s.path} aria-current=${this.current(s.path) ? 'page' : nothing} @click=${(e: Event) => (e.preventDefault(), navigate(s.path))}>
+                    <wa-icon name=${s.icon} aria-hidden="true"></wa-icon><span>${this.label(s.label)}</span>
+                    ${this.counts[s.path] ? html`<span class="pv-nav__count" aria-label=${`${this.counts[s.path]} ${msg('waiting', { id: 'nav.waiting' })}`}>${this.counts[s.path]}</span>` : nothing}
+                  </a>${s.path === '/' ? this.newPolicy() : nothing}`,
             )}
           </div>
         </nav>
@@ -357,6 +373,35 @@ export class AppShell extends LitElement {
     `;
   }
 
+  /** The way in for selling a policy, under the overview for those who may issue one. */
+  private newPolicy() {
+    if (!can(this.me, 'policies:write')) return nothing;
+    return html`<a class="pv-nav__item new" href="/policies/new" aria-current=${this.path === '/policies/new' ? 'page' : nothing} @click=${(e: Event) => (e.preventDefault(), navigate('/policies/new'))}>
+      <wa-icon name="plus" aria-hidden="true"></wa-icon><span>${msg('New policy', { id: 'nav.newPolicy' })}</span>
+    </a>`;
+  }
+
+  /** The section the page belongs to; a new policy has its own entry above the groups. */
+  private current(path: string): boolean {
+    if (path === '/') return this.path === '/';
+    return this.path.startsWith(path) && this.path !== '/policies/new';
+  }
+
+  private group(g: Group) {
+    switch (g) {
+      case 'work':
+        return msg('Daily work', { id: 'nav.groupWork' });
+      case 'queues':
+        return msg('To handle', { id: 'nav.groupQueues' });
+      case 'finance':
+        return msg('Finance', { id: 'nav.groupFinance' });
+      case 'product':
+        return msg('Product', { id: 'nav.groupProduct' });
+      case 'operations':
+        return msg('Operations', { id: 'nav.groupOperations' });
+    }
+  }
+
   private label(id: string) {
     switch (id) {
       case 'nav.claims':
@@ -366,33 +411,33 @@ export class AppShell extends LitElement {
       case 'nav.applications':
         return msg('Applications', { id: 'nav.applications' });
       case 'nav.proposals':
-        return msg('Proposals', { id: 'nav.proposals' });
+        return msg('Transfers and deaths', { id: 'nav.proposals' });
       case 'nav.notices':
-        return msg('Notices', { id: 'nav.notices' });
+        return msg('Customer notices', { id: 'nav.notices' });
       case 'nav.webhooks':
         return msg('Webhooks', { id: 'nav.webhooks' });
       case 'nav.animals':
         return msg('Animals', { id: 'nav.animals' });
       case 'nav.erasures':
-        return msg('Erasure', { id: 'nav.erasures' });
+        return msg('Data erasure', { id: 'nav.erasures' });
       case 'nav.parties':
-        return msg('Parties', { id: 'nav.parties' });
+        return msg('Customers', { id: 'nav.parties' });
       case 'nav.jobs':
-        return msg('Runs', { id: 'nav.jobs' });
+        return msg('Jobs', { id: 'nav.jobs' });
       case 'nav.products':
         return msg('Products', { id: 'nav.products' });
       case 'nav.ruleSets':
-        return msg('Rule sets', { id: 'nav.ruleSets' });
+        return msg('Rules and tariffs', { id: 'nav.ruleSets' });
       case 'nav.settings':
         return msg('Settings', { id: 'nav.settings' });
       case 'nav.money':
-        return msg('Money', { id: 'nav.money' });
+        return msg('Payments', { id: 'nav.money' });
       case 'nav.accounting':
-        return msg('Bookkeeping', { id: 'nav.accounting' });
+        return msg('Accounting', { id: 'nav.accounting' });
       case 'nav.overview':
         return msg('Overview', { id: 'nav.overview' });
       case 'nav.reference':
-        return msg('Reference data', { id: 'nav.reference' });
+        return msg('Species and breeds', { id: 'nav.reference' });
       case 'nav.docs':
         return msg('Documentation', { id: 'nav.docs' });
       default:

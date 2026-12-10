@@ -10,17 +10,24 @@ import { msg, updateWhenLocaleChanges } from '@lit/localize';
 import { Marked } from 'marked';
 import '@awesome.me/webawesome/dist/components/input/input.js';
 import { DOC_PAGES } from '../docs-content.ts';
+import { diagramBlock, drawDiagrams } from '../diagrams.ts';
 import { DOC_SECTIONS, rewriteLinks, search, slugify, type DocPage, type DocSection } from '../docs-logic.ts';
 import { navigate } from '../router.ts';
 
 const known = new Set(DOC_PAGES.map((p) => `${p.section}/${p.slug}`));
 
-/** Headings with the anchors the docs site gives them, so links to a section work. */
+/**
+ * Headings with the anchors the docs site gives them, so links to a section
+ * work, and Mermaid fences as blocks that are drawn once the page is shown.
+ */
 const markdown = new Marked({
   renderer: {
     heading({ tokens, depth }) {
       const text = this.parser.parseInline(tokens);
       return `<h${depth} id="${slugify(text)}">${text}</h${depth}>\n`;
+    },
+    code({ text, lang }) {
+      return lang === 'mermaid' ? diagramBlock(text) : false;
     },
   },
 });
@@ -119,13 +126,29 @@ export class DocsView extends LitElement {
     article code {
       font-family: var(--wa-font-family-code);
     }
+    /* A diagram, as GitHub draws it: framed like a card, scrolled when wide. */
+    article figure.pv-diagram {
+      margin: var(--wa-space-m) 0;
+      padding: var(--wa-space-m);
+      border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+      overflow-x: auto;
+    }
+    article figure.pv-diagram svg {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 0 auto;
+    }
   `;
 
   protected updated(changed: PropertyValues): void {
-    // To the section a link names, once the page is drawn.
-    if ((changed.has('slug') || changed.has('section')) && location.hash) {
-      this.renderRoot.querySelector(`[id="${CSS.escape(decodeURIComponent(location.hash.slice(1)))}"]`)?.scrollIntoView();
-    }
+    // To the section a link names, once the page is drawn, and again after its diagrams, which change its height.
+    const toSection = (changed.has('slug') || changed.has('section')) && location.hash;
+    const scroll = () => {
+      if (toSection) this.renderRoot.querySelector(`[id="${CSS.escape(decodeURIComponent(location.hash.slice(1)))}"]`)?.scrollIntoView();
+    };
+    scroll();
+    void drawDiagrams(this.renderRoot, this).then(scroll);
   }
 
   private page(): DocPage | undefined {

@@ -32,6 +32,8 @@ Kundtjänst tecknar en försäkring i åtta steg: pris och jämförelse, kund, d
 ## Att känna till
 - Knappen heter nu "Ny försäkring" på sidan Policyer, kundens sida och djurets sida, och `?animal=` och `?holder=` fyller i stegen.
 - Ett djur som redan är försäkrat på startdagen stoppas i steget Djur. Startdagen ändras i första steget.
+- En produkt utan tariff kräver premien redan i prissteget.
+- Webbläsartesterna (`e2e/policy-issue.spec.ts`, `applications-groups.spec.ts`) går igenom stegen.
 - En produkt utan dokument har bara kanal, tid och referens i informationssteget.
 
 ## Filer

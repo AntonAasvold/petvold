@@ -10,6 +10,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { parse } from 'yaml';
 import { docsPage } from '../modules/api/src/docs.ts';
@@ -109,6 +110,10 @@ function render(page: Page): string {
         const id = n ? `${base}-${n}` : base;
         return `<h${depth} id="${esc(id)}">${html}</h${depth}>\n`;
       },
+      // A Mermaid diagram, drawn in the browser as on GitHub (MERMAID below).
+      code({ text, lang }) {
+        return lang === 'mermaid' ? `<pre class="mermaid">${esc(text)}</pre>\n` : false;
+      },
     },
     walkTokens(token) {
       if (token.type === 'link' || token.type === 'image') token.href = rewrite(page, token.href);
@@ -161,6 +166,7 @@ h1, h2, h3 { line-height: 1.25; }
 code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 1px 4px; border-radius: 4px; }
 pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; }
 pre code { background: none; padding: 0; }
+pre.mermaid { background: var(--surface); border: 1px solid var(--line); text-align: center; }
 table { border-collapse: collapse; display: block; overflow-x: auto; margin: 16px 0; }
 th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 th { background: var(--code); }
@@ -173,7 +179,25 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
 }
 `;
 
+/** Mermaid's own build, without source maps; the browser fetches only the parts a diagram needs. */
+const MERMAID = 'assets/mermaid/mermaid.esm.min.mjs';
+
+/** Draws the page's diagrams in the site's light or dark scheme. Nothing in a diagram runs or links out. */
+function diagrams(page: Page, html: string): string {
+  if (!html.includes('<pre class="mermaid">')) return '';
+  const src = posix.relative(posix.dirname(page.out), MERMAID);
+  return `<script type="module">
+import mermaid from ${JSON.stringify(src)};
+const theme = document.documentElement.dataset.theme;
+const dark = theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral' });
+await mermaid.run({ querySelector: 'pre.mermaid' });
+</script>
+`;
+}
+
 function shell(page: Page): string {
+  const body = render(page);
   return `<!doctype html>
 <html lang="sv">
 <head>
@@ -186,11 +210,11 @@ function shell(page: Page): string {
 <div class="layout">
 <nav>${nav(page)}</nav>
 <main>
-${render(page)}
+${body}
 <footer><a href="https://github.com/${REPO}/blob/${BRANCH}/${encodeURI(page.src)}">${esc(page.src)}</a></footer>
 </main>
 </div>
-</body>
+${diagrams(page, body)}</body>
 </html>
 `;
 }
@@ -207,6 +231,13 @@ cpSync(SPEC, join(OUT, 'api', 'openapi.yaml'));
 cpSync('modules/api/asyncapi.yaml', join(OUT, 'api', 'asyncapi.yaml'));
 writeFileSync(join(OUT, 'api', 'index.html'), docsPage({ specUrl: 'openapi.yaml' }));
 writeFileSync(join(OUT, '.nojekyll'), '');
+// Mermaid (MIT) from node_modules, for the pages with diagrams.
+const mermaidDist = dirname(fileURLToPath(import.meta.resolve('mermaid')));
+cpSync(join(mermaidDist, 'mermaid.esm.min.mjs'), join(OUT, MERMAID));
+cpSync(join(mermaidDist, 'chunks', 'mermaid.esm.min'), join(OUT, posix.dirname(MERMAID), 'chunks', 'mermaid.esm.min'), {
+  recursive: true,
+  filter: (f) => !f.endsWith('.map'),
+});
 
 const missing = pages.flatMap((p) =>
   [...render(p).matchAll(/href="([^"#]+)/g)]

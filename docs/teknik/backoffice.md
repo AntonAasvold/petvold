@@ -7,7 +7,7 @@ Appen ligger i `apps/backoffice` (ADR 0035). Den är byggd med Lit 3, Web Awesom
 | Fil | Gör |
 | --- | --- |
 | `src/main.ts` | Laddar Web Awesomes stilar och ikoner, väljer språk och session, och startar `<pv-app>` |
-| `src/components/app-shell.ts` | `<pv-app>`: inloggning, `GET /v1/me`, toppraden och menyn enligt designsystemet, routing och menyns räknare |
+| `src/components/app-shell.ts` | `<pv-app>`: inloggning, `GET /v1/me`, toppraden och menyn enligt designsystemet med grupprubriker och Ny försäkring, routing och menyns räknare |
 | `src/styles/pv-components.ts` | `design/components.css` som en Lit-stilmall (`?inline` och `unsafeCSS`), så att en komponent kan använda `pv-`-klasserna i sin shadow DOM. Filen i `design/` är den enda källan. |
 | `src/components/data-grid.ts` | `<pv-data-grid>`: tabellen under varje lista |
 | `src/views/` | En vy per sida: `login-view`, `claims-queue` och `claim-detail`. `labels.ts` översätter koder. |
@@ -49,6 +49,7 @@ Appen ligger i `apps/backoffice` (ADR 0035). Den är byggd med Lit 3, Web Awesom
 | `src/components/claim-information.ts` | `<pv-claim-information>`: öppna och utgångna begäranden om komplettering med svar och återkallelse, och formuläret för en ny begäran, som fälls ut med en knapp. Ligger i högerspalten och flyttas först med `order` när ärendet väntar på komplettering, så att elementet och dess besked finns kvar. |
 | `src/information-logic.ts` | Vem som får begära, svara och återkalla, vad en begäran kräver (`informationProblems`), kroppen, och fristen i FAL 7 kap. 1 § (`daysLeftToPay`, `decidedLate`). |
 | `src/actions.ts` | `act` skickar en åtgärd och gör svaret till ett besked. `409` blir "Ladda om", och ett `422` med `errors` visar varje fält som är fel. Används av vyerna i steg 3, och `claim-actions` gör samma sak. |
+| `src/views/docs-view.ts`, `src/docs-content.ts`, `src/docs-logic.ts`, `src/diagrams.ts` | `<pv-docs>`: sidorna i `docs/processer` och `docs/funktion`, inlästa när appen byggs, med `marked` och sökning i webbläsaren. Ett ` ```mermaid `-block blir `pre.pv-diagram` (`diagramBlock`), och `drawDiagrams` ritar det som SVG med [Mermaid](https://mermaid.js.org) (MIT) när sidan visas. Mermaid laddas med `import()` bara när en sida har ett diagram, och ligger i egna filer utanför appens huvudfil. `securityLevel: 'strict'`, etiketter som SVG-text (`htmlLabels: false`), och färgerna från tokens på sidan med temat `base` (`themeVariables`). Ett diagram som inte går att rita blir kvar som kod. Bland Mermaids beroenden har `elkjs` licensen EPL-2.0 och `dompurify` MPL-2.0 eller Apache-2.0, och båda används oförändrade. |
 | `src/icons.ts`, `icons.json`, `scripts/copy-icons.mjs` | Ikoner från Font Awesome Free (npm), kopierade till `public/icons` före dev och bygge. `wa-icon` läser dem därifrån och aldrig från ett CDN. |
 
 ## `<pv-data-grid>`

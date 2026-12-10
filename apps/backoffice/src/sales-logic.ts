@@ -5,6 +5,7 @@
  * missing and the bodies. Pure; tested with node:test. Nothing is stored until
  * the last step issues the policy or sends the application.
  */
+import { toMinorUnits } from './settings-logic.ts';
 import { answerProblems, issueProblems, latestStart, needsApplication, type AnswerForm, type IssueForm, type ProductLike } from './policy-form.ts';
 
 export const STEPS = ['price', 'customer', 'animal', 'health', 'acceptance', 'payment', 'summary', 'result'] as const;
@@ -79,6 +80,7 @@ export function stepProblems(step: Step, s: SalesState, today: string, now: stri
       const out = f.animalId ? [] : prospectProblems(s.prospect, f.startDate, today);
       if (!p) out.push('policy.needProduct');
       else if (f.startDate > latestStart(p, today)) out.push('policy.startTooFar');
+      if (p && !p.content.tariffSeries && toMinorUnits(f.premium, p.content.currency) === null) out.push('policy.needPremium');
       if (f.animalId && f.startDate < today) out.push('application.startInPast');
       return out;
     }

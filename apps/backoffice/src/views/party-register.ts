@@ -71,7 +71,7 @@ export class PartyRegister extends LitElement {
     };
     return html`
       <nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
-        <a href="/parties" @click=${(e: Event) => (e.preventDefault(), navigate('/parties'))}>${msg('Parties', { id: 'nav.parties' })}</a>
+        <a href="/parties" @click=${(e: Event) => (e.preventDefault(), navigate('/parties'))}>${msg('Customers', { id: 'nav.parties' })}</a>
         <span aria-hidden="true">/</span><span aria-current="page">${msg('Register a party', { id: 'party.register' })}</span>
       </nav>
       <h1>${msg('Register a party', { id: 'party.register' })}</h1>

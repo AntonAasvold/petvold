@@ -66,7 +66,7 @@ export class ErasuresView extends LitElement {
 
   render() {
     return html`
-      <h1>${msg('Erasure', { id: 'nav.erasures' })}</h1>
+      <h1>${msg('Data erasure', { id: 'nav.erasures' })}</h1>
       <p>${msg('Requests to anonymize a party. Another privacy officer approves; the one who asked never does. Anonymizing cannot be undone.', { id: 'erasure.lead' })}</p>
       <wa-tab-group @wa-tab-show=${(e: CustomEvent<{ name: string }>) => ((this.status = e.detail.name as 'pending' | 'decided'), void this.load())}>
         <wa-tab panel="pending" ?active=${this.status === 'pending'}>${msg('Waiting', { id: 'erasure.pending' })}</wa-tab>
@@ -76,7 +76,7 @@ export class ErasuresView extends LitElement {
         .columns=${this.columns()}
         .rows=${this.items}
         ?loading=${this.loading}
-        label=${msg('Erasure', { id: 'nav.erasures' })}
+        label=${msg('Data erasure', { id: 'nav.erasures' })}
         empty-text=${msg('No requests.', { id: 'erasure.none' })}
         @pv-row-activate=${(e: CustomEvent<{ row: Request }>) => navigate(`/erasures/${encodeURIComponent(e.detail.row.id)}`)}
       ></pv-data-grid>

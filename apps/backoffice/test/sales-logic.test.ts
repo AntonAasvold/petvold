@@ -60,6 +60,9 @@ test('with the animal and customer chosen the quote sends their ids and no posta
 
 test('each step says what it is missing', () => {
   assert.deepEqual(stepProblems('price', state({ product: null }), TODAY, NOW), ['policy.needProduct']);
+  const manual = product({ tariffSeries: undefined });
+  assert.deepEqual(stepProblems('price', state({ product: manual }), TODAY, NOW), ['policy.needPremium']);
+  assert.deepEqual(stepProblems('price', state({ product: manual, form: { ...state().form, premium: '3 600' } }), TODAY, NOW), []);
   assert.deepEqual(stepProblems('customer', state(), TODAY, NOW), ['sales.needCustomer']);
   const withCustomer = state({ form: { ...state().form, policyholderPartyId: 'pty_lena' } });
   assert.deepEqual(stepProblems('customer', withCustomer, TODAY, NOW), []);

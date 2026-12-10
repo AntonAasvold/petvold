@@ -16,19 +16,16 @@ Ett gränssnitt för handläggare och back office, byggt på Petvolds API (ADR 0
 | Komplettera | Begär underlag av kunden eller kliniken, registrera att det kommit in, eller återkalla begäran | `claims:request-information`, och `claims:register` för att registrera svaret |
 | Policyer | Sök på policy-, djur- eller part-id, personnummer eller chipnummer. Policyn med termer, förbehåll, versioner över tid och historik. | `policies:read`, och `parties:read` eller `animals:read` för personnummer och chip |
 | Ansökningar | Kön för manuell prövning, och godkända och avslagna ansökningar. Ansökans sida är byggd som skadans: rubriken "Ansökan för Rocky", djuret och sökanden som länkar, reglernas kontroller, svaren och uppgifterna till vänster. Till höger finns prövningen (godkänn eller avslå, som val med en rad om vad som händer, och motivering), beslutet när det är fattat, återkallelse och historiken. | `policies:read`, `policies:underwrite` för att pröva, `policies:write` för att återkalla |
-| Förslag | Förslag som väntar på svar: överlåtelse till ny ägare och avslut när djuret dött. Godkänns eller avböjs från policyn. | `policies:read`, `policies:write` för att svara |
-| Meddelanden | Det som behöver en person: misslyckade, försenade och de som saknar en text som lagen kräver. Meddelandets sida är byggd som skadans: typen som rubrik med id, status och flaggor, mottagaren, policyn, ansökan eller skadan som länkar, och sista dag att skicka. Till vänster innehållet med schemat, lagrummet, utskicken och uppgifterna. Till höger PDF:en från Petvold, rapporten om ett utskick (skickat eller misslyckat som val med en rad om vad som händer) och historiken. | `notices:read`, `notices:deliver` för att rapportera |
+| Ägarbyten och dödsfall | Förslag som väntar på svar: överlåtelse till ny ägare och avslut när djuret dött. Godkänns eller avböjs från policyn. | `policies:read`, `policies:write` för att svara |
+| Kundbrev | Det som behöver en person: misslyckade, försenade och de som saknar en text som lagen kräver. Meddelandets sida är byggd som skadans: typen som rubrik med id, status och flaggor, mottagaren, policyn, ansökan eller skadan som länkar, och sista dag att skicka. Till vänster innehållet med schemat, lagrummet, utskicken och uppgifterna. Till höger PDF:en från Petvold, rapporten om ett utskick (skickat eller misslyckat som val med en rad om vad som händer) och historiken. | `notices:read`, `notices:deliver` för att rapportera |
 | Webhooks | Prenumerationer och händelser som inte kom fram. Skapa en prenumeration. Prenumerationens sida är byggd som skadans: beskrivningen som rubrik med id och status, adress, marknader och senaste ändring som fakta, utskicken per flik (kom inte fram, väntar, levererade) och uppgifterna till vänster, och åtgärderna till höger: skicka alla igen, stänga av och sätta på, och ny hemlighet. | `webhooks:read`, `webhooks:manage` för att ändra |
-
 | Inställningar | Roller och gränser, gallring och bolagets texter för meddelanden, som versioner med skäl och historik | `access:read`, `parties:privacy` eller `notices:read`. Att ändra kräver `access:manage`, `parties:erase` eller `notices:configure`. |
-
 | Produkter | Produkterna och varje produktversion med innehåll, säljperiod och livscykel. Produktens sida är byggd som skadans: rubrik och fakta (den publicerade versionen, antal utkast och versioner), versionerna och den valda versionens innehåll till vänster, och den valda versionen med status och åtgärder till höger (skicka till granskning, publicera, ändra, nytt utkast, skicka tillbaka, avsluta försäljning). Ett utkast redigeras i vänsterkolumnen. | `catalog:read`, `catalog:write` för utkast, `catalog:publish` för att publicera, skicka tillbaka och avsluta försäljning |
-| Pengar | Köerna för pengarna: okopplade inbetalningar som kopplas för hand, utbetalningar som spärrats för nya betaluppgifter och släpps av någon annan, utbetalningar som väntar på betaluppgifter, kreditnotor och avskrivningar över gränsen som attesteras eller skickas tillbaka, och avtal med kliniker. Räknaren visar okopplade inbetalningar. | `billing:read` eller `payments:read`. `billing:write` för att koppla, `payments:release` för att släppa, `billing:credit` för att attestera. |
+| Betalningar | Köerna för pengarna: okopplade inbetalningar som kopplas för hand, utbetalningar som spärrats för nya betaluppgifter och släpps av någon annan, utbetalningar som väntar på betaluppgifter, kreditnotor och avskrivningar över gränsen som attesteras eller skickas tillbaka, och avtal med kliniker. Räknaren visar okopplade inbetalningar. | `billing:read` eller `payments:read`. `billing:write` för att koppla, `payments:release` för att släppa, `billing:credit` för att attestera. |
 | Bokföring | Dagsavslut med summor, kontrollsumma och fil, saldo per konto, verifikationer med rader, och kontoplanen med versioner | `accounting:read`, och `accounting:configure` för att ändra kontoplanen |
 | Dokumentation | Affärsprocesserna och affärsreglerna, och funktionerna, sökbara | Inloggad |
-| Referensdata | Arter, raser och kön med namn per språk, om koden erbjuds för ny data och historiken. En ny kod, och en ändring som ny revision med skäl. | `catalog:read`, `catalog:write` för att ändra |
-| Regeluppsättningar | Serierna (skaderegler, tariffer, prisvillkor och teckningsregler) och varje version med livscykel. Seriens sida är byggd som produktens. | `rules:read`, `rules:write` för utkast, `rules:publish` för att publicera, skicka tillbaka och avveckla |
-
+| Arter och raser | Arter, raser och kön med namn per språk, om koden erbjuds för ny data och historiken. En ny kod, och en ändring som ny revision med skäl. | `catalog:read`, `catalog:write` för att ändra |
+| Regler och tariffer | Serierna (skaderegler, tariffer, prisvillkor och teckningsregler) och varje version med livscykel. Seriens sida är byggd som produktens. | `rules:read`, `rules:write` för utkast, `rules:publish` för att publicera, skicka tillbaka och avveckla |
 
 ## Översikt
 
@@ -38,7 +35,7 @@ Startsidan är **Översikt**, för alla som är inloggade. Den visar det som vä
 | --- | --- |
 | Skador | att besluta, förslag att attestera (`claims:approve`) och begärda prövningar |
 | Policyer och kunder | ansökningar att pröva, förslag att besvara och meddelanden som behöver en person |
-| Pengar | okopplade inbetalningar, spärrade utbetalningar, utbetalningar som väntar på betaluppgifter, kreditförslag och återkrav |
+| Betalningar | okopplade inbetalningar, spärrade utbetalningar, utbetalningar som väntar på betaluppgifter, kreditförslag och återkrav |
 | Drift och personuppgifter | raderingar att besluta, webhooks som inte kom fram och händelser som fastnat |
 | Drift och bokföring | körningar vars senaste körning misslyckades (`jobs:read`), och senast stängda dag per marknad med en varning när kontoplanen saknar konton (`accounting:read`) |
 
@@ -46,33 +43,39 @@ Startsidan är **Översikt**, för alla som är inloggade. Den visar det som vä
 - **Köer med något som väntar** står först i sin grupp. En tom kö har en streckad ram och texten "Inget väntar".
 - **Antalen** kommer från köernas egna listor, som menyns räknare, och visar högst 100, sedan "100+".
 
-**Exempel:** ekonomi loggar in och ser två utbetalningar som väntar på betaluppgifter och inget annat. Kortet öppnar fliken under Pengar.
+**Exempel:** ekonomi loggar in och ser två utbetalningar som väntar på betaluppgifter och inget annat. Kortet öppnar fliken under Betalningar.
 
 ## Toppraden och menyn
 
 - **Toppraden** visar Petvold och Back office, ett sökfält, språkval, vem som är inloggad och Logga ut.
 - **Sökfältet** öppnar en skada (`clm_…`), policy (`pol_…`), ansökan (`app_…`) eller ett meddelande (`ntc_…`) direkt. Allt annat söks bland policyerna: djur- eller part-id, personnummer och chipnummer. Ett personnummer hamnar aldrig i webbadressen.
-- **Menyn** visar de avsnitt användaren har rätt till, med det man använder mest överst:
-  1. Översikt, startsidan
-  2. det dagliga arbetet: Skador, Policyer, Parter och Djur
-  2. köerna som väntar på en person: Ansökningar, Förslag, Pengar och Meddelanden
-  3. Radering, som används sällan
-  4. konfigurationen: Produkter och Regeluppsättningar
-  5. integration och drift: Webhooks, Körningar och Inställningar
-  6. Dokumentation sist
+- **Menyn** visar de avsnitt användaren har rätt till, i grupper med en rubrik över varje. Det man använder mest står överst:
 
-  En roll ser bara sin del, i samma ordning. Det valda avsnittet är svart med vit text. En räknare visar hur många som väntar i:
+  | Grupp | Avsnitt |
+  | --- | --- |
+  | | Översikt, startsidan, och under den **Ny försäkring** för den som får teckna (`policies:write`) |
+  | Dagligt arbete | Skador, Policyer, Kunder och Djur |
+  | Att hantera | Ansökningar, Ägarbyten och dödsfall, Kundbrev och Radering av personuppgifter |
+  | Ekonomi | Betalningar och Bokföring |
+  | Produkt | Produkter, Regler och tariffer, och Arter och raser |
+  | Drift | Körningar, Webhooks och Inställningar |
+  | | Dokumentation sist, under ett streck |
+
+  En roll ser bara sin del, i samma ordning, och bara rubrikerna för de grupper där den ser något. Det valda avsnittet är svart med vit text. Adresserna följer API:ts namn och är desamma som förut, till exempel `/parties` för Kunder och `/proposals` för Ägarbyten och dödsfall. En räknare visar hur många som väntar i:
   - skadornas kö för beslut
   - ansökningar till manuell prövning
-  - förslag
-  - meddelanden som behöver en person
+  - ägarbyten och dödsfall som inte är besvarade
+  - kundbrev som behöver en person
+  - radering som väntar på beslut
+  - okopplade inbetalningar
+  - reläets döda poster
   - webhooks som inte kom fram
 
   Räknaren visar högst 100, och "100+" om det finns fler. Den uppdateras när man byter sida.
 
-## Parter
+## Kunder
 
-Avsnittet Parter (rätten `parties:read`) gäller personer och organisationer (ADR 0026):
+Avsnittet Kunder (rätten `parties:read`) gäller personer och organisationer (ADR 0026):
 
 - **Hitta en part** med en del av namnet eller e-postadressen, med personnummer, organisationsnummer eller med part-id. En sökning på namn visar upp till 50 parter i en lista med namn, typ, marknad, e-post, ort och status (Aktiv, Begränsad eller Avslutad). Det som söks skickas i sökningens innehåll och hamnar aldrig i en adress. Ett `pty_`-id i sökfältet i toppraden öppnar parten direkt.
 - **Registrera en part** (rätten `parties:write`): person eller organisation, marknad, namn, kontaktuppgifter, adress, språk och ett nummer om det finns. Appen säger vad som saknas innan något skickas, till exempel en adress som bara delvis är ifylld.
@@ -116,9 +119,9 @@ En anonymiserad part kan inte ändras.
   - **Ångra uppsägningen,** bara när den är policyns senaste transaktion
   - **Förnya för hand,** för en policy som förnyelsekörningen listat för beslut
 
-## Radering
+## Radering av personuppgifter
 
-Avsnittet Radering (rätten `parties:privacy`) är kön för att anonymisera parter (ADR 0028). Menyn räknar begäranden som väntar.
+Avsnittet Radering av personuppgifter (rätten `parties:privacy`) är kön för att anonymisera parter (ADR 0028). Menyn räknar begäranden som väntar.
 
 - **Begäran** görs från partens sida, med ett skäl utan personuppgifter, eller av körningen för gallring.
 - **Godkänna** (rätten `parties:erase`) anonymiserar parten för alltid. Den som begärde kan aldrig godkänna, utan ser "Någon annan måste godkänna din begäran".
@@ -227,7 +230,7 @@ Den som har rätten `claims:request-information` kan begära underlag som saknas
 - **"Underlaget har kommit in"** (rätten `claims:register`). Ärendet går tillbaka till kön.
 - **"Återkalla begäran"**, med en anteckning om varför.
 
-Ett meddelandes sida har kortet "PDF från Petvold" (ADR 0038). Den som har `notices:deliver` kan göra ett skadebesked eller försäkringsbrev till en PDF med Petvolds mall, och de PDF:er som gjorts öppnas med en länk som gäller i 15 minuter. Sidan visar också vem som gör dokumentet. När det är Petvold frågar rapporten om utskick bara efter kanal och tid. Under Inställningar → Meddelanden väljer den som har `notices:configure` om Petvold eller bolagets dokumentsystem gör dokumenten för marknaden.
+Ett meddelandes sida har kortet "PDF från Petvold" (ADR 0038). Den som har `notices:deliver` kan göra ett skadebesked eller försäkringsbrev till en PDF med Petvolds mall, och de PDF:er som gjorts öppnas med en länk som gäller i 15 minuter. Sidan visar också vem som gör dokumentet. När det är Petvold frågar rapporten om utskick bara efter kanal och tid. Under Inställningar → Kundbrev väljer den som har `notices:configure` om Petvold eller bolagets dokumentsystem gör dokumenten för marknaden.
 
 Historiken visar meddelandena till kunden om ärendet, med typ och läge, och "Öppna" går till meddelandet. Det gäller skadebeskedet och meddelandena om komplettering. Under Inställningar kan meddelandet om utgång stängas av.
 
@@ -270,7 +273,7 @@ Går svarsdatumet ut utan svar står det i kortet att underlaget inte kom in. K�
 
 Varje åtgärd skickas med en idempotensnyckel. Om nätverket svajar och man försöker igen blir det inte två beslut.
 
-## Policyer, ansökningar och förslag
+## Policyer, ansökningar, ägarbyten och dödsfall
 
 - **Sökningen** känner igen vad man skriver: `pol_…` öppnar policyn, `ani_…` och `pty_…` listar djurets eller försäkringstagarens policyer.
   - Ett personnummer söks med `POST /v1/parties/searches`, så att numret aldrig hamnar i en adress eller logg.
@@ -287,9 +290,9 @@ Varje åtgärd skickas med en idempotensnyckel. Om nätverket svajar och man fö
   - Har startdagen passerat anges en ny.
 - **Ett förslag** öppnas från policyn. En överlåtelse godkänns med var den nya ägaren godkände villkoren, till exempel per telefon. Ett avböjande kräver ett skäl.
 
-## Meddelanden och webhooks
+## Kundbrev och webhooks
 
-- **Meddelanden** börjar på fliken "Behöver en person", alltså samma kö som `GET /v1/notices?attention=true`.
+- **Kundbrev** börjar på fliken "Behöver en person", alltså samma kö som `GET /v1/notices?attention=true`.
   - Varje rad visar varför meddelandet hamnade där: misslyckat, försenat eller text saknas.
   - Meddelandet visar innehållet som fält, lagrummen och varje utskick med kanal, tid och dokument-id.
   - Den som har `notices:deliver`, till exempel dokumentsystemet eller en person som har skickat ett brev för hand, kan rapportera utskicket.
@@ -305,16 +308,16 @@ Varje inställning är versionerad (ADR 0020, 0028, 0032). En ändring blir en n
 
 - **Roller och gränser:** tabellen visar varje roll, vad den är bunden till, gränserna för att besluta och attestera, och rättigheterna. En gräns ändras per roll, sort och valuta i kronor eller euro, och ett tomt belopp tar bort gränsen för valutan. Ändringen föreslås och gäller först när en annan administratör har godkänt den. Förslaget som väntar visas med skälet och rollerna det ändrar, och kan godkännas, avslås eller dras tillbaka. Versionerna visar vem som godkände. Rättigheter ändras med API:t (`POST /v1/settings/roles/changes`) eller `npm run roles:sync`.
 - **Gallring:** år efter den senaste relationen per marknad. En marknad som inte finns med gallras aldrig automatiskt.
-- **Meddelanden:** per marknad:
+- **Kundbrev:** per marknad:
   - dagar för "snarast"
   - de typer som lagen inte kräver och som stängs av
   - avsändare och text om prövning på svenska och engelska
 
   Utan text om prövning blir ett avslag ofullständigt (ADR 0032).
 
-## Pengar
+## Betalningar
 
-**Pengar** i menyn har sju flikar (ADR 0040, steg 8). Flikarna följer behörigheten: inbetalningar, kreditförslag och återkrav kräver `billing:read`, och utbetalningar, kliniker och bankfiler kräver `payments:read`. En rad öppnas till höger med uppgifterna och åtgärden. Efter åtgärden försvinner raden ur kön, och ett besked visar hur det gick.
+**Betalningar** i menyn har sju flikar (ADR 0040, steg 8). Flikarna följer behörigheten: inbetalningar, kreditförslag och återkrav kräver `billing:read`, och utbetalningar, kliniker och bankfiler kräver `payments:read`. En rad öppnas till höger med uppgifterna och åtgärden. Efter åtgärden försvinner raden ur kön, och ett besked visar hur det gick.
 
 | Flik | Visar | Åtgärd |
 | --- | --- | --- |
@@ -333,7 +336,7 @@ Varje inställning är versionerad (ADR 0020, 0028, 0032). En ändring blir en n
 - **Svenskt bankkonto:** clearingnummer med 4 eller 5 siffror och kontonummer med 6 till 12. Mellanslag och bindestreck tas bort.
 - **IBAN**, kontrollerat efter ISO 13616, och eventuellt BIC.
 
-Nya uppgifter ersätter de gamla. Om marknaden spärrar nya uppgifter väntar nästa utbetalning tills någon annan släpper den under **Pengar** (`UTB-07`). Klinikens betaluppgifter ges på samma sätt från avtalet.
+Nya uppgifter ersätter de gamla. Om marknaden spärrar nya uppgifter väntar nästa utbetalning tills någon annan släpper den under **Betalningar** (`UTB-07`). Klinikens betaluppgifter ges på samma sätt från avtalet.
 
 **Exempel:** Sara ringer och ger sitt konto, 8327-9 123 456 789. Kundservice skriver in det. Raden visar kontot med bara de fyra sista siffrorna, märkt som det som används.
 
@@ -359,7 +362,7 @@ En part utan betalarkonto i SE kan inte få ett medgivande än. Kontot skapas me
   - med en **kreditnota**, högst det som tidigare kreditnotor lämnat, också på en betald faktura (`KRED-06`)
   - med en **avskrivning**, högst det obetalda (`KRED-07`)
 
-  Inom den egna gränsen görs den direkt. Över gränsen blir den ett förslag under **Pengar** (`KRED-08`).
+  Inom den egna gränsen görs den direkt. Över gränsen blir den ett förslag under **Betalningar** (`KRED-08`).
 - **Återbetalningar** visas med datum, belopp och varför.
 - **Hur betalaren betalar** (ADR 0042) kan bytas med `billing:write` och ett skäl. Bytet gäller från nästa faktura.
   - **Betala med autogiro** går när kontot har ett aktivt medgivande, i SE med SEK. Annars står det varför.
@@ -367,7 +370,7 @@ En part utan betalarkonto i SE kan inte få ett medgivande än. Kontot skapas me
 - **En faktura med autogiro** visar dragningen: beställd, skickad till Bankgirot, dragen, misslyckad med Bankgirots kod, makulerad eller att Bankgirot försöker igen, med betalningsdagen. Det kräver `payments:read`.
 - **Betala tillbaka tillgodohavandet** finns med `billing:write` när kontot har ett tillgodohavande. Det gäller hela tillgodohavandet eller en del (`KRED-12`), och `payments` betalar ut det till betalaren.
 
-**Exempel:** Erik ringer om sin faktura på 3 600 kr. Ekonomi öppnar honom, öppnar kontot och väljer fakturan. En kreditnota på 10 kr med skälet "Goodwill efter klagomål" görs direkt. En avskrivning på 2 000 kr är över kontoristens gräns på 1 000 kr och hamnar under **Pengar** för ekonomichefen.
+**Exempel:** Erik ringer om sin faktura på 3 600 kr. Ekonomi öppnar honom, öppnar kontot och väljer fakturan. En kreditnota på 10 kr med skälet "Goodwill efter klagomål" görs direkt. En avskrivning på 2 000 kr är över kontoristens gräns på 1 000 kr och hamnar under **Betalningar** för ekonomichefen.
 
 **Exempel:** en inbetalning på 731 kr kommer in utan OCR. Ekonomi ser i bankens meddelande att den gäller Bellas försäkring, kopplar den till Annas betalarkonto med motiveringen "Betalaren angav policyn i meddelandet", och raden försvinner ur kön.
 
@@ -397,11 +400,13 @@ Sidorna är filerna i `docs/` och byggs in i back office. Det finns ingen egen k
 
 **Exempel:** sök på `tillgodohavande`. Först kommer processen *Kreditering och tillgodohavanden*, sedan avsnitten i *Premier och betalningar*.
 
-Dokumentationen är på svenska oavsett språket i gränssnittet. Flödesdiagrammen visas som text och ritas på dokumentationssajten (`npm run site`).
+Dokumentationen är på svenska oavsett språket i gränssnittet.
 
-## Referensdata
+**Flödesdiagrammen** ritas som bilder, i designsystemets svart och vitt, som på GitHub och på dokumentationssajten (`npm run site`). De skrivs som ett ` ```mermaid `-block i sidan, och ett diagram som inte går att rita visas som kod. Allt ritas i webbläsaren, och inget skickas till någon annan tjänst.
 
-**Referensdata** i menyn visar arterna, raserna och könen (ADR 0022), en flik för varje.
+## Arter och raser
+
+**Arter och raser** i menyn visar arterna, raserna och könen (ADR 0022), en flik för varje.
 - **Listan** visar koden, namnet på svenska och engelska, rasens art och om koden erbjuds för ny data.
 - **En vald kod** visar namnen på alla språk och historiken. Med `catalog:write` sparas en ändring som en ny revision med skäl. Koden själv ändras aldrig, och data som redan sparats behåller den. En kod som inte längre ska erbjudas stängs av, men går fortfarande att läsa.
 - **En ny kod** föreslås från det engelska namnet, till exempel *Labrador Retriever* för hund som `dog-labrador-retriever`. En ny ras kräver sin art.
@@ -413,6 +418,8 @@ Dokumentationen är på svenska oavsett språket i gränssnittet. Flödesdiagram
 Produkter och regeluppsättningar har samma livscykel (ADR 0021, 0023): utkast, granskning och publicering. En produkts försäljning kan sedan avslutas, och en regelversion kan avvecklas.
 
 1. **Nytt utkast.** "Nytt utkast från den här" kopierar innehållet från vald version. För en produkt föreslås nästa versionsnamn, till exempel `2026.2`. Regelversioner numreras av API:t.
+   - **En ny produkt** börjar med **Ny produkt** i listan, med `catalog:write`. Ange produktkoden, till exempel `SE-KATT-BAS`: versaler, siffror och bindestreck. En kod som redan finns nekas. Produktens sida säger att den inte har några versioner än, och **Skriv den första versionen** öppnar ett tomt formulär med årets första versionsnamn och dagens datum. Ingenting sparas förrän utkastet sparas, och produkten syns i listan först då. I API:t är det samma anrop som för ett nytt utkast, `POST /v1/products/{product}/versions` med en ny kod.
+   - **En ny regelserie** går ännu inte att börja i back office. Skapa den första versionen med `POST /v1/rule-sets/{series}/versions`.
 2. **Ändra.** Formuläret används för produkter och skaderegler, men det går också att växla till JSON.
    - **En produkt:** marknad och valuta, namn per språk, arter, serierna för skaderegler, tariff, prisvillkor och teckningsregler, försäkringsbeloppen, självriskerna och inställningarna för policyer. En självrisk har kod, namn, fast belopp och hur ofta det tas ut, periodens längd, rörlig procent och högre procent efter ålder. Tomma inställningar får förvalet, som visas i grått. Produktens dokument redigeras i JSON.
      - **Livförsäkring** (ADR 0043) slås på med en ruta. Då anges livbeloppen, den högsta åldern för att lägga till livet, åldern då skyddet upphör, andra åldrar per ras, karensen vid sjukdom och andelen som betalas efter ålder, till exempel `0: 100; 6: 75; 8: 50`. Tariffen behöver livpriser för varje art innan produkten kan granskas.

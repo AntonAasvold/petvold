@@ -53,14 +53,23 @@ test('sections follow the permissions from /v1/me; the documentation is there fo
   assert.deepEqual(sectionsFor(null), []);
 });
 
-test('the menu has the daily work first, then the queues, configuration, operations and the documentation last', async () => {
+test('the menu has the daily work first, then the queues, finance, product, operations and the documentation last', async () => {
   const { SECTIONS } = await import('../src/permissions.ts');
-  assert.deepEqual(SECTIONS.map((s) => s.path), ['/', '/claims', '/policies', '/parties', '/animals', '/applications', '/proposals', '/money', '/accounting', '/notices', '/erasures', '/products', '/reference-data', '/rule-sets', '/webhooks', '/jobs', '/settings', '/docs']);
+  assert.deepEqual(SECTIONS.map((s) => s.path), ['/', '/claims', '/policies', '/parties', '/animals', '/applications', '/proposals', '/notices', '/erasures', '/money', '/accounting', '/products', '/rule-sets', '/reference-data', '/jobs', '/webhooks', '/settings', '/docs']);
+  assert.deepEqual([...new Set(SECTIONS.map((s) => s.group).filter(Boolean))], ['work', 'queues', 'finance', 'product', 'operations']);
+});
+
+test('a group gets its heading over the first section the caller sees, and the documentation a rule after the groups', async () => {
+  const { menuOf, sectionsFor } = await import('../src/permissions.ts');
+  const me = { subject: 's', roles: [], permissions: ['notices:read', 'catalog:read'], scope: { markets: '*' as const } };
+  const menu = menuOf(sectionsFor(me)).map((m) => [m.section.path, m.heading ?? (m.rule ? '—' : '')]);
+  assert.deepEqual(menu, [['/', ''], ['/notices', 'queues'], ['/products', 'product'], ['/reference-data', ''], ['/settings', 'operations'], ['/docs', '—']]);
+  assert.deepEqual(menuOf(sectionsFor({ ...me, permissions: [] })).map((m) => m.rule ?? false), [false, false]);
 });
 
 test('the menu counts a page of waiting items', async () => {
   const { countLabel, SECTIONS } = await import('../src/permissions.ts');
   assert.equal(countLabel({ items: [1, 2, 3] }), '3');
   assert.equal(countLabel({ items: new Array(100).fill(0), nextCursor: 'c' }), '100+');
-  assert.deepEqual(SECTIONS.filter((s) => s.count).map((s) => s.path), ['/claims', '/applications', '/proposals', '/money', '/notices', '/erasures', '/webhooks', '/jobs']);
+  assert.deepEqual(SECTIONS.filter((s) => s.count).map((s) => s.path), ['/claims', '/applications', '/proposals', '/notices', '/erasures', '/money', '/jobs', '/webhooks']);
 });
