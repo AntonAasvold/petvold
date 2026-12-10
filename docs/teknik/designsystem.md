@@ -60,6 +60,7 @@ Lit-komponenter har shadow DOM, så globala klasser når inte in av sig själva.
 | Button | Primär, sekundär och textknapp | `wa-button variant="brand"` (primär), `appearance="outlined"` (sekundär), `appearance="plain"` (text) |
 | Badge | Tillstånd (helfylld eller streckad), tjänst, roll och id | `wa-badge`; streckad ram med egen CSS |
 | Field | Fält och listor med etikett | `wa-input`, `wa-select`, `wa-textarea` med `label` |
+| DateField | Datum med kalender | `<pv-date>` i `apps/backoffice/src/components/pv-date.ts`, se [Datum](#datum) |
 | ChoiceCard | Val med en rad om vad som händer | `wa-radio-group` med `wa-radio` och en beskrivning |
 | Card | Grundbehållaren; `--strong` för kortet där man gör något | `wa-card` eller en `section` med ram i `--ink` |
 | Note | Sammanhang före en åtgärd | `wa-callout variant="neutral"` |
@@ -88,6 +89,20 @@ Regler för knappar och märken:
 
 - **Knappar** har verb och objekt. Den primära knappen finns en gång per område. En inaktiv knapp säger varför, till exempel "Välj ett skäl för att avslå".
 - **Helfyllt märke** betyder verklig tjänst eller klart beslut. **Streckat** betyder väntar på någon. **Streckat grått** betyder simulerat eller externt.
+
+### Datum
+
+`<pv-date>` är ett datumfält med kalender. Den bygger på [Vaadins datumväljare](https://vaadin.com/docs/latest/components/date-picker) (`@vaadin/date-picker`, Apache-2.0, Lit), eftersom Web Awesome inte har någon och webbläsarens egen kalender inte går att styla.
+
+- **Samma API som `wa-input type="date"`:** `label`, `value` (`ÅÅÅÅ-MM-DD`), `min`, `max`, `hint`, `required` och `disabled`, och `change` från elementet med `value` satt. Den kan ersätta ett datumfält utan andra ändringar.
+- **Datumen visas och skrivs som ISO 8601** (2026-12-01) på båda språken, som i API:t. Man kan också skriva `20261201` eller `2026/12/01`. Veckan börjar på måndag. Månader och veckodagar kommer från `Intl` på appens språk (`date-logic.ts`).
+- **Utseendet:** Vaadins CSS-variabler (`--vaadin-*`) sätts i komponentens `:host` från Web Awesomes variabler för fält (`--wa-form-control-*`) och Petvolds tokens. Fältet får då samma ram, höjd, typsnitt och fokus som `wa-input`. Kalendern ligger i en popover i komponenten, så variablerna ärvs in i den också.
+- **Tillstånden:** i dag har en streckad ram och den valda dagen är helfylld i `--ink`. Ett ogiltigt datum får en ikon och ett meddelande i fet text. Kalenderns delar nås inte med `::part`, så stilen för i dag och vald dag registreras hos Vaadin i `pv-date-styles.ts` innan dess element definieras.
+- **Ingen statistik till Vaadin.** Vaadins komponenter skickar annars namnen på komponenterna till tools.vaadin.com när sidan körs på localhost. `vite.config.ts` byter ut den modulen mot en tom (`src/vendor/no-usage-statistics.ts`), och rotens `package.json` har `"vaadin": { "disableUsageStatistics": true }`. Ett test kontrollerar utbytet.
+- **Bara datum.** Fält med datum och klockslag (`datetime-local`) är kvar som `wa-input`.
+- **Ett andra bibliotek.** Vaadin ligger bredvid Web Awesome bara i `<pv-date>`. Det kostar omkring 44 kB gzippat. Komponenten är det enda stället som känner till Vaadin, så biblioteket kan bytas där om det behövs.
+
+Den första användningen är startdagen i Ny försäkring. Övriga datumfält byts när den har prövats.
 
 ## Typsnitt
 

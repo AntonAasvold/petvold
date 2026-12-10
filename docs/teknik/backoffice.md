@@ -14,6 +14,7 @@ Appen ligger i `apps/backoffice` (ADR 0035). Den är byggd med Lit 3, Web Awesom
 | `src/api/schema.d.ts` | Typerna, genererade från `modules/api/openapi.yaml` med `npm run ui:types`. Den är incheckad, och CI stoppar om den avviker. |
 | `src/api/client.ts` | openapi-fetch med token och `Accept-Language`. `unwrap` ger data eller ett problem (RFC 9457). |
 | `src/auth.ts` | `devSession` med dev-serverns tokens, och `oidcSession` med oidc-client-ts (PKCE, token bara i minnet) |
+| `src/components/pv-date.ts`, `src/components/pv-date-styles.ts`, `src/date-logic.ts` | `<pv-date>`: datumfält med kalender, Vaadins datumväljare (Apache-2.0) med Petvolds utseende. Se [Designsystemet](designsystem.md#datum). Vaadins användningsstatistik byts ut i `vite.config.ts` (`NO_USAGE_STATISTICS`). |
 | `src/i18n.ts`, `src/locales/sv.ts` | `@lit/localize` i körläge. Engelskan står i koden med ett id per text, och svenskan i `sv.ts`. Web Awesomes egen svenska laddas också. |
 | `src/permissions.ts` | Menyns avsnitt med rättigheter och den kö varje räknare läser (`count`). `countLabel` gör en sida till "3" eller "100+". |
 | `src/components/waterfall.ts` | `<pv-waterfall .calculation currency>`: beräkningen som rader med `.pv-wf__*` från `design/components.css`, inlästa med `pvComponents`. En container query (`container: waterfall / inline-size`) lägger stapeln på en egen rad när komponenten är smalare än 520 px, oavsett skärmens bredd. Stegen kommer från `waterfallSteps` i `src/waterfall.ts`. |

@@ -16,6 +16,7 @@ import '@awesome.me/webawesome/dist/components/input/input.js';
 import '@awesome.me/webawesome/dist/components/select/select.js';
 import '@awesome.me/webawesome/dist/components/option/option.js';
 import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js';
+import '../components/pv-date.ts';
 import type { Api } from '../api/client.ts';
 import type { components } from '../api/schema';
 import { act, type Notice } from '../actions.ts';
@@ -563,7 +564,7 @@ export class PolicyIssue extends LitElement {
                   .value=${x.postalCode}
                   @change=${(e: Event) => setProspect({ postalCode: value(e) })}
                 ></wa-input>`}
-            <wa-input type="date" label=${msg('Start date', { id: 'policy.start' })} min=${today()} .value=${this.form.startDate} @change=${(e: Event) => ((this.form = { ...this.form, startDate: value(e) }), (this.compared = null))}></wa-input>
+            <pv-date label=${msg('Start date', { id: 'policy.start' })} min=${today()} .value=${this.form.startDate} @change=${(e: Event) => ((this.form = { ...this.form, startDate: value(e) }), (this.compared = null))}></pv-date>
             ${this.animal || this.holder ? nothing : html`<wa-input label=${msg('Market', { id: 'claim.market' })} .value=${this.form.market} @change=${(e: Event) => ((this.form = { ...this.form, market: value(e).toUpperCase() }), (this.compared = null))}></wa-input>`}
           </div>
           <div><wa-button appearance="outlined" ?loading=${this.busy === 'compare'} @click=${() => this.compare()}>${msg('Show the prices', { id: 'sales.showPrices' })}</wa-button></div>
