@@ -144,7 +144,7 @@ export class PoliciesSearch extends LitElement {
       <div class="head">
         <h2>${msg('Policies', { id: 'policies.title' })}</h2>
         ${this.me?.permissions.includes('policies:write')
-          ? html`<wa-button appearance="outlined" @click=${() => navigate('/policies/new')}><wa-icon slot="start" name="plus"></wa-icon>${msg('Issue a policy', { id: 'policy.issue' })}</wa-button>`
+          ? html`<wa-button appearance="outlined" @click=${() => navigate('/policies/new')}><wa-icon slot="start" name="plus"></wa-icon>${msg('New policy', { id: 'sales.title' })}</wa-button>`
           : nothing}
       </div>
       <form @submit=${this.search} role="search">

@@ -1,8 +1,11 @@
 /**
- * <pv-policy-issue>: issue a policy (ADR 0029, 0031): the animal and the
- * policyholder, a product version on sale for the animal's species, its
- * choices, a price indication from the tariff, and how the customer accepted
- * with the documents they were shown. From an animal's page both are filled in.
+ * <pv-policy-issue>: New policy, the guided way for customer service (ADR 0029,
+ * 0030, 0031). Price first, from what the customer says about the animal, to
+ * compare the products on sale; then the customer and the animal, found or
+ * registered; the health questions when the product has underwriting rules;
+ * the information and acceptance; payment; and a summary to read aloud before
+ * the policy is issued or the application sent. From an animal's or a
+ * customer's page those are filled in. See docs/processer/teckning.md.
  */
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -16,18 +19,44 @@ import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js';
 import type { Api } from '../api/client.ts';
 import type { components } from '../api/schema';
 import { act, type Notice } from '../actions.ts';
+import { animalFields } from '../components/animal-fields.ts';
+import { partyFields } from '../components/party-fields.ts';
 import { IdempotencyKeys } from '../decide.ts';
 import { formatDate, formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
-import { displayName } from '../party-logic.ts';
-import { CHANNELS, answerProblems, answersBody, answersFor, applicationBody, emptyIssue, issueBody, insuredFrom, issueProblems, latestStart, lifeOpen, lifePremiumOf, needsApplication, paymentIntervalsOf, quoteBody, withProductDefaults, type AnswerForm, type IssueForm, type ProductLike } from '../policy-form.ts';
+import { animalProblems, emptyAnimal, registerAnimalBody, type AnimalForm } from '../animal-logic.ts';
+import { displayName, emptyParty, partyProblems, partyStatus, registerBody, type IdentifierForm, type PartyForm } from '../party-logic.ts';
+import {
+  CHANNELS,
+  answerProblems,
+  answersBody,
+  answersFor,
+  applicationBody,
+  emptyIssue,
+  insuredFrom,
+  issueBody,
+  latestStart,
+  lifeOpen,
+  lifePremiumOf,
+  needsApplication,
+  paymentIntervalsOf,
+  withProductDefaults,
+  type AnswerForm,
+  type IssueForm,
+  type ProductLike,
+} from '../policy-form.ts';
+import { labelOf, loadReferences, type References } from '../reference.ts';
 import { navigate } from '../router.ts';
+import { emptyProspect, firstOpen, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type Prospect, type SalesState, type Step } from '../sales-logic.ts';
 import { pvComponents } from '../styles/pv-components.ts';
-import { channelLabelFor, documentLabel, problemLabel, underwritingLabel, paymentIntervalLabel } from './labels.ts';
+import { channelLabelFor, documentLabel, paymentIntervalLabel, problemLabel, underwritingLabel } from './labels.ts';
 
 type Product = components['schemas']['ProductVersion'];
 type Quote = components['schemas']['Quote'];
 type Question = components['schemas']['ApplicationQuestions']['questions'][number];
+type PartyRecord = components['schemas']['PartyRecord'];
+type Application = components['schemas']['Application'];
+type AnimalPolicy = { id: string; versions: { validFrom: string; validTo: string; status: string; sysTo?: string }[] };
 
 const today = () => new Date().toISOString().slice(0, 10);
 /** Now as datetime-local wants it, in the browser's time zone. */
@@ -37,28 +66,48 @@ const nowLocal = () => {
   return d.toISOString().slice(0, 16);
 };
 
+/** A product on sale, with its price at the product's defaults for comparing. */
+interface Compared {
+  product: Product;
+  quote?: Quote;
+  problem?: string;
+}
+
 @customElement('pv-policy-issue')
 export class PolicyIssue extends LitElement {
   @property({ attribute: false }) api!: Api;
-  @state() private form: IssueForm = (() => {
-    const q = new URLSearchParams(location.search);
-    return emptyIssue(today(), nowLocal(), { animalId: q.get('animal') ?? '', holder: q.get('holder') ?? '' });
-  })();
+  @state() private step: Step = 'price';
+  @state() private form: IssueForm = emptyIssue(today(), nowLocal());
+  @state() private prospect: Prospect = emptyProspect();
+  @state() private refs: References | null = null;
   @state() private products: Product[] = [];
-  @state() private animal: { name: string; species: string; market: string; birthDate?: string } | null = null;
-  /** The policyholder's animals today, to choose from instead of typing an id. */
-  @state() private holderAnimals: { id: string; name: string }[] = [];
-  @state() private holderName = '';
-  /** The animal's policies, to say when it is insured already. */
-  @state() private animalPolicies: { id: string; versions: { validFrom: string; validTo: string; status: string; sysTo?: string }[] }[] = [];
+  /** The products compared, or null before the prices are shown. */
+  @state() private compared: Compared[] | null = null;
   @state() private quote: Quote | null = null;
-  /** The underwriting questions, for a product with health questions (ADR 0031). */
+  /** The yearly premium the customer heard in the first step. */
+  @state() private indication: number | null = null;
+
+  @state() private holder: PartyRecord | null = null;
+  @state() private search: { type: 'personal-number' | 'text'; value: string } = { type: 'personal-number', value: '' };
+  @state() private found: PartyRecord[] | null = null;
+  @state() private newParty: { form: PartyForm; identifier: IdentifierForm } | null = null;
+
+  @state() private animal: { id: string; name: string; species: string; breed?: string; birthDate: string } | null = null;
+  @state() private holderAnimals: { id: string; name: string; species: string; birthDate: string }[] = [];
+  @state() private animalPolicies: AnimalPolicy[] = [];
+  @state() private newAnimal: AnimalForm | null = null;
+
   @state() private questions: Question[] = [];
   @state() private answers: AnswerForm[] = [];
+  @state() private application: Application | null = null;
+  @state() private policyId = '';
+
   @state() private shown: string[] = [];
   @state() private notice: Notice | null = null;
   @state() private busy = '';
   private keys = new IdempotencyKeys();
+  /** The number of the latest price request. */
+  private quoting = 0;
 
   constructor() {
     super();
@@ -68,6 +117,9 @@ export class PolicyIssue extends LitElement {
   static styles = [
     pvComponents,
     css`
+      :host {
+        display: block;
+      }
       .crumbs {
         display: flex;
         gap: var(--space-2);
@@ -78,9 +130,47 @@ export class PolicyIssue extends LitElement {
         color: var(--text-secondary);
       }
       h1 {
-        margin: var(--space-2) 0 var(--space-8);
+        margin: var(--space-2) 0 var(--space-6);
         font: 700 36px/1.1 var(--font-display);
         letter-spacing: -0.02em;
+      }
+      .steps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin: 0 0 var(--space-6);
+        padding: 0;
+        list-style: none;
+      }
+      .steps button {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: var(--size-control);
+        padding: 0 var(--space-3);
+        border: var(--border-hairline) dashed var(--line-control);
+        border-radius: var(--radius-md);
+        background: var(--paper);
+        color: var(--text-secondary);
+        font: 500 14px/1 var(--font-sans);
+      }
+      .steps button.done {
+        border-style: solid;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .steps button[aria-current='step'] {
+        border-style: solid;
+        background: var(--ink);
+        color: var(--paper);
+        font-weight: 600;
+      }
+      .steps button:disabled {
+        cursor: default;
+      }
+      .steps .no {
+        font-family: var(--font-mono);
+        font-size: 12px;
       }
       .cols {
         display: flex;
@@ -88,7 +178,7 @@ export class PolicyIssue extends LitElement {
         align-items: flex-start;
         gap: var(--space-6);
       }
-      .basis {
+      .main {
         flex: 999 1 520px;
         min-width: 0;
         display: flex;
@@ -96,8 +186,8 @@ export class PolicyIssue extends LitElement {
         gap: var(--space-6);
       }
       .side {
-        flex: 1 1 340px;
-        max-width: 420px;
+        flex: 1 1 300px;
+        max-width: 380px;
         min-width: 0;
         position: sticky;
         top: var(--space-6);
@@ -111,7 +201,39 @@ export class PolicyIssue extends LitElement {
       .row > * {
         flex: 1 1 200px;
       }
-      .docs {
+      .row > .pv-choice {
+        flex: 0 1 160px;
+      }
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: var(--space-3);
+      }
+      .pv-choice__desc {
+        display: block;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+      .price {
+        display: block;
+        margin: var(--space-1) 0;
+        font: 600 18px/1.2 var(--font-sans);
+      }
+      .choices .pv-mono {
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+      }
+      button.pv-choice {
+        width: 100%;
+        color: var(--ink);
+        font: inherit;
+        text-align: left;
+      }
+      fieldset {
         display: flex;
         flex-direction: column;
         gap: var(--space-2);
@@ -123,21 +245,20 @@ export class PolicyIssue extends LitElement {
         padding: 0 0 var(--space-2);
         font-weight: 600;
       }
-      .row > .pv-choice {
-        flex: 0 1 140px;
-      }
       .pv-card__body p {
         margin: 0;
       }
-      .who {
-        font-size: 14px;
-        color: var(--text-secondary);
+      .nav {
+        display: flex;
+        gap: var(--space-3);
+        justify-content: space-between;
+      }
+      .read {
+        font-size: 16px;
+        line-height: 1.6;
       }
       wa-button.wide {
         width: 100%;
-      }
-      wa-button.wide::part(label) {
-        white-space: normal;
       }
       @media (max-width: 900px) {
         .side {
@@ -150,280 +271,801 @@ export class PolicyIssue extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    void this.loadWho().then(() => this.loadProducts());
+    void loadReferences(this.api).then((r) => (this.refs = r), () => undefined);
+    const q = new URLSearchParams(location.search);
+    const animalId = q.get('animal') ?? '';
+    const holder = q.get('holder') ?? '';
+    void (async () => {
+      if (/^pty_/.test(holder)) await this.chooseHolder(holder);
+      if (/^ani_/.test(animalId)) await this.chooseAnimal(animalId);
+      if (this.animal) await this.compare();
+    })();
   }
 
   private product(): ProductLike | null {
     return (this.products.find((p) => p.id === this.form.productVersion) as unknown as ProductLike | undefined) ?? null;
   }
 
-  /** The animal is insured already on the start date: by which policy, and from when a new one may start. */
-  private insuredNote() {
-    const insured = this.animal ? insuredFrom(this.animalPolicies, this.form.startDate) : null;
-    if (!insured) return nothing;
-    return html`<p class="pv-note" role="status">
-      ${msg('The animal is insured already by', { id: 'policy.insuredBy' })}
-      <a href=${`/policies/${insured.policyId}`} @click=${(e: Event) => (e.preventDefault(), navigate(`/policies/${encodeURIComponent(insured.policyId)}`))} class="pv-mono">${insured.policyId}</a>.
-      ${msg('A new policy may start on', { id: 'policy.freeFrom' })} ${formatDate(insured.freeFrom, getLocale())}.
-    </p>`;
+  private state(): SalesState {
+    const insured = this.animal ? !!insuredFrom(this.animalPolicies, this.form.startDate) : false;
+    return {
+      form: this.form,
+      prospect: this.prospect,
+      product: this.product(),
+      answers: this.answers,
+      ...(this.animal ? { birthDate: this.animal.birthDate, animalSpecies: this.animal.species } : {}),
+      holderBlocked: !!this.holder && partyStatus(this.holder, today()) !== 'active',
+      insured,
+    };
   }
 
-  /** The animal's name and species, and the policyholder's name, so the person sees who it is for. */
-  private async loadWho() {
-    const f = this.form;
-    const animal = /^ani_/.test(f.animalId) ? await this.api.GET('/v1/animals/{animalId}', { params: { path: { animalId: f.animalId.trim() } } }).then((r) => r.data ?? null, () => null) : null;
-    this.animal = animal ? { name: animal.name, species: animal.species, market: animal.market, ...(animal.birthDate ? { birthDate: animal.birthDate } : {}) } : null;
-    this.animalPolicies = animal
-      ? await this.api.GET('/v1/policies', { params: { query: { animalId: animal.id } } }).then((r) => (r.data?.items ?? []) as typeof this.animalPolicies, () => [])
-      : [];
-    const holder = /^pty_/.test(f.policyholderPartyId) ? await this.api.GET('/v1/parties/{partyId}', { params: { path: { partyId: f.policyholderPartyId.trim() } } }).then((r) => r.data ?? null, () => null) : null;
-    this.holderName = displayName(holder);
-    this.holderAnimals = holder
-      ? await this.api
-          .GET('/v1/animals', { params: { query: { ownerPartyId: holder.id } } })
-          .then((r) => (r.data?.items ?? []).filter((a) => !a.deceasedOn).map((a) => ({ id: a.id, name: a.name })), () => [])
-      : [];
-    if (animal) this.form = { ...this.form, market: animal.market };
+  private steps(): Step[] {
+    return stepsFor(this.product());
   }
 
-  /** Product versions on sale on the start date, for the animal's species when it is known. */
-  private async loadProducts() {
-    const { data } = await this.api.GET('/v1/product-versions', {
-      params: { query: { onSale: this.form.startDate, market: this.form.market, ...(this.animal ? { species: this.animal.species } : {}) } },
-    });
+  private set(patch: Partial<IssueForm>, requote = true) {
+    this.form = { ...this.form, ...patch };
+    this.keys.done('issue');
+    if (requote) void this.requote();
+  }
+
+  // ---- loading ----
+
+  /** Products on sale on the start date for the species, each priced at its defaults. */
+  private async compare() {
+    const species = this.animal?.species ?? this.prospect.species;
+    if (!this.animal && prospectProblems(this.prospect, this.form.startDate, today()).length) {
+      this.shown = prospectProblems(this.prospect, this.form.startDate, today());
+      return;
+    }
+    this.shown = [];
+    this.busy = 'compare';
+    const { data } = await this.api.GET('/v1/product-versions', { params: { query: { onSale: this.form.startDate, market: this.form.market, ...(species ? { species } : {}) } } });
     this.products = data?.items ?? [];
-    if (!this.product() && this.products[0]) this.form = withProductDefaults(this.form, this.products[0] as unknown as ProductLike);
-    await this.loadQuestions();
+    this.compared = await Promise.all(
+      this.products.map(async (product): Promise<Compared> => {
+        const p = product as unknown as ProductLike;
+        if (!p.content.tariffSeries) return { product };
+        const { data: quote, error } = await this.api.POST('/v1/quotes', { body: salesQuoteBody(withProductDefaults(this.form, p), p, this.prospect) as never });
+        return quote ? { product, quote } : { product, problem: (error as { title?: string } | undefined)?.title ?? msg('Something went wrong.', { id: 'common.error' }) };
+      }),
+    );
+    this.busy = '';
+    if (this.form.productVersion && !this.product()) this.form = { ...this.form, productVersion: '' };
+    if (this.product()) await this.requote();
   }
 
-  /** The health questions for the product and the animal's species, when the product has them. */
-  private async loadQuestions() {
-    const p = this.product();
+  private async choose(product: Product) {
+    this.form = withProductDefaults(this.form, product as unknown as ProductLike);
     this.questions = [];
     this.answers = [];
-    if (!p || !needsApplication(p) || !this.animal) return;
-    const { data } = await this.api.GET('/v1/application-questions', { params: { query: { productVersion: p.id, species: this.animal.species, date: this.form.startDate } } });
+    await this.requote();
+  }
+
+  /** The price for the choices now: for the prospect, or for the chosen animal and customer. */
+  private async requote() {
+    const p = this.product();
+    this.quote = null;
+    if (!p || !p.content.tariffSeries) return;
+    if (!this.form.animalId && prospectProblems(this.prospect, this.form.startDate, today()).length) return;
+    // The answers go with the quote once all are given; a part of them is refused.
+    const answered = needsApplication(p) && this.answers.length && !answerProblems(this.answers).length ? answersBody(this.answers) : [];
+    const asked = ++this.quoting;
+    const { data, error } = await this.api.POST('/v1/quotes', { body: salesQuoteBody(this.form, p, this.prospect, answered) as never });
+    // Only the latest request counts: an earlier answer may come back later.
+    if (asked !== this.quoting) return;
+    if (data) {
+      this.quote = data;
+      this.notice = null;
+    } else this.notice = { variant: 'danger', text: (error as { detail?: string; title?: string } | undefined)?.detail ?? (error as { title?: string } | undefined)?.title ?? msg('Something went wrong.', { id: 'common.error' }) };
+  }
+
+  private async chooseHolder(partyId: string) {
+    const { data } = await this.api.GET('/v1/parties/{partyId}', { params: { path: { partyId } } });
+    if (!data) return;
+    this.holder = data as PartyRecord;
+    this.found = null;
+    this.newParty = null;
+    this.form = { ...this.form, policyholderPartyId: data.id, market: data.market };
+    const animals = await this.api.GET('/v1/animals', { params: { query: { ownerPartyId: data.id } } }).then((r) => r.data?.items ?? [], () => []);
+    this.holderAnimals = animals.filter((a) => !a.deceasedOn).map((a) => ({ id: a.id, name: a.name, species: a.species, birthDate: a.birthDate }));
+    void this.requote();
+  }
+
+  private async chooseAnimal(animalId: string) {
+    const { data } = await this.api.GET('/v1/animals/{animalId}', { params: { path: { animalId } } });
+    if (!data) return;
+    this.animal = { id: data.id, name: data.name, species: data.species, ...(data.breed ? { breed: data.breed } : {}), birthDate: data.birthDate };
+    this.newAnimal = null;
+    this.prospect = { ...this.prospect, species: data.species, breed: data.breed ?? '', birthDate: data.birthDate };
+    this.form = { ...this.form, animalId: data.id, market: data.market };
+    this.animalPolicies = await this.api.GET('/v1/policies', { params: { query: { animalId: data.id } } }).then((r) => (r.data?.items ?? []) as AnimalPolicy[], () => []);
+    void this.requote();
+  }
+
+  private async loadQuestions() {
+    const p = this.product();
+    const species = this.animal?.species ?? this.prospect.species;
+    if (!p || !needsApplication(p) || !species) return;
+    if (this.questions.length) return;
+    const { data } = await this.api.GET('/v1/application-questions', { params: { query: { productVersion: p.id, species, date: this.form.startDate } } });
     this.questions = data?.questions ?? [];
     this.answers = answersFor(this.questions);
   }
 
-  private answer(i: number, patch: Partial<AnswerForm>) {
-    this.answers = this.answers.map((a, j) => (j === i ? { ...a, ...patch } : a));
-    this.quote = null;
-    this.keys.done('issue');
+  // ---- moving between steps ----
+
+  private go(to: Step) {
+    const steps = this.steps();
+    const forward = steps.indexOf(to) > steps.indexOf(this.step);
+    if (forward) {
+      const open = firstOpen(steps, to, this.state(), today(), nowLocal());
+      if (open) {
+        this.step = open;
+        this.shown = stepProblems(open, this.state(), today(), nowLocal());
+        return;
+      }
+    }
+    if (this.step === 'price') this.indication = this.quote?.price.annualPremium ?? null;
+    this.shown = [];
+    this.notice = null;
+    this.step = to;
+    if (to === 'health') void this.loadQuestions();
+    if (to === 'acceptance' && this.form.acceptedAt < nowLocal().slice(0, 13)) this.form = { ...this.form, acceptedAt: nowLocal() };
+    if (to === 'summary') void this.requote();
+    this.renderRoot.querySelector('h1')?.scrollIntoView({ block: 'start' });
   }
 
-  private set(patch: Partial<IssueForm>) {
-    this.form = { ...this.form, ...patch };
-    this.quote = null;
-    this.keys.done('issue');
+  private next() {
+    const steps = this.steps();
+    const i = steps.indexOf(this.step);
+    const following = steps[i + 1];
+    if (following) this.go(following);
   }
+
+  private back() {
+    const steps = this.steps();
+    const before = steps[steps.indexOf(this.step) - 1];
+    if (before) this.go(before);
+  }
+
+  // ---- rendering ----
 
   render() {
-    const f = this.form;
-    const p = this.product();
-    const lang = getLocale();
-    const value = (e: Event) => (e.target as HTMLInputElement).value;
-    const money = (m: number) => formatMoney(m, p?.content.currency ?? 'SEK', lang);
+    const steps = this.steps();
+    const at = steps.indexOf(this.step);
     return html`
       <nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
         <a href="/policies" @click=${(e: Event) => (e.preventDefault(), navigate('/policies'))}>${msg('Policies', { id: 'nav.policies' })}</a>
-        <span aria-hidden="true">/</span><span aria-current="page">${msg('Issue a policy', { id: 'policy.issue' })}</span>
+        <span aria-hidden="true">/</span><span aria-current="page">${msg('New policy', { id: 'sales.title' })}</span>
       </nav>
-      <h1>${msg('Issue a policy', { id: 'policy.issue' })}</h1>
-      <form class="cols" @submit=${this.submit} novalidate>
-        <div class="basis">
-          <section class="pv-card" aria-labelledby="who">
-            <div class="pv-card__head"><h2 class="pv-card__title" id="who">${msg('Animal and policyholder', { id: 'policy.who' })}</h2></div>
-            <div class="pv-card__body">
-              ${this.holderAnimals.length
-                ? html`<wa-select
-                    label=${msg("The policyholder's animals", { id: 'policy.holderAnimals' })}
-                    value=${this.holderAnimals.some((a) => a.id === f.animalId) ? f.animalId : ''}
-                    @change=${(e: Event) => (this.set({ animalId: value(e) }), void this.loadWho().then(() => this.loadProducts()))}
-                  >
-                    ${this.holderAnimals.map((a) => html`<wa-option value=${a.id}>${a.name} (${a.id})</wa-option>`)}
-                  </wa-select>`
-                : nothing}
-              <div class="row">
-                <wa-input
-                  label=${msg('Animal id', { id: 'animal.id' })}
-                  .value=${f.animalId}
-                  @change=${(e: Event) => (this.set({ animalId: value(e) }), void this.loadWho().then(() => this.loadProducts()))}
-                ></wa-input>
-                <wa-input
-                  label=${msg('Policyholder (party id)', { id: 'policy.holderId' })}
-                  .value=${f.policyholderPartyId}
-                  @change=${(e: Event) => (this.set({ policyholderPartyId: value(e) }), void this.loadWho())}
-                ></wa-input>
-              </div>
-              <p class="who">${this.animal ? `${this.animal.name}` : '–'} · ${this.holderName || '–'}</p>
-              ${this.insuredNote()}
-            </div>
-          </section>
-
-          <section class="pv-card" aria-labelledby="product">
-            <div class="pv-card__head"><h2 class="pv-card__title" id="product">${msg('Product', { id: 'policy.product' })}</h2></div>
-            <div class="pv-card__body">
-              <div class="row">
-                <wa-select
-                  label=${msg('Product version on sale', { id: 'policy.productVersion' })}
-                  value=${f.productVersion}
-                  @change=${(e: Event) => {
-                    const chosen = this.products.find((x) => x.id === value(e));
-                    if (chosen) {
-                      this.set(withProductDefaults(this.form, chosen as unknown as ProductLike));
-                      void this.loadQuestions();
-                    }
-                  }}
-                >
-                  ${this.products.map((x) => html`<wa-option value=${x.id}>${x.name} (${x.id})</wa-option>`)}
-                </wa-select>
-                <wa-input type="date" label=${msg('Start date', { id: 'policy.start' })} .value=${f.startDate} min=${today()} max=${p ? latestStart(p, today()) : nothing} @change=${(e: Event) => (this.set({ startDate: value(e) }), void this.loadProducts())}></wa-input>
-              </div>
-              ${p && needsApplication(p)
-                ? html`<p class="pv-note">${msg('This product has health questions: the answers go with an application, which may be referred to an underwriter.', { id: 'policy.needsApplicationNote' })}</p>`
-                : nothing}
-              ${p
-                ? html`<div class="row">
-                    <wa-select label=${msg('Annual limit', { id: 'policy.annualLimit' })} value=${String(f.annualLimit ?? '')} @change=${(e: Event) => this.set({ annualLimit: Number(value(e)) })}>
-                      ${p.content.vetCare.annualLimits.map((l) => html`<wa-option value=${String(l)}>${money(l)}</wa-option>`)}
-                    </wa-select>
-                    <wa-select label=${msg('Deductible', { id: 'policy.deductible' })} value=${f.deductible} @change=${(e: Event) => this.set({ deductible: value(e) })}>
-                      ${p.content.vetCare.deductibles.map((d) => html`<wa-option value=${d.code}>${d.labels?.[lang] ?? d.labels?.en ?? d.code}</wa-option>`)}
-                    </wa-select>
-                    <wa-input label=${msg('Campaign code (optional)', { id: 'policy.campaign' })} .value=${f.campaignCode} @input=${(e: Event) => this.set({ campaignCode: value(e) })}></wa-input>
-                    ${p.content.life
-                      ? html`<wa-select
-                          label=${msg('Life cover', { id: 'policy.life' })}
-                          value=${f.lifeSum === null ? 'none' : String(f.lifeSum)}
-                          ?disabled=${!lifeOpen(p, this.animal?.birthDate, f.startDate)}
-                          hint=${lifeOpen(p, this.animal?.birthDate, f.startDate) ? nothing : msg('The animal is older than the product allows for life cover.', { id: 'policy.lifeTooOld' })}
-                          @change=${(e: Event) => this.set({ lifeSum: value(e) === 'none' ? null : Number(value(e)) })}
-                        >
-                          <wa-option value="none">${msg('None', { id: 'policy.lifeNone' })}</wa-option>
-                          ${p.content.life.sums.map((l) => html`<wa-option value=${String(l)}>${money(l)}</wa-option>`)}
-                        </wa-select>`
-                      : nothing}
-                    ${paymentIntervalsOf(p).length > 1
-                      ? html`<wa-select label=${msg('Pays', { id: 'policy.paymentInterval' })} value=${f.paymentInterval} @change=${(e: Event) => this.set({ paymentInterval: value(e) })}>
-                          ${paymentIntervalsOf(p).map((i) => html`<wa-option value=${i}>${paymentIntervalLabel(i)}</wa-option>`)}
-                        </wa-select>`
-                      : nothing}
-                  </div>`
-                : html`<p>${msg('No product version is on sale for this animal on the start date.', { id: 'policy.noProduct' })}</p>`}
-            </div>
-          </section>
-
-          ${this.questions.length
-            ? html`<section class="pv-card" aria-labelledby="health">
-                <div class="pv-card__head"><h2 class="pv-card__title" id="health">${msg('Health questions', { id: 'policy.health' })}</h2></div>
-                <div class="pv-card__body">
-                  ${this.questions.map(
-                    (q, i) => html`<fieldset class="docs">
-                      <legend>${q.label ?? q.id}</legend>
-                      <div class="row">
-                        <label class="pv-choice"><input type="radio" name=${`q-${i}`} .checked=${this.answers[i]?.value === true} @change=${() => this.answer(i, { value: true })} /><span class="pv-choice__title">${msg('Yes', { id: 'common.yes' })}</span></label>
-                        <label class="pv-choice"><input type="radio" name=${`q-${i}`} .checked=${this.answers[i]?.value === false} @change=${() => this.answer(i, { value: false })} /><span class="pv-choice__title">${msg('No', { id: 'common.no' })}</span></label>
-                      </div>
-                      ${q.type === 'diagnoses' && this.answers[i]?.value === true
-                        ? html`<wa-input
-                            label=${msg('Diagnosis codes', { id: 'policy.diagnosisCodes' })}
-                            hint=${msg('Separated by commas, e.g. ORA-OTIT', { id: 'policy.diagnosisHint' })}
-                            .value=${this.answers[i]!.diagnoses}
-                            @input=${(e: Event) => this.answer(i, { diagnoses: value(e) })}
-                          ></wa-input>`
-                        : nothing}
-                    </fieldset>`,
-                  )}
-                </div>
-              </section>`
-            : nothing}
-
-          <section class="pv-card" aria-labelledby="acceptance">
-            <div class="pv-card__head"><h2 class="pv-card__title" id="acceptance">${msg("The customer's acceptance", { id: 'policy.acceptance' })}</h2></div>
-            <div class="pv-card__body">
-              <div class="row">
-                <wa-select label=${msg('Channel', { id: 'claims.col.channel' })} value=${f.channel} @change=${(e: Event) => this.set({ channel: value(e) })}>
-                  ${CHANNELS.map((c) => html`<wa-option value=${c}>${channelLabelFor(c)}</wa-option>`)}
-                </wa-select>
-                <wa-input type="datetime-local" label=${msg('Accepted', { id: 'policy.acceptedAt' })} .value=${f.acceptedAt} @input=${(e: Event) => this.set({ acceptedAt: value(e) })}></wa-input>
-                <wa-input label=${msg('Reference (optional)', { id: 'policy.reference' })} hint=${msg('e.g. a call or a signing reference', { id: 'policy.referenceHint' })} .value=${f.reference} @input=${(e: Event) => this.set({ reference: value(e) })}></wa-input>
-              </div>
-              ${p?.content.documents?.length
-                ? html`<fieldset class="docs">
-                    <legend>${msg('Documents the customer was shown', { id: 'policy.documents' })}</legend>
-                    ${p.content.documents.map((d) => {
-                      const key = `${d.type}:${d.language}`;
-                      return html`<wa-checkbox
-                        ?checked=${f.documents.includes(key)}
-                        @change=${(e: Event) => this.set({ documents: (e.target as HTMLInputElement).checked ? [...f.documents, key] : f.documents.filter((x) => x !== key) })}
-                        >${documentLabel(d.type)} (${d.language})</wa-checkbox
-                      >`;
-                    })}
-                  </fieldset>`
-                : nothing}
-            </div>
-          </section>
+      <h1>${msg('New policy', { id: 'sales.title' })}</h1>
+      <ol class="steps" aria-label=${msg('Steps', { id: 'sales.steps' })}>
+        ${steps.map(
+          (s, i) => html`<li>
+            <button
+              type="button"
+              class=${i < at ? 'done' : ''}
+              aria-current=${i === at ? 'step' : nothing}
+              ?disabled=${i >= at || this.step === 'result'}
+              @click=${() => this.go(s)}
+            >
+              <span class="no">${i + 1}</span>${this.stepLabel(s)}
+            </button>
+          </li>`,
+        )}
+      </ol>
+      <div class="cols">
+        <div class="main">
+          ${this.body()}
+          ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((x) => html`<div>${problemLabel(x)}</div>`)}</wa-callout>` : nothing}
+          ${this.notice ? html`<wa-callout variant=${this.notice.variant} role="alert">${this.notice.text}</wa-callout>` : nothing}
+          ${this.step === 'result' ? nothing : this.navigation()}
         </div>
-
-        <div class="side">
-          <section class="pv-card pv-card--strong" aria-labelledby="price">
-            <div class="pv-card__head"><h2 class="pv-card__title" id="price">${msg('Price', { id: 'policy.price' })}</h2></div>
-            <div class="pv-card__body">
-              ${p && !p.content.tariffSeries
-                ? html`<p>${msg('This product has no tariff: give the premium for a term.', { id: 'policy.manualPremium' })}</p>
-                    <wa-input label=${msg('Premium per term', { id: 'policy.premiumPerTerm' })} inputmode="decimal" .value=${f.premium} @input=${(e: Event) => this.set({ premium: value(e) })}></wa-input>`
-                : html`<wa-button class="wide" appearance="outlined" ?loading=${this.busy === 'quote'} ?disabled=${!p} @click=${() => this.runQuote()}>${msg('Price indication', { id: 'policy.quote' })}</wa-button>
-                    ${this.quote
-                      ? html`<dl class="pv-dl" role="status" aria-label=${msg('Price', { id: 'policy.price' })}>
-                          <div class="pv-dl__row"><dt>${msg('Base price per year', { id: 'policy.basePremium' })}</dt><dd>${money(this.quote.price.basePremium)}</dd></div>
-                          ${lifePremiumOf(this.quote.price.breakdown) !== null
-                            ? html`<div class="pv-dl__row"><dt>${msg('Of which life cover per year, before price terms', { id: 'policy.lifePremium' })}</dt><dd>${money(lifePremiumOf(this.quote.price.breakdown)!)}</dd></div>`
-                            : nothing}
-                          <div class="pv-dl__row pv-dl__row--total"><dt>${msg('Premium per year', { id: 'policy.annualPremium' })}</dt><dd>${money(this.quote.price.annualPremium)}</dd></div>
-                          <div class="pv-dl__row"><dt>${msg('For this term', { id: 'policy.termPremium' })} (${this.quote.startDate} – ${this.quote.endDate})</dt><dd>${money(this.quote.price.termPremium)}</dd></div>
-                          ${this.quote.underwriting
-                            ? html`<div class="pv-dl__row"><dt>${msg('The answers would give', { id: 'policy.wouldGive' })}</dt><dd>${underwritingLabel(this.quote.underwriting.outcome)}</dd></div>`
-                            : nothing}
-                        </dl>`
-                      : nothing}`}
-              ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((x) => html`<div>${problemLabel(x)}</div>`)}</wa-callout>` : nothing}
-              ${this.notice ? html`<wa-callout variant=${this.notice.variant} role="alert">${this.notice.text}</wa-callout>` : nothing}
-              <wa-button class="wide" type="submit" variant="brand" ?loading=${this.busy === 'issue'}
-                >${p && needsApplication(p) ? msg('Send the application', { id: 'policy.submitApplication' }) : msg('Issue the policy', { id: 'policy.submitIssue' })}${this.quote
-                  ? ` · ${money(this.quote.price.annualPremium)} ${msg('per year', { id: 'policy.perYear' })}`
-                  : ''}</wa-button
-              >
-            </div>
-          </section>
-        </div>
-      </form>
+        ${this.step === 'result' ? nothing : html`<div class="side">${this.priceCard()}</div>`}
+      </div>
     `;
   }
 
-  private async runQuote() {
-    const p = this.product();
-    if (!p) return;
-    this.busy = 'quote';
-    const answered = answersBody(this.answers);
-    const { data, error } = await this.api.POST('/v1/quotes', { body: { ...quoteBody(this.form, p), ...(answered.length ? { answers: answered } : {}) } as never });
-    this.busy = '';
-    if (data) {
-      this.quote = data;
-      this.notice = null;
-    } else {
-      const e = (error ?? {}) as { title?: string; detail?: string };
-      this.notice = { variant: 'danger', text: e.detail ?? e.title ?? msg('Something went wrong.', { id: 'common.error' }) };
+  private stepLabel(s: Step) {
+    switch (s) {
+      case 'price':
+        return msg('Price', { id: 'policy.price' });
+      case 'customer':
+        return msg('Customer', { id: 'sales.customer' });
+      case 'animal':
+        return msg('Animal', { id: 'sales.animal' });
+      case 'health':
+        return msg('Health questions', { id: 'policy.health' });
+      case 'acceptance':
+        return msg('Information and acceptance', { id: 'sales.acceptance' });
+      case 'payment':
+        return msg('Payment', { id: 'sales.payment' });
+      case 'summary':
+        return msg('Summary', { id: 'sales.summary' });
+      case 'result':
+        return msg('Result', { id: 'sales.result' });
     }
   }
 
-  private async submit(e: Event) {
-    e.preventDefault();
+  private body() {
+    switch (this.step) {
+      case 'price':
+        return this.priceStep();
+      case 'customer':
+        return this.customerStep();
+      case 'animal':
+        return this.animalStep();
+      case 'health':
+        return this.healthStep();
+      case 'acceptance':
+        return this.acceptanceStep();
+      case 'payment':
+        return this.paymentStep();
+      case 'summary':
+        return this.summaryStep();
+      case 'result':
+        return this.resultStep();
+    }
+  }
+
+  private navigation() {
+    const summary = this.step === 'summary';
     const p = this.product();
-    const application = !!p && needsApplication(p);
-    this.shown = [...issueProblems(this.form, p, today(), nowLocal(), this.animal?.birthDate), ...(application ? answerProblems(this.answers) : [])];
+    return html`<div class="nav">
+      ${this.step === 'price' ? html`<span></span>` : html`<wa-button appearance="outlined" @click=${() => this.back()}>${msg('Back', { id: 'sales.back' })}</wa-button>`}
+      ${summary
+        ? html`<wa-button variant="brand" ?loading=${this.busy === 'issue'} @click=${() => this.submit()}
+            >${needsApplication(p) ? msg('Send the application', { id: 'policy.submitApplication' }) : msg('Issue the policy', { id: 'policy.submitIssue' })}</wa-button
+          >`
+        : html`<wa-button variant="brand" @click=${() => this.next()}>${msg('Continue', { id: 'sales.continue' })}</wa-button>`}
+    </div>`;
+  }
+
+  private money(m: number) {
+    return formatMoney(m, this.product()?.content.currency ?? 'SEK', getLocale());
+  }
+
+  // Step 1: the price, before anything is registered.
+  private priceStep() {
+    const x = this.prospect;
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    const setProspect = (patch: Partial<Prospect>) => {
+      this.prospect = { ...this.prospect, ...patch };
+      this.compared = null;
+    };
+    const breeds = (this.refs?.breeds ?? []).filter((b) => b.parent === x.species);
+    return html`
+      <section class="pv-card" aria-labelledby="about">
+        <div class="pv-card__head"><h2 class="pv-card__title" id="about">${msg('About the animal', { id: 'sales.about' })}</h2></div>
+        <div class="pv-card__body">
+          ${this.animal
+            ? html`<p>
+                <strong>${this.animal.name}</strong>, ${labelOf(this.refs?.species ?? [], this.animal.species)}${this.animal.breed ? `, ${labelOf(this.refs?.breeds ?? [], this.animal.breed)}` : ''},
+                ${msg('born', { id: 'sales.born' })} ${formatDate(this.animal.birthDate, getLocale())}
+              </p>`
+            : html`<p class="pv-note">${msg('Enough for a price. Nothing is stored until the customer accepts.', { id: 'sales.priceNote' })}</p>
+                <div class="row">
+                  <wa-select label=${msg('Species', { id: 'reference.species' })} value=${x.species} @change=${(e: Event) => setProspect({ species: value(e), breed: '' })}>
+                    ${(this.refs?.species ?? []).map((s) => html`<wa-option value=${s.code}>${s.label}</wa-option>`)}
+                  </wa-select>
+                  <wa-select label=${msg('Breed (optional)', { id: 'sales.breed' })} value=${x.breed} ?disabled=${!breeds.length} @change=${(e: Event) => setProspect({ breed: value(e) })}>
+                    ${breeds.map((b) => html`<wa-option value=${b.code}>${b.label}</wa-option>`)}
+                  </wa-select>
+                  <wa-input type="date" label=${msg('Date of birth', { id: 'party.birthDate' })} max=${today()} .value=${x.birthDate} @change=${(e: Event) => setProspect({ birthDate: value(e) })}></wa-input>
+                </div>`}
+          <div class="row">
+            ${this.holder
+              ? nothing
+              : html`<wa-input
+                  label=${msg('Postal code (optional)', { id: 'sales.postalCode' })}
+                  hint=${msg('Only for the price zone; not stored.', { id: 'sales.postalCodeHint' })}
+                  .value=${x.postalCode}
+                  @change=${(e: Event) => setProspect({ postalCode: value(e) })}
+                ></wa-input>`}
+            <wa-input type="date" label=${msg('Start date', { id: 'policy.start' })} min=${today()} .value=${this.form.startDate} @change=${(e: Event) => ((this.form = { ...this.form, startDate: value(e) }), (this.compared = null))}></wa-input>
+            ${this.animal || this.holder ? nothing : html`<wa-input label=${msg('Market', { id: 'claim.market' })} .value=${this.form.market} @change=${(e: Event) => ((this.form = { ...this.form, market: value(e).toUpperCase() }), (this.compared = null))}></wa-input>`}
+          </div>
+          <div><wa-button appearance="outlined" ?loading=${this.busy === 'compare'} @click=${() => this.compare()}>${msg('Show the prices', { id: 'sales.showPrices' })}</wa-button></div>
+        </div>
+      </section>
+
+      ${this.compared ? this.comparison() : nothing}
+      ${this.product() ? this.choices() : nothing}
+    `;
+  }
+
+  private comparison() {
+    const lang = getLocale();
+    return html`<section class="pv-card" aria-labelledby="compare">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="compare">${msg('Products on sale', { id: 'sales.products' })}</h2></div>
+      <div class="pv-card__body">
+        ${this.compared!.length
+          ? html`<div class="choices" role="radiogroup" aria-labelledby="compare">
+              ${this.compared!.map(({ product, quote, problem }) => {
+                const p = product as unknown as ProductLike;
+                const v = p.content.vetCare;
+                const limit = v.defaultAnnualLimit ?? v.annualLimits[0];
+                const deductible = v.deductibles.find((d) => d.code === (v.defaultDeductible ?? v.deductibles[0]?.code));
+                return html`<label class="pv-choice">
+                  <input type="radio" name="product" .checked=${this.form.productVersion === product.id} @change=${() => this.choose(product)} />
+                  <span>
+                  <span class="pv-choice__title">${product.name}</span>
+                  <span class="price">${quote ? `${this.money(quote.price.annualPremium)} ${msg('per year', { id: 'policy.perYear' })}` : problem ? '–' : msg('Premium given by hand', { id: 'sales.manualPrice' })}</span>
+                  <span class="pv-choice__desc">
+                    ${limit !== undefined ? html`${msg('Annual limit', { id: 'policy.annualLimit' })} ${this.money(limit)}<br />` : nothing}
+                    ${deductible ? html`${msg('Deductible', { id: 'policy.deductible' })} ${deductible.labels?.[lang] ?? deductible.labels?.en ?? deductible.code}<br />` : nothing}
+                    ${needsApplication(p) ? msg('With health questions', { id: 'sales.withQuestions' }) : msg('Without health questions', { id: 'sales.withoutQuestions' })}
+                    ${problem ? html`<br />${problem}` : nothing}
+                  </span>
+                  </span>
+                </label>`;
+              })}
+            </div>`
+          : html`<p>${msg('No product version is on sale for this animal on the start date.', { id: 'policy.noProduct' })}</p>`}
+      </div>
+    </section>`;
+  }
+
+  private choices() {
+    const p = this.product()!;
+    const f = this.form;
+    const lang = getLocale();
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    const birth = this.animal?.birthDate ?? (this.prospect.birthDate || undefined);
+    return html`<section class="pv-card" aria-labelledby="choices">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="choices">${msg('Choices', { id: 'sales.choices' })}</h2></div>
+      <div class="pv-card__body">
+        <div class="row">
+          <wa-select label=${msg('Annual limit', { id: 'policy.annualLimit' })} value=${String(f.annualLimit ?? '')} @change=${(e: Event) => this.set({ annualLimit: Number(value(e)) })}>
+            ${p.content.vetCare.annualLimits.map((l) => html`<wa-option value=${String(l)}>${this.money(l)}</wa-option>`)}
+          </wa-select>
+          <wa-select label=${msg('Deductible', { id: 'policy.deductible' })} value=${f.deductible} @change=${(e: Event) => this.set({ deductible: value(e) })}>
+            ${p.content.vetCare.deductibles.map((d) => html`<wa-option value=${d.code}>${d.labels?.[lang] ?? d.labels?.en ?? d.code}</wa-option>`)}
+          </wa-select>
+          ${p.content.life
+            ? html`<wa-select
+                label=${msg('Life cover', { id: 'policy.life' })}
+                value=${f.lifeSum === null ? 'none' : String(f.lifeSum)}
+                ?disabled=${!lifeOpen(p, birth, f.startDate)}
+                hint=${lifeOpen(p, birth, f.startDate) ? nothing : msg('The animal is older than the product allows for life cover.', { id: 'policy.lifeTooOld' })}
+                @change=${(e: Event) => this.set({ lifeSum: value(e) === 'none' ? null : Number(value(e)) })}
+              >
+                <wa-option value="none">${msg('None', { id: 'policy.lifeNone' })}</wa-option>
+                ${p.content.life.sums.map((l) => html`<wa-option value=${String(l)}>${this.money(l)}</wa-option>`)}
+              </wa-select>`
+            : nothing}
+          <wa-input label=${msg('Campaign code (optional)', { id: 'policy.campaign' })} .value=${f.campaignCode} @change=${(e: Event) => this.set({ campaignCode: value(e) })}></wa-input>
+        </div>
+        ${p.content.tariffSeries
+          ? nothing
+          : html`<p>${msg('This product has no tariff: give the premium for a term.', { id: 'policy.manualPremium' })}</p>
+              <wa-input label=${msg('Premium per term', { id: 'policy.premiumPerTerm' })} inputmode="decimal" .value=${f.premium} @input=${(e: Event) => this.set({ premium: value(e) }, false)}></wa-input>`}
+        ${needsApplication(p)
+          ? html`<p class="pv-note">${msg('This product has health questions: the answers go with an application, which may be referred to an underwriter.', { id: 'policy.needsApplicationNote' })}</p>`
+          : nothing}
+        ${f.startDate > latestStart(p, today()) ? html`<p class="pv-note">${problemLabel('policy.startTooFar')}</p>` : nothing}
+      </div>
+    </section>`;
+  }
+
+  /** The price as it stands, beside every step. */
+  private priceCard() {
+    const p = this.product();
+    const q = this.quote;
+    return html`<section class="pv-card pv-card--strong" aria-labelledby="price">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="price">${p ? (this.products.find((x) => x.id === p.id)?.name ?? p.id) : msg('Price', { id: 'policy.price' })}</h2></div>
+      <div class="pv-card__body">
+        ${!p
+          ? html`<p>${msg('Choose a product to see its price.', { id: 'sales.choosePrice' })}</p>`
+          : !p.content.tariffSeries
+            ? html`<p>${this.form.premium ? `${this.form.premium} ${p.content.currency} ${msg('per term', { id: 'sales.perTerm' })}` : msg('Premium given by hand', { id: 'sales.manualPrice' })}</p>`
+            : q
+              ? html`<dl class="pv-dl" role="status" aria-label=${msg('Price', { id: 'policy.price' })}>
+                  <div class="pv-dl__row"><dt>${msg('Base price per year', { id: 'policy.basePremium' })}</dt><dd>${this.money(q.price.basePremium)}</dd></div>
+                  ${lifePremiumOf(q.price.breakdown) !== null
+                    ? html`<div class="pv-dl__row"><dt>${msg('Of which life cover per year, before price terms', { id: 'policy.lifePremium' })}</dt><dd>${this.money(lifePremiumOf(q.price.breakdown)!)}</dd></div>`
+                    : nothing}
+                  <div class="pv-dl__row pv-dl__row--total"><dt>${msg('Premium per year', { id: 'policy.annualPremium' })}</dt><dd>${this.money(q.price.annualPremium)}</dd></div>
+                  <div class="pv-dl__row"><dt>${msg('For this term', { id: 'policy.termPremium' })} (${q.startDate} – ${q.endDate})</dt><dd>${this.money(q.price.termPremium)}</dd></div>
+                  ${q.underwriting ? html`<div class="pv-dl__row"><dt>${msg('The answers would give', { id: 'policy.wouldGive' })}</dt><dd>${underwritingLabel(q.underwriting.outcome)}</dd></div>` : nothing}
+                </dl>`
+              : html`<p>–</p>`}
+        ${this.form.animalId ? nothing : html`<p class="pv-note">${msg('A price indication: the price is counted again for the customer and the animal before the policy is issued.', { id: 'sales.indicationNote' })}</p>`}
+      </div>
+    </section>`;
+  }
+
+  // Step 2: the customer, found or registered.
+  private customerStep() {
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    if (this.holder) {
+      const status = partyStatus(this.holder, today());
+      return html`<section class="pv-card pv-card--strong" aria-labelledby="customer">
+        <div class="pv-card__head"><h2 class="pv-card__title" id="customer">${displayName(this.holder)}</h2><span class="pv-card__meta pv-mono">${this.holder.id}</span></div>
+        <div class="pv-card__body">
+          <p>${[this.holder.email, this.holder.phone, this.holder.address ? `${this.holder.address.street}, ${this.holder.address.postalCode} ${this.holder.address.city}` : ''].filter(Boolean).join(' · ') || '–'}</p>
+          ${status !== 'active' ? html`<wa-callout variant="danger">${problemLabel('sales.holderBlocked')}</wa-callout>` : nothing}
+          <div><wa-button appearance="outlined" size="small" @click=${() => this.clearHolder()}>${msg('Another customer', { id: 'sales.otherCustomer' })}</wa-button></div>
+        </div>
+      </section>`;
+    }
+    if (this.newParty) return this.newPartyForm();
+    return html`<section class="pv-card" aria-labelledby="find">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="find">${msg('Find the customer', { id: 'sales.findCustomer' })}</h2></div>
+      <form class="pv-card__body" @submit=${(e: Event) => (e.preventDefault(), void this.findParty())}>
+        <div class="row">
+          <wa-select label=${msg('Search by', { id: 'sales.searchBy' })} value=${this.search.type} @change=${(e: Event) => (this.search = { ...this.search, type: value(e) as 'personal-number' | 'text' })}>
+            <wa-option value="personal-number">${msg('Personal number', { id: 'party.personalNumber' })}</wa-option>
+            <wa-option value="text">${msg('Name or email', { id: 'sales.nameOrEmail' })}</wa-option>
+          </wa-select>
+          <wa-input label=${msg('Search', { id: 'sales.search' })} autocomplete="off" .value=${this.search.value} @input=${(e: Event) => (this.search = { ...this.search, value: value(e) })}></wa-input>
+        </div>
+        <div class="actions">
+          <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'find'}>${msg('Search', { id: 'sales.search' })}</wa-button>
+          <wa-button appearance="plain" @click=${() => this.startParty()}>${msg('New customer', { id: 'sales.newCustomer' })}</wa-button>
+        </div>
+        ${this.found
+          ? this.found.length
+            ? html`<div class="choices">
+                ${this.found.map(
+                  (p) => html`<button type="button" class="pv-choice" @click=${() => this.chooseHolder(p.id)}>
+<span><span class="pv-choice__title">${displayName(p)}</span>
+                    <span class="pv-choice__desc">${[p.address?.city, p.email].filter(Boolean).join(' · ')}<br /><span class="pv-mono">${p.id}</span></span></span>
+                  </button>`,
+                )}
+              </div>`
+            : html`<p>${msg('No customer found. Register the customer instead.', { id: 'sales.noneFound' })}</p>`
+          : nothing}
+      </form>
+    </section>`;
+  }
+
+  private startParty() {
+    const form = { ...emptyParty(this.form.market), ...(this.prospect.postalCode ? { postalCode: this.prospect.postalCode } : {}) };
+    const identifier: IdentifierForm = { type: 'personal-number', country: this.form.market, value: this.search.type === 'personal-number' ? this.search.value : '' };
+    this.newParty = { form, identifier };
+  }
+
+  private newPartyForm() {
+    const np = this.newParty!;
+    const set = (patch: Partial<PartyForm>) => {
+      this.newParty = { ...np, form: { ...np.form, ...patch } };
+      this.keys.done('party');
+    };
+    return html`<section class="pv-card" aria-labelledby="register-party">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="register-party">${msg('New customer', { id: 'sales.newCustomer' })}</h2></div>
+      <div class="pv-card__body">
+        ${partyFields(np.form, set, { fixed: false })}
+        <div class="row">
+          <wa-input
+            label=${msg('Personal number', { id: 'party.personalNumber' })}
+            autocomplete="off"
+            .value=${np.identifier.value}
+            @input=${(e: Event) => (this.newParty = { ...np, identifier: { ...np.identifier, type: np.form.kind === 'person' ? 'personal-number' : 'organization-number', country: np.form.market, value: (e.target as HTMLInputElement).value } })}
+          ></wa-input>
+        </div>
+        <div class="actions">
+          <wa-button variant="brand" ?loading=${this.busy === 'party'} @click=${() => this.registerParty()}>${msg('Register the customer', { id: 'sales.registerCustomer' })}</wa-button>
+          <wa-button appearance="plain" @click=${() => (this.newParty = null)}>${msg('Cancel', { id: 'common.cancel' })}</wa-button>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  private clearHolder() {
+    this.holder = null;
+    this.holderAnimals = [];
+    this.form = { ...this.form, policyholderPartyId: '' };
+    void this.requote();
+  }
+
+  private async findParty() {
+    const v = this.search.value.trim();
+    if (!v) return;
+    this.busy = 'find';
+    const body = this.search.type === 'text' ? { text: v } : { type: 'personal-number' as const, country: this.form.market, value: v };
+    const { data, error } = await this.api.POST('/v1/parties/searches', { body: body as never });
+    this.busy = '';
+    this.found = (data?.items ?? []) as PartyRecord[];
+    this.notice = error ? { variant: 'danger', text: (error as { title?: string }).title ?? msg('Something went wrong.', { id: 'common.error' }) } : null;
+  }
+
+  private async registerParty() {
+    const np = this.newParty!;
+    this.shown = partyProblems(np.form);
+    if (this.shown.length) return;
+    this.busy = 'party';
+    let created: { id: string } | undefined;
+    const { ok, notice } = await act(
+      async () => {
+        const r = await this.api.POST('/v1/parties', {
+          params: { header: { 'Idempotency-Key': this.keys.for('party') } },
+          body: registerBody(np.form, np.identifier.value.trim() ? np.identifier : null) as never,
+        });
+        created = r.data;
+        return r;
+      },
+      () => ({ variant: 'success', text: msg('The customer is registered.', { id: 'sales.customerRegistered' }) }),
+    );
+    this.busy = '';
+    this.notice = notice;
+    if (ok && created) {
+      this.keys.done('party');
+      await this.chooseHolder(created.id);
+    }
+  }
+
+  // Step 3: the animal, chosen among the customer's or registered.
+  private animalStep() {
+    const species = this.animal?.species ?? this.prospect.species;
+    const insured = this.animal ? insuredFrom(this.animalPolicies, this.form.startDate) : null;
+    if (this.newAnimal) return this.newAnimalForm();
+    const theirs = this.holderAnimals.filter((a) => !species || a.species === species);
+    return html`<section class="pv-card" aria-labelledby="animal">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="animal">${msg("The customer's animals", { id: 'sales.theirAnimals' })}</h2></div>
+      <div class="pv-card__body">
+        ${theirs.length
+          ? html`<div class="choices" role="radiogroup" aria-labelledby="animal">
+              ${theirs.map(
+                (a) => html`<label class="pv-choice">
+                  <input type="radio" name="animal" .checked=${this.form.animalId === a.id} @change=${() => this.chooseAnimal(a.id)} />
+<span><span class="pv-choice__title">${a.name}</span>
+                  <span class="pv-choice__desc">${labelOf(this.refs?.species ?? [], a.species)}, ${msg('born', { id: 'sales.born' })} ${formatDate(a.birthDate, getLocale())}<br /><span class="pv-mono">${a.id}</span></span></span>
+                </label>`,
+              )}
+            </div>`
+          : html`<p>${msg('The customer has no animal of this species yet.', { id: 'sales.noAnimal' })}</p>`}
+        ${this.animal && !theirs.some((a) => a.id === this.animal!.id)
+          ? html`<p><strong>${this.animal.name}</strong> <span class="pv-mono">${this.animal.id}</span></p>`
+          : nothing}
+        ${insured
+          ? html`<p class="pv-note" role="status">
+              ${msg('The animal is insured already by', { id: 'policy.insuredBy' })} <span class="pv-mono">${insured.policyId}</span>.
+              ${msg('A new policy may start on', { id: 'policy.freeFrom' })} ${formatDate(insured.freeFrom, getLocale())}.
+            </p>`
+          : nothing}
+        <div><wa-button appearance="outlined" size="small" @click=${() => this.startAnimal()}>${msg('Register a new animal', { id: 'sales.newAnimal' })}</wa-button></div>
+      </div>
+    </section>`;
+  }
+
+  private startAnimal() {
+    const x = this.prospect;
+    this.newAnimal = { ...emptyAnimal(today(), this.form.policyholderPartyId, this.form.market), species: x.species, breed: x.breed, birthDate: x.birthDate };
+  }
+
+  private newAnimalForm() {
+    const set = (patch: Partial<AnimalForm>) => {
+      this.newAnimal = { ...this.newAnimal!, ...patch };
+      this.keys.done('animal');
+    };
+    return html`<section class="pv-card" aria-labelledby="register-animal">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="register-animal">${msg('Register a new animal', { id: 'sales.newAnimal' })}</h2></div>
+      <div class="pv-card__body">
+        ${animalFields(this.newAnimal!, this.refs, set, { correcting: false })}
+        <div class="row">
+          <wa-input label=${msg('Microchip (optional)', { id: 'animal.chipOptional' })} hint=${msg('15 digits', { id: 'animal.chipHint' })} .value=${this.newAnimal!.microchip} @input=${(e: Event) => set({ microchip: (e.target as HTMLInputElement).value })}></wa-input>
+        </div>
+        <div class="actions">
+          <wa-button variant="brand" ?loading=${this.busy === 'animal'} @click=${() => this.registerAnimal()}>${msg('Register the animal', { id: 'animal.submitRegister' })}</wa-button>
+          <wa-button appearance="plain" @click=${() => (this.newAnimal = null)}>${msg('Cancel', { id: 'common.cancel' })}</wa-button>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  private async registerAnimal() {
+    const a = this.newAnimal!;
+    this.shown = animalProblems(a, today());
+    if (this.shown.length) return;
+    this.busy = 'animal';
+    let created: { id: string } | undefined;
+    const { ok, notice } = await act(
+      async () => {
+        const r = await this.api.POST('/v1/animals', { params: { header: { 'Idempotency-Key': this.keys.for('animal') } }, body: registerAnimalBody(a) as never });
+        created = r.data;
+        return r;
+      },
+      () => ({ variant: 'success', text: msg('The animal is registered.', { id: 'animal.registered' }) }),
+    );
+    this.busy = '';
+    this.notice = notice;
+    if (ok && created) {
+      this.keys.done('animal');
+      await this.chooseHolder(this.form.policyholderPartyId);
+      await this.chooseAnimal(created.id);
+    }
+  }
+
+  // Step 4: the health questions, read aloud.
+  private healthStep() {
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    const answer = (i: number, patch: Partial<AnswerForm>) => {
+      this.answers = this.answers.map((a, j) => (j === i ? { ...a, ...patch } : a));
+      this.keys.done('issue');
+      void this.requote();
+    };
+    return html`<section class="pv-card" aria-labelledby="health">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="health">${msg('Health questions', { id: 'policy.health' })}</h2></div>
+      <div class="pv-card__body">
+        <p class="pv-note">${msg('Read each question to the customer as it stands.', { id: 'sales.readQuestions' })}</p>
+        ${this.questions.map(
+          (q, i) => html`<fieldset>
+            <legend>${q.label ?? q.id}</legend>
+            <div class="row">
+              <label class="pv-choice"><input type="radio" name=${`q-${i}`} .checked=${this.answers[i]?.value === true} @change=${() => answer(i, { value: true })} /><span class="pv-choice__title">${msg('Yes', { id: 'common.yes' })}</span></label>
+              <label class="pv-choice"><input type="radio" name=${`q-${i}`} .checked=${this.answers[i]?.value === false} @change=${() => answer(i, { value: false })} /><span class="pv-choice__title">${msg('No', { id: 'common.no' })}</span></label>
+            </div>
+            ${q.type === 'diagnoses' && this.answers[i]?.value === true
+              ? html`<wa-input
+                  label=${msg('Diagnosis codes', { id: 'policy.diagnosisCodes' })}
+                  hint=${msg('Separated by commas, e.g. ORA-OTIT', { id: 'policy.diagnosisHint' })}
+                  .value=${this.answers[i]!.diagnoses}
+                  @change=${(e: Event) => answer(i, { diagnoses: value(e) })}
+                ></wa-input>`
+              : nothing}
+          </fieldset>`,
+        )}
+      </div>
+    </section>`;
+  }
+
+  // Step 5: what the customer was given, and how they accepted.
+  private acceptanceStep() {
+    const f = this.form;
+    const p = this.product();
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    return html`<section class="pv-card" aria-labelledby="acceptance">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="acceptance">${msg('Information and acceptance', { id: 'sales.acceptance' })}</h2></div>
+      <div class="pv-card__body">
+        ${p?.content.documents?.length
+          ? html`<fieldset>
+              <legend>${msg('Documents the customer was shown', { id: 'policy.documents' })}</legend>
+              <p class="pv-note">${msg('The terms and the pre-contract information reach the customer before they accept, e.g. by email during the call.', { id: 'sales.documentsNote' })}</p>
+              ${p.content.documents.map((d) => {
+                const key = `${d.type}:${d.language}`;
+                return html`<wa-checkbox
+                  ?checked=${f.documents.includes(key)}
+                  @change=${(e: Event) => this.set({ documents: (e.target as HTMLInputElement).checked ? [...f.documents, key] : f.documents.filter((x) => x !== key) }, false)}
+                  >${documentLabel(d.type)} (${d.language})</wa-checkbox
+                >`;
+              })}
+            </fieldset>`
+          : nothing}
+        <div class="row">
+          <wa-select label=${msg('Channel', { id: 'claims.col.channel' })} value=${f.channel} @change=${(e: Event) => this.set({ channel: value(e) }, false)}>
+            ${CHANNELS.map((c) => html`<wa-option value=${c}>${channelLabelFor(c)}</wa-option>`)}
+          </wa-select>
+          <wa-input type="datetime-local" label=${msg('Accepted', { id: 'policy.acceptedAt' })} .value=${f.acceptedAt} @input=${(e: Event) => this.set({ acceptedAt: value(e) }, false)}></wa-input>
+          <wa-input label=${msg('Reference (optional)', { id: 'policy.reference' })} hint=${msg('e.g. a call or a signing reference', { id: 'policy.referenceHint' })} .value=${f.reference} @input=${(e: Event) => this.set({ reference: value(e) }, false)}></wa-input>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  // Step 6: how often the customer pays.
+  private paymentStep() {
+    const p = this.product();
+    const intervals = p ? paymentIntervalsOf(p) : ['year'];
+    return html`<section class="pv-card" aria-labelledby="payment">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="payment">${msg('Payment', { id: 'sales.payment' })}</h2></div>
+      <div class="pv-card__body">
+        <div class="choices" role="radiogroup" aria-labelledby="payment">
+          ${intervals.map(
+            (i) => html`<label class="pv-choice">
+              <input type="radio" name="interval" .checked=${this.form.paymentInterval === i} @change=${() => this.set({ paymentInterval: i }, false)} />
+              <span class="pv-choice__title">${paymentIntervalLabel(i)}</span>
+            </label>`,
+          )}
+        </div>
+        <p class="pv-note">${msg('The customer pays by invoice. Direct debit is added afterwards on the payer account, once the customer has signed a mandate.', { id: 'sales.paymentNote' })}</p>
+      </div>
+    </section>`;
+  }
+
+  // Step 7: everything that is issued, to read aloud.
+  private summaryStep() {
+    const f = this.form;
+    const p = this.product();
+    const q = this.quote;
+    const lang = getLocale();
+    const deductible = p?.content.vetCare.deductibles.find((d) => d.code === f.deductible);
+    const row = (dt: string, dd: unknown) => html`<div class="pv-dl__row"><dt>${dt}</dt><dd>${dd}</dd></div>`;
+    const docs = (p?.content.documents ?? []).filter((d) => f.documents.includes(`${d.type}:${d.language}`));
+    return html`<section class="pv-card pv-card--strong" aria-labelledby="summary">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="summary">${msg('Read this to the customer', { id: 'sales.readAloud' })}</h2></div>
+      <div class="pv-card__body read">
+        ${priceChanged(this.indication, q?.price.annualPremium ?? null)
+          ? html`<wa-callout variant="warning" role="status"
+              >${msg('The price differs from the indication', { id: 'sales.priceChanged' })}: ${this.money(this.indication!)} → ${this.money(q!.price.annualPremium)}
+              ${msg('per year', { id: 'policy.perYear' })}. ${msg('Tell the customer before issuing.', { id: 'sales.tellCustomer' })}</wa-callout
+            >`
+          : nothing}
+        <dl class="pv-dl">
+          ${row(msg('Customer', { id: 'sales.customer' }), displayName(this.holder))}
+          ${row(msg('Animal', { id: 'sales.animal' }), this.animal ? `${this.animal.name}, ${labelOf(this.refs?.species ?? [], this.animal.species)}` : '–')}
+          ${row(msg('Product', { id: 'policy.product' }), this.products.find((x) => x.id === f.productVersion)?.name ?? f.productVersion)}
+          ${row(msg('Period', { id: 'sales.period' }), q ? `${formatDate(q.startDate, lang)} – ${formatDate(q.endDate, lang)}` : formatDate(f.startDate, lang))}
+          ${f.annualLimit !== null ? row(msg('Annual limit', { id: 'policy.annualLimit' }), this.money(f.annualLimit)) : nothing}
+          ${deductible ? row(msg('Deductible', { id: 'policy.deductible' }), deductible.labels?.[lang] ?? deductible.labels?.en ?? deductible.code) : nothing}
+          ${p?.content.life ? row(msg('Life cover', { id: 'policy.life' }), f.lifeSum === null ? msg('None', { id: 'policy.lifeNone' }) : this.money(f.lifeSum)) : nothing}
+          ${f.campaignCode.trim() ? row(msg('Campaign code', { id: 'sales.campaign' }), f.campaignCode.trim().toUpperCase()) : nothing}
+          ${row(msg('Pays', { id: 'policy.paymentInterval' }), paymentIntervalLabel(f.paymentInterval || 'year'))}
+          ${q?.underwriting ? row(msg('The answers would give', { id: 'policy.wouldGive' }), underwritingLabel(q.underwriting.outcome)) : nothing}
+          ${row(msg('Accepted', { id: 'policy.acceptedAt' }), `${channelLabelFor(f.channel)}, ${f.acceptedAt.replace('T', ' ')}`)}
+          ${docs.length ? row(msg('Documents the customer was shown', { id: 'policy.documents' }), docs.map((d) => documentLabel(d.type)).join(', ')) : nothing}
+          ${q
+            ? html`<div class="pv-dl__row pv-dl__row--total"><dt>${msg('Premium per year', { id: 'policy.annualPremium' })}</dt><dd>${this.money(q.price.annualPremium)}</dd></div>
+                ${row(msg('For this term', { id: 'policy.termPremium' }), this.money(q.price.termPremium))}`
+            : p && !p.content.tariffSeries
+              ? row(msg('Premium per term', { id: 'policy.premiumPerTerm' }), `${f.premium} ${p.content.currency}`)
+              : nothing}
+        </dl>
+        ${needsApplication(p)
+          ? html`<p class="pv-note">${msg('The answers go with an application. It may be accepted at once, referred to an underwriter or declined.', { id: 'sales.applicationNote' })}</p>`
+          : nothing}
+      </div>
+    </section>`;
+  }
+
+  // Step 8: what became of it.
+  private resultStep() {
+    const link = (path: string, text: string) => html`<a href=${path} @click=${(e: Event) => (e.preventDefault(), navigate(path))} class="pv-mono">${text}</a>`;
+    const a = this.application;
+    const policyId = this.policyId || a?.policyId || a?.decision?.policyId || '';
+    let title: string;
+    let text: unknown;
+    if (!a) {
+      title = msg('The policy is issued.', { id: 'policy.issued' });
+      text = html`${msg('Policy', { id: 'claims.col.policy' })}: ${link(`/policies/${encodeURIComponent(policyId)}`, policyId)}. ${msg('The customer gets the policy letter.', { id: 'sales.letter' })}`;
+    } else if (a.status === 'accepted') {
+      title = msg('The application is accepted, and the policy is issued.', { id: 'sales.accepted' });
+      text = html`${msg('Policy', { id: 'claims.col.policy' })}: ${policyId ? link(`/policies/${encodeURIComponent(policyId)}`, policyId) : '–'}. ${msg('The customer gets the policy letter.', { id: 'sales.letter' })}`;
+    } else if (a.status === 'referred') {
+      title = msg('The application waits for an underwriter.', { id: 'sales.referred' });
+      text = html`${msg('Tell the customer that they get an answer by', { id: 'sales.answerBy' })} ${a.deadline ? formatDate(a.deadline, getLocale()) : '–'}.
+        ${link(`/applications/${encodeURIComponent(a.id)}`, a.id)}`;
+    } else {
+      title = msg('The application is declined.', { id: 'sales.declined' });
+      text = html`${msg('The customer gets a letter with the reasons and how to have the decision reviewed.', { id: 'sales.declinedNote' })} ${link(`/applications/${encodeURIComponent(a.id)}`, a.id)}`;
+    }
+    return html`<section class="pv-card pv-card--strong" aria-labelledby="result" role="status">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="result">${title}</h2></div>
+      <div class="pv-card__body">
+        <p>${text}</p>
+        <div><wa-button appearance="outlined" @click=${() => this.restart()}>${msg('Another new policy', { id: 'sales.again' })}</wa-button></div>
+      </div>
+    </section>`;
+  }
+
+  private restart() {
+    history.replaceState(null, '', '/policies/new');
+    this.step = 'price';
+    this.form = emptyIssue(today(), nowLocal());
+    this.prospect = emptyProspect();
+    this.products = [];
+    this.compared = null;
+    this.quote = null;
+    this.indication = null;
+    this.holder = null;
+    this.found = null;
+    this.animal = null;
+    this.holderAnimals = [];
+    this.animalPolicies = [];
+    this.questions = [];
+    this.answers = [];
+    this.application = null;
+    this.policyId = '';
+    this.notice = null;
+    this.keys = new IdempotencyKeys();
+  }
+
+  private async submit() {
+    const p = this.product();
+    this.shown = stepProblems('summary', this.state(), today(), nowLocal());
     if (this.shown.length || !p) return;
+    const application = needsApplication(p);
     this.busy = 'issue';
     let created: { id: string } | undefined;
     const { ok, notice } = await act(
@@ -438,13 +1080,17 @@ export class PolicyIssue extends LitElement {
       () => ({ variant: 'success', text: msg('The policy is issued.', { id: 'policy.issued' }) }),
     );
     this.busy = '';
-    if (ok && created) {
-      this.keys.done('issue');
-      // An application opens its page: accepted, referred to an underwriter, or declined.
-      navigate(application ? `/applications/${encodeURIComponent(created.id)}` : `/policies/${encodeURIComponent(created.id)}`);
+    if (!ok || !created) {
+      this.notice = notice;
       return;
     }
-    this.notice = notice;
+    this.keys.done('issue');
+    if (application) {
+      const { data } = await this.api.GET('/v1/applications/{applicationId}', { params: { path: { applicationId: created.id } } });
+      this.application = (data as Application | undefined) ?? ({ id: created.id, status: 'referred' } as Application);
+    } else this.policyId = created.id;
+    this.notice = null;
+    this.step = 'result';
   }
 }
 

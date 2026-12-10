@@ -266,6 +266,18 @@ export function problemLabel(id: string): string {
       return msg('A claim cannot duplicate itself.', { id: 'close.notItself' });
     case 'decide.needReason':
       return msg('Write a reason.', { id: 'decide.needReason' });
+    case 'sales.needCustomer':
+      return msg('Find the customer or register them.', { id: 'sales.needCustomer' });
+    case 'sales.holderBlocked':
+      return msg('The customer is restricted, anonymized or ended, and cannot take a policy.', { id: 'sales.holderBlocked' });
+    case 'sales.needAnimal':
+      return msg('Choose the animal or register it.', { id: 'sales.needAnimal' });
+    case 'sales.speciesNotSold':
+      return msg('The product is not sold for this species. Go back to the price and choose another.', { id: 'sales.speciesNotSold' });
+    case 'sales.insured':
+      return msg('The animal is insured already on the start date. Go back to the price and choose a later start date.', { id: 'sales.insured' });
+    case 'sales.needInterval':
+      return msg('Choose how often the customer pays.', { id: 'sales.needInterval' });
     case 'policy.needAnimal':
       return msg('Give the animal as an animal id, e.g. ani_doris.', { id: 'policy.needAnimal' });
     case 'policy.needHolder':

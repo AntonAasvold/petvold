@@ -1,3 +1,4 @@
+import { emptyProspect, salesQuoteBody } from '../src/sales-logic.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -14,7 +15,6 @@ import {
   lifeOpen,
   lifePremiumOf,
   lifeSharesText,
-  quoteBody,
   needsApplication,
   reversibleCancellation,
   withProductDefaults,
@@ -135,7 +135,7 @@ test('life cover is chosen up to the entry age and goes with the quote and the p
   assert.deepEqual([lifeOpen(life, '2020-11-19', today), lifeOpen(life, '2019-11-19', today), lifeOpen(life, undefined, today), lifeOpen(priced, undefined, today)], [true, false, true, false]);
   const f = { ...withProductDefaults(emptyIssue(today, now, { animalId: 'ani_bosse', holder: 'pty_owner001' }), life), lifeSum: 2_000_000 };
   assert.deepEqual(issueBody(f, life).life, { sum: 2_000_000 });
-  assert.deepEqual(quoteBody(f, life).life, { sum: 2_000_000 });
+  assert.deepEqual(salesQuoteBody(f, life, emptyProspect()).life, { sum: 2_000_000 });
   assert.equal('life' in issueBody({ ...f, lifeSum: null }, life), false);
   assert.deepEqual(issueProblems(f, life, today, now, '2019-11-19'), ['policy.lifeTooOld']);
   assert.equal(lifePremiumOf([{ code: 'base', amount: 300_000 }, { code: 'rounding', amount: 300_100 }, { code: 'life', amount: 330_100 }]), 30_000);
