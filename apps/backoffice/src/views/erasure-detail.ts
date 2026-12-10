@@ -116,7 +116,7 @@ export class ErasureDetail extends LitElement {
 
   render() {
     const crumbs = html`<nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
-      <a href="/erasures" @click=${(e: Event) => (e.preventDefault(), navigate('/erasures'))}>${msg('Erasure', { id: 'nav.erasures' })}</a>
+      <a href="/erasures" @click=${(e: Event) => (e.preventDefault(), navigate('/erasures'))}>${msg('Data erasure', { id: 'nav.erasures' })}</a>
       <span aria-hidden="true">/</span><span aria-current="page">${this.requestId}</span>
     </nav>`;
     if (this.problem) return html`${crumbs}<wa-callout variant="neutral">${msg('Does not exist, or lies outside what you may see.', { id: 'common.notFound' })}</wa-callout>`;

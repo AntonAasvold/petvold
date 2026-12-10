@@ -125,7 +125,7 @@ En tariffversion skapas med `POST /v1/rule-sets/{serie}/versions` och `calculati
 
 Faktorer anges i baspunkter, där 10 000 betyder 1,0.
 
-**I back office** redigeras en tariff och prisvillkor i ett formulär under **Regeluppsättningar**, med samma livscykel som andra regler. Formuläret visar belopp i kronor, faktorer som decimaltal och rabatter i procent, och tabellerna en rad per post. Exempel ur exempeltariffen:
+**I back office** redigeras en tariff och prisvillkor i ett formulär under **Regler och tariffer**, med samma livscykel som andra regler. Formuläret visar belopp i kronor, faktorer som decimaltal och rabatter i procent, och tabellerna en rad per post. Exempel ur exempeltariffen:
 
 ```
 Grundpremier per år:   dog; 30000; 2400

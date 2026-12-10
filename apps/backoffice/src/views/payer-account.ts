@@ -265,7 +265,7 @@ export class PayerAccountView extends LitElement {
       (key) => this.api.POST('/v1/invoices/{invoiceId}/credit-notes', { params: { path: { invoiceId: inv.id }, header: { 'Idempotency-Key': key } }, body: creditBody(this.credit, inv.currency) }),
       (status) =>
         status === 202
-          ? msg('Above your limit: it is a proposal for someone else to approve, under Money.', { id: 'account.proposed' })
+          ? msg('Above your limit: it is a proposal for someone else to approve, under Payments.', { id: 'account.proposed' })
           : msg('Done. The credit note is made.', { id: 'account.credited' }),
     );
     if (ok) this.credit = { kind: this.credit.kind, amount: '', reason: '' };
@@ -429,7 +429,7 @@ export class PayerAccountView extends LitElement {
     const a = this.account;
     const party = a?.partyId;
     const crumbs = html`<nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
-      <a href="/parties" @click=${(e: Event) => (e.preventDefault(), navigate('/parties'))}>${msg('Parties', { id: 'nav.parties' })}</a>
+      <a href="/parties" @click=${(e: Event) => (e.preventDefault(), navigate('/parties'))}>${msg('Customers', { id: 'nav.parties' })}</a>
       ${party
         ? html`<span aria-hidden="true">/</span><a href="/parties/${party}" @click=${(e: Event) => (e.preventDefault(), navigate(`/parties/${encodeURIComponent(party)}`))}>${party}</a>`
         : nothing}

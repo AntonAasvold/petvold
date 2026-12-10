@@ -7,7 +7,7 @@ Appen ligger i `apps/backoffice` (ADR 0035). Den är byggd med Lit 3, Web Awesom
 | Fil | Gör |
 | --- | --- |
 | `src/main.ts` | Laddar Web Awesomes stilar och ikoner, väljer språk och session, och startar `<pv-app>` |
-| `src/components/app-shell.ts` | `<pv-app>`: inloggning, `GET /v1/me`, toppraden och menyn enligt designsystemet, routing och menyns räknare |
+| `src/components/app-shell.ts` | `<pv-app>`: inloggning, `GET /v1/me`, toppraden och menyn enligt designsystemet med grupprubriker och Ny försäkring, routing och menyns räknare |
 | `src/styles/pv-components.ts` | `design/components.css` som en Lit-stilmall (`?inline` och `unsafeCSS`), så att en komponent kan använda `pv-`-klasserna i sin shadow DOM. Filen i `design/` är den enda källan. |
 | `src/components/data-grid.ts` | `<pv-data-grid>`: tabellen under varje lista |
 | `src/views/` | En vy per sida: `login-view`, `claims-queue` och `claim-detail`. `labels.ts` översätter koder. |

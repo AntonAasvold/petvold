@@ -80,7 +80,7 @@ export class PartiesView extends LitElement {
     const mayWrite = !!this.me?.permissions.includes('parties:write');
     return html`
       <div class="head">
-        <h1>${msg('Parties', { id: 'nav.parties' })}</h1>
+        <h1>${msg('Customers', { id: 'nav.parties' })}</h1>
         ${mayWrite
           ? html`<wa-button appearance="outlined" @click=${() => navigate('/parties/new')}><wa-icon slot="start" name="plus"></wa-icon>${msg('Register a party', { id: 'party.register' })}</wa-button>`
           : nothing}
@@ -111,7 +111,7 @@ export class PartiesView extends LitElement {
         ? html`<pv-data-grid
             .columns=${this.columns()}
             .rows=${this.found}
-            label=${msg('Parties found', { id: 'party.found' })}
+            label=${msg('Customers found', { id: 'party.found' })}
             empty-text=${msg('No party with that name or email within your markets.', { id: 'party.noneByText' })}
             @pv-row-activate=${(e: CustomEvent<{ row: PartyRecord }>) => navigate(`/parties/${encodeURIComponent(e.detail.row.id)}`)}
           ></pv-data-grid>`
