@@ -46,5 +46,6 @@
 | [0042](0042-autogiro-sepa-och-swish.md) | Autogiro, SEPA-autogiro och Swish direkt | Beslutad |
 | [0043](0043-livforsakring.md) | Livförsäkring som moment | Beslutad |
 | [0044](0044-sjalvrisk-och-forsakringsbelopp-over-termgransen.md) | Självriskperiod och försäkringsbelopp över termgränsen | Beslutad |
+| [0046](0046-dokumentationen-pa-tva-sprak.md) | Dokumentationen i back office på svenska och engelska | Föreslagen |
 
 Nytt beslut: kopiera `0000-mall.md`, nästa lediga nummer, och lägg till raden här.
