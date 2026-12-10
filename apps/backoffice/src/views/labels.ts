@@ -543,6 +543,8 @@ export function jobLabel(name: string): string {
       return msg('Expiry of applications', { id: 'job.application-expiry' });
     case 'policies.proposal-expiry':
       return msg('Expiry of transfers', { id: 'job.proposal-expiry' });
+    case 'policies.offer-expiry':
+      return msg('Expiry of offers', { id: 'job.offer-expiry' });
     case 'policies.renewal':
       return msg('Renewal', { id: 'job.renewal' });
     case 'parties.retention':

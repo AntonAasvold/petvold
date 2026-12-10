@@ -36,6 +36,7 @@ export function productPort(products: ProductService): ProductPort {
         renewalLeadDays: settings.renewalLeadDays,
         transferAcceptanceDays: settings.transferAcceptanceDays,
         applicationExpiryDays: settings.applicationExpiryDays,
+        offerValidDays: settings.offerValidDays,
         maxStartAheadDays: settings.maxStartAheadDays,
         paymentIntervals: [...billingSettingsOf(v.content).paymentIntervals],
         defaultPaymentInterval: billingSettingsOf(v.content).defaultPaymentInterval,

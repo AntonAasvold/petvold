@@ -361,9 +361,10 @@ export async function compose(config: InstallationConfig): Promise<Installation>
     log,
   });
   /** The market of a policy event, for the subscriptions' markets. */
-  const marketOf = async (e: { policyId?: string; applicationId?: string; data: Record<string, unknown> }): Promise<string> => {
+  const marketOf = async (e: { policyId?: string; applicationId?: string; offerId?: string; data: Record<string, unknown> }): Promise<string> => {
     if (typeof e.data.market === 'string') return e.data.market;
     if (e.policyId) return (await policies.get(e.policyId)).market;
+    if (e.offerId) return (await policies.getOffer(e.offerId)).market;
     return (await policies.getApplication(e.applicationId!)).market;
   };
 

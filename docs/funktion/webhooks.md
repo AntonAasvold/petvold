@@ -15,6 +15,7 @@ Bolagets system kan få veta när något händer i Petvold, utan att fråga. En 
 | --- | --- | --- |
 | Policyer | `policy.issued`, `policy.changed`, `policy.renewed`, `policy.transferred`, `policy.cancelled`, `policy.reinstated` | policyns id |
 | Ansökningar | `application.received`, `application.accepted`, `application.referred`, `application.declined`, `application.withdrawn`, `application.expired` | ansökans id |
+| Offerter | `offer.created`: produktversion, sista dag, premie, valuta och part om mottagaren är kund. `offer.expired`: sista dagen. `offer.withdrawn`: skälet. Inget namn och ingen e-postadress (ADR 0047) | offertens id |
 | Förslag | `proposal.created`: överlåtelse till en ny ägare, eller avslut när djuret dött | policyns id |
 | Skador | `claim.registered`, `claim.decision_proposed`, `claim.proposal_returned`, `claim.decided`, `claim.payout_ordered`, `claim.payout_reduced`, `claim.review_requested`, `claim.withdrawn`, `claim.dismissed`, `claim.corrected`, `claim.attachment_added`, `claim.information_requested`, `claim.information_reminded`, `claim.information_received`, `claim.information_expired`, `claim.information_cancelled` | skadans id |
 | Djur | `animal.ownership_changed`, `animal.died` | djurets id |

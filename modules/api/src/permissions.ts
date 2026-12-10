@@ -74,6 +74,10 @@ export const PERMISSIONS = [
   'policies:price-override',
   /** Decide on an application referred to a person: accept, with or without riders, or decline with a reason (ADR 0031). */
   'policies:underwrite',
+  /** Read offers to prospective customers, with the recipient's name and email address (ADR 0047). */
+  'offers:read',
+  /** Make offers and withdraw them (ADR 0047). */
+  'offers:write',
   /** Read notices to the customer and their deliveries (ADR 0032). Notices hold party ids, not names or addresses. */
   'notices:read',
   /** Report that a notice was sent, with the document's id and checksum, or that it failed: the insurer's document system. */
@@ -210,12 +214,12 @@ export const DEFAULT_ROLES: RoleDefinitions = {
   /** Registers persons and organizations and keeps their details up to date, e.g. customer service. */
   'party-registrar': { permissions: ['parties:read', 'parties:write'] },
   /** Issues policies, e.g. the insurer's sales channel or customer service (ADR 0029). */
-  'policy-registrar': { permissions: ['policies:read', 'policies:write', 'policies:quote', 'animals:read', 'parties:read', 'catalog:read', 'notices:read', 'documents:read'] },
+  'policy-registrar': { permissions: ['policies:read', 'policies:write', 'policies:quote', 'offers:read', 'offers:write', 'animals:read', 'parties:read', 'catalog:read', 'notices:read', 'documents:read'] },
   /** The scheduled renewal run and expiry of transfers not accepted in time. */
   'renewal-job': { permissions: ['policies:renew'] },
   /** Decides on applications and prices that need a person, e.g. a manual premium (ADR 0030). */
   underwriter: {
-    permissions: ['policies:read', 'policies:write', 'policies:quote', 'policies:price-override', 'policies:underwrite', 'animals:read', 'parties:read', 'catalog:read', 'notices:read', 'documents:read'],
+    permissions: ['policies:read', 'policies:write', 'policies:quote', 'policies:price-override', 'policies:underwrite', 'offers:read', 'offers:write', 'animals:read', 'parties:read', 'catalog:read', 'notices:read', 'documents:read'],
   },
   /**
    * The insurer's document system (ADR 0032): reads the notices due, makes and sends

@@ -13,7 +13,7 @@ import {
   type ErasureRequest,
   type PartyRecord,
 } from '@petvold/parties';
-import { InMemoryPolicyStore, PolicyError, PolicyService, type Application, type ApplicationStatus, type PolicyGroup, type PolicyRecord, type Proposal } from '@petvold/policies';
+import { InMemoryPolicyStore, PolicyError, PolicyService, type Application, type ApplicationStatus, type Offer, type OfferStatus, type PolicyGroup, type PolicyRecord, type Proposal } from '@petvold/policies';
 import { CommunicationsError, CommunicationsService, InMemoryNoticeSettingsStore, InMemoryNoticeStore, NOTICE_TYPES, type NoticeType, type NoticeView } from '@petvold/communications';
 import { BillingError, BillingService, InMemoryBillingStore, type Recovery } from '@petvold/billing';
 import { InMemoryPaymentsStore, PaymentsError, PaymentsService, ProviderNotificationError } from '@petvold/payments';
@@ -1034,6 +1034,55 @@ export function createApp(d: AppDeps) {
     const r = await readJson(c, 'ApplicationWithdrawalRequest');
     if (!r.ok) return r.res;
     return idempotent(c, r.body, async () => ({ status: 201, body: await policies.withdrawApplication(a.id, r.body, c.get('principal').subject) }));
+  });
+
+  // Offers to prospective customers (ADR 0047). They hold names and email
+  // addresses of people who are not customers: a role bound to a clinic or to
+  // policies neither makes nor sees them.
+  const seesOffer = (scope: Scope, o: Offer) => !scope.clinicId && !scope.policyIds && (scope.markets === '*' || scope.markets.has(o.market));
+
+  app.post('/v1/offers', async (c) => {
+    const r = await readJson(c, 'OfferRequest');
+    if (!r.ok) return r.res;
+    const scope = c.get('scope');
+    if (scope.clinicId || scope.policyIds || !(scope.markets === '*' || scope.markets.has(r.body.market))) {
+      return problem(c, 403, 'Not permitted', 'The market is outside the caller\'s scope');
+    }
+    return idempotent(c, r.body, async () => ({ status: 201, body: await policies.createOffer(r.body, c.get('principal').subject) }));
+  });
+
+  app.get('/v1/offers', async (c) => {
+    const q = (k: string) => c.req.query(k);
+    const status = q('status');
+    if (status !== undefined && !['open', 'accepted', 'expired', 'withdrawn'].includes(status)) {
+      return problem(c, 422, 'status is open, accepted, expired or withdrawn');
+    }
+    const from = q('from');
+    if (from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) return problem(c, 422, 'from must be YYYY-MM-DD');
+    const items = await policies.listOffers({
+      ...(status ? { status: status as OfferStatus } : {}),
+      ...(q('market') ? { market: q('market') } : {}),
+      ...(q('email') ? { email: q('email') } : {}),
+      ...(q('partyId') ? { partyId: q('partyId') } : {}),
+      ...(from ? { from } : {}),
+    });
+    return sendPage(c, items.filter((o) => seesOffer(c.get('scope'), o)));
+  });
+
+  const visibleOffer = async (c: Context<Env>) => {
+    const id = c.req.param('offerId') ?? '';
+    const o = await policies.getOffer(id);
+    if (!seesOffer(c.get('scope'), o)) throw new PolicyError('not_found', `Offer ${id} not found`);
+    return o;
+  };
+
+  app.get('/v1/offers/:offerId', async (c) => send(c, await visibleOffer(c)));
+
+  app.post('/v1/offers/:offerId/withdrawals', async (c) => {
+    const o = await visibleOffer(c);
+    const r = await readJson(c, 'OfferWithdrawalRequest');
+    if (!r.ok) return r.res;
+    return idempotent(c, r.body, async () => ({ status: 201, body: await policies.withdrawOffer(o.id, r.body.reason, c.get('principal').subject) }));
   });
 
 
@@ -2532,6 +2581,11 @@ export function createApp(d: AppDeps) {
   app.post('/v1/application-expiry-runs', async (c) => {
     if (notBound(c)) return problem(c, 403, 'Not permitted', 'A role bound to a clinic or to policies cannot run this');
     return send(c, await runForCaller(c, 'policies.application-expiry', false));
+  });
+
+  app.post('/v1/offer-expiry-runs', async (c) => {
+    if (notBound(c)) return problem(c, 403, 'Not permitted', 'A role bound to a clinic or to policies cannot run this');
+    return send(c, await runForCaller(c, 'policies.offer-expiry', false));
   });
 
   app.post('/v1/policy-proposal-expiry-runs', async (c) => {

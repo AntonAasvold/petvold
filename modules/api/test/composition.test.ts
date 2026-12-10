@@ -104,7 +104,7 @@ test("the scheduler runs the four jobs once per market and day, with counts and 
   const inst = await compose({ databases: {}, engineVersion: 'test', clock });
   await seedSampleData(inst, clock);
   const runs = await inst.scheduler.tick();
-  assert.deepEqual([...new Set(runs.map((r) => r.job))], ['policies.application-expiry', 'policies.proposal-expiry', 'policies.renewal', 'parties.retention']);
+  assert.deepEqual([...new Set(runs.map((r) => r.job))], ['policies.application-expiry', 'policies.proposal-expiry', 'policies.offer-expiry', 'policies.renewal', 'parties.retention']);
   assert.ok(runs.every((r) => r.status === 'succeeded'), JSON.stringify(runs.filter((r) => r.status !== 'succeeded')));
   assert.ok(runs.some((r) => r.market === 'SE'));
   const renewal = runs.find((r) => r.job === 'policies.renewal' && r.market === 'SE')!;

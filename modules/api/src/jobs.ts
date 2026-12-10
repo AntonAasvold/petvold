@@ -9,14 +9,14 @@
  * the response they always gave.
  */
 import type { JobContext, JobDefinition, JobResult, Schedule } from '@petvold/scheduling';
-import type { Application, PolicyService, Proposal, RenewalRunResult } from '@petvold/policies';
+import type { Application, Offer, PolicyService, Proposal, RenewalRunResult } from '@petvold/policies';
 import type { RetentionRunResult, RetentionService } from '@petvold/parties';
 import type { ClaimsService, InformationRunResult } from '@petvold/claims-core';
 import type { BillingService, CreditsRunResult, DunningRunResult, InvoicingRunResult } from '@petvold/billing';
 import type { AccountingService } from '@petvold/accounting';
 
 export interface JobServices {
-  policies: Pick<PolicyService, 'renewalRun' | 'expireApplications' | 'expireProposals'>;
+  policies: Pick<PolicyService, 'renewalRun' | 'expireApplications' | 'expireProposals' | 'expireOffers'>;
   retention: Pick<RetentionService, 'run'>;
   claims: Pick<ClaimsService, 'informationRequestRun'>;
   billing: Pick<BillingService, 'invoicingRun' | 'dunningRun' | 'creditsRun'>;
@@ -49,6 +49,13 @@ export function jobRunners(s: JobServices) {
     schedule: { kind: 'daily', at: '01:15' },
     execute: ({ market, by }) => s.policies.expireProposals(new Set([market]), by),
     summarize: (expired) => ({ expired: expired.length, proposalIds: expired.map((p) => p.id) }),
+    join: (fulls) => ({ expired: fulls.flat() }),
+  };
+  const offerExpiry: JobRunner<Offer[]> = {
+    name: 'policies.offer-expiry',
+    schedule: { kind: 'daily', at: '01:20' },
+    execute: ({ market, by }) => s.policies.expireOffers(new Set([market]), by),
+    summarize: (expired) => ({ expired: expired.length, offerIds: expired.map((o) => o.id) }),
     join: (fulls) => ({ expired: fulls.flat() }),
   };
   const renewal: JobRunner<RenewalRunResult> = {
@@ -139,7 +146,7 @@ export function jobRunners(s: JobServices) {
     summarize: (r) => ({ closed: r.dryRun ? 0 : r.closes.length, days: r.days, verifications: r.closes.reduce((n, c) => n + c.verificationCount, 0) }),
     join: (fulls) => fulls,
   };
-  return { applicationExpiry, proposalExpiry, renewal, retention, informationRequests, invoicing, credits, dunning, dayClose };
+  return { applicationExpiry, proposalExpiry, offerExpiry, renewal, retention, informationRequests, invoicing, credits, dunning, dayClose };
 }
 
 /** The jobs for the scheduler, with their default schedules in each market's time zone. */
