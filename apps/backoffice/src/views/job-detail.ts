@@ -146,7 +146,7 @@ export class JobDetailView extends LitElement {
 
   render() {
     const crumbs = html`<nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
-      <a href="/jobs" @click=${(e: Event) => (e.preventDefault(), navigate('/jobs'))}>${msg('Runs', { id: 'nav.jobs' })}</a>
+      <a href="/jobs" @click=${(e: Event) => (e.preventDefault(), navigate('/jobs'))}>${msg('Jobs', { id: 'nav.jobs' })}</a>
       <span aria-hidden="true">/</span>
       <span aria-current="page">${jobLabel(this.job)}</span>
     </nav>`;

@@ -8,9 +8,11 @@ import { msg, updateWhenLocaleChanges } from '@lit/localize';
 import '@awesome.me/webawesome/dist/components/button/button.js';
 import '@awesome.me/webawesome/dist/components/icon/icon.js';
 import '@awesome.me/webawesome/dist/components/badge/badge.js';
+import '@awesome.me/webawesome/dist/components/callout/callout.js';
+import '@awesome.me/webawesome/dist/components/input/input.js';
 import { unwrap, type Api } from '../api/client.ts';
 import type { components } from '../api/schema';
-import { nextProductVersion } from '../catalog-logic.ts';
+import { mayCreate, newProductCodeProblem, nextProductVersion } from '../catalog-logic.ts';
 import '../components/rule-simulation.ts';
 import '../components/data-grid.ts';
 import '../components/versions-panel.ts';
@@ -33,6 +35,44 @@ const styles = css`
     margin-top: 0;
   }
 `;
+
+/** A list with a button beside its heading, and a card that opens under it. */
+const listStyles = [
+  pvComponents,
+  styles,
+  css`
+    :host {
+      display: block;
+    }
+    .head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      margin-bottom: var(--space-4);
+    }
+    .head h2 {
+      margin: 0;
+    }
+    .pv-card {
+      margin-bottom: var(--space-6);
+    }
+    form {
+      display: grid;
+      gap: var(--space-4);
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--space-3);
+    }
+    .row > wa-input {
+      flex: 0 1 320px;
+    }
+  `,
+];
 
 /** The head of a detail page: breadcrumbs and the title (docs/teknik/designsystem.md, "Detaljsidan"). */
 const detailStyles = [
@@ -80,15 +120,19 @@ const latest = <T,>(xs: T[]) => xs.at(-1);
 @customElement('pv-products')
 export class ProductsView extends LitElement {
   @property({ attribute: false }) api!: Api;
+  @property({ attribute: false }) me: Me | null = null;
   @state() private items: ProductItem[] = [];
   @state() private loading = true;
+  /** The new product's code while it is being chosen, else null. */
+  @state() private newCode: string | null = null;
+  @state() private codeProblem: 'pattern' | 'exists' | null = null;
 
   constructor() {
     super();
     updateWhenLocaleChanges(this);
   }
 
-  static styles = styles;
+  static styles = listStyles;
 
   async connectedCallback() {
     super.connectedCallback();
@@ -105,7 +149,15 @@ export class ProductsView extends LitElement {
       { key: 'status', header: msg('Status', { id: 'claims.col.status' }), value: (p) => latest(p.versions)?.status ?? '–' },
       { key: 'from', header: msg('Sales from', { id: 'catalog.salesFrom' }), value: (p) => (latest(p.versions) ? formatDate(latest(p.versions)!.salesFrom, lang) : '–') },
     ];
-    return html`<h2>${msg('Products', { id: 'catalog.products' })}</h2>
+    return html`<div class="head">
+        <h2>${msg('Products', { id: 'catalog.products' })}</h2>
+        ${mayCreate('product', this.me) && this.newCode === null
+          ? html`<wa-button appearance="outlined" @click=${() => ((this.newCode = ''), (this.codeProblem = null))}
+              ><wa-icon slot="start" name="plus"></wa-icon>${msg('New product', { id: 'catalog.newProduct' })}</wa-button
+            >`
+          : nothing}
+      </div>
+      ${this.newCode !== null ? this.newProductForm() : nothing}
       <pv-data-grid
         .columns=${columns}
         .rows=${this.items}
@@ -113,6 +165,41 @@ export class ProductsView extends LitElement {
         label=${msg('Products', { id: 'catalog.products' })}
         @pv-row-activate=${(e: CustomEvent<{ row: ProductItem }>) => navigate(`/products/${encodeURIComponent(e.detail.row.product)}`)}
       ></pv-data-grid>`;
+  }
+
+  /** The code is all a new product needs here; its first version is written on the product's page. */
+  private newProductForm() {
+    return html`<section class="pv-card pv-card--strong" aria-labelledby="new-product">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="new-product">${msg('New product', { id: 'catalog.newProduct' })}</h2></div>
+      <form class="pv-card__body" @submit=${this.startProduct}>
+        <p class="pv-note">${msg('The code names the product for good, in policies and claims too: capitals, digits and hyphens, for example SE-KATT-BAS. You write the first version on the next page.', { id: 'catalog.newProductNote' })}</p>
+        ${this.codeProblem
+          ? html`<wa-callout variant="danger" role="alert"
+              >${this.codeProblem === 'exists'
+                ? msg('There is already a product with that code. Open it in the list and make a new draft from a version.', { id: 'catalog.codeExists' })
+                : msg('Use 2 to 64 capitals, digits and hyphens, starting with a capital or a digit.', { id: 'catalog.codePattern' })}</wa-callout
+            >`
+          : nothing}
+        <div class="row">
+          <wa-input
+            label=${msg('Product code', { id: 'catalog.productCode' })}
+            autocomplete="off"
+            required
+            .value=${this.newCode ?? ''}
+            @input=${(e: Event) => ((this.newCode = (e.target as HTMLInputElement).value.toUpperCase()), (this.codeProblem = null))}
+          ></wa-input>
+          <wa-button type="submit" variant="brand">${msg('Continue', { id: 'catalog.continue' })}</wa-button>
+          <wa-button appearance="outlined" @click=${() => (this.newCode = null)}>${msg('Cancel', { id: 'catalog.cancel' })}</wa-button>
+        </div>
+      </form>
+    </section>`;
+  }
+
+  private startProduct(e: Event) {
+    e.preventDefault();
+    const code = (this.newCode ?? '').trim();
+    this.codeProblem = newProductCodeProblem(code, this.items.map((p) => p.product));
+    if (!this.codeProblem) navigate(`/products/${encodeURIComponent(code)}`);
   }
 }
 
@@ -164,6 +251,7 @@ export class ProductDetail extends LitElement {
       end: (v, reason, date) => () =>
         api.POST('/v1/products/{product}/versions/{version}/sales-endings', { params: { path: path(v), header: header(`end:${v.key}`) }, body: { salesTo: date, reason } }).then(done(`end:${v.key}`)),
       nextVersion: (rows) => nextProductVersion(rows.map((r) => r.label), new Date().getFullYear()),
+      blank: () => ({}),
     };
   }
 
@@ -201,12 +289,12 @@ export class RuleSetsView extends LitElement {
       { key: 'status', header: msg('Status', { id: 'claims.col.status' }), value: (s) => latest(s.versions)?.status ?? '–' },
       { key: 'from', header: msg('In force from', { id: 'catalog.effectiveFrom' }), value: (s) => (latest(s.versions) ? formatDate(latest(s.versions)!.effectiveFrom, lang) : '–') },
     ];
-    return html`<h2>${msg('Rule sets', { id: 'catalog.ruleSets' })}</h2>
+    return html`<h2>${msg('Rules and tariffs', { id: 'catalog.ruleSets' })}</h2>
       <pv-data-grid
         .columns=${columns}
         .rows=${this.items}
         ?loading=${this.loading}
-        label=${msg('Rule sets', { id: 'catalog.ruleSets' })}
+        label=${msg('Rules and tariffs', { id: 'catalog.ruleSets' })}
         @pv-row-activate=${(e: CustomEvent<{ row: SeriesItem }>) => navigate(`/rule-sets/${encodeURIComponent(e.detail.row.series)}`)}
       ></pv-data-grid>`;
   }
@@ -261,7 +349,7 @@ export class RuleSetDetail extends LitElement {
   }
 
   render() {
-    return html`${detailHead('/rule-sets', msg('Rule sets', { id: 'catalog.ruleSets' }), `${msg('Rule set', { id: 'catalog.ruleSet' })} ${this.series}`, this.series)}
+    return html`${detailHead('/rule-sets', msg('Rules and tariffs', { id: 'catalog.ruleSets' }), `${msg('Rule set', { id: 'catalog.ruleSet' })} ${this.series}`, this.series)}
       <pv-versions-panel .adapter=${this.adapter()} .me=${this.me}></pv-versions-panel>
       ${this.me?.permissions.includes('rules:simulate') ? html`<pv-rule-simulation .api=${this.api} series=${this.series}></pv-rule-simulation>` : nothing}`;
   }

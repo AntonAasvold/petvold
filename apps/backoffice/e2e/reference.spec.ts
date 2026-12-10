@@ -5,7 +5,7 @@ test('a catalog manager adds a breed with a suggested code, and changes it as a 
   await page.getByRole('combobox', { name: 'Token' }).click();
   await page.getByRole('option', { name: 'dev-catalog', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Reference data' }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Species and breeds' }).click();
   await page.getByRole('tab', { name: 'Breeds' }).click();
   const grid = page.getByRole('grid', { name: 'Breeds' });
   await expect(grid.getByRole('row').nth(1)).toBeVisible();

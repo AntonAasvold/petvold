@@ -15,7 +15,7 @@ import '@awesome.me/webawesome/dist/components/input/input.js';
 import '@awesome.me/webawesome/dist/components/textarea/textarea.js';
 import '@awesome.me/webawesome/dist/components/icon/icon.js';
 import { act, type Notice } from '../actions.ts';
-import { lifecycleActions, parseJson, type Kind } from '../catalog-logic.ts';
+import { lifecycleActions, mayCreate, parseJson, type Kind } from '../catalog-logic.ts';
 import type { Api } from '../api/client.ts';
 import { isClaimsRules, productFormFrom, rulesFormFrom } from '../product-form.ts';
 import { isPriceTerms, isTariff, priceTermsFormFrom, tariffFormFrom } from '../pricing-form.ts';
@@ -71,6 +71,8 @@ export interface VersionsAdapter {
   end(v: VersionRow, reason: string, date: string): Call;
   /** A suggestion for a new draft's version name, or '' when the API numbers it. */
   nextVersion(rows: VersionRow[]): string;
+  /** The content a first version starts from, when the kind can start without one to copy. */
+  blank?(): unknown;
 }
 
 @customElement('pv-versions-panel')
@@ -90,6 +92,8 @@ export class VersionsPanel extends LitElement {
   @state() private endDate = '';
   @state() private notice: Notice | null = null;
   @state() private busy = '';
+  /** Whether the versions have been read once, so that none can be told from not yet. */
+  @state() private loaded = false;
 
   constructor() {
     super();
@@ -201,6 +205,7 @@ export class VersionsPanel extends LitElement {
   private async load(keep?: string) {
     try {
       this.rows = await this.adapter.list();
+      this.loaded = true;
       this.selected = this.rows.find((r) => r.key === (keep ?? this.selected?.key)) ?? this.rows.at(-1) ?? null;
     } catch (e) {
       this.notice = { variant: 'danger', text: (e as { title?: string }).title ?? msg('Something went wrong.', { id: 'common.error' }) };
@@ -266,7 +271,9 @@ export class VersionsPanel extends LitElement {
           </section>
           ${this.editing
             ? this.editor()
-            : v
+            : this.loaded && !this.rows.length
+              ? this.empty()
+              : v
               ? html`<section class="pv-card" aria-labelledby="content">
                   <div class="pv-card__head">
                     <h2 class="pv-card__title" id="content">${msg('Content', { id: 'notice.content' })}</h2>
@@ -433,6 +440,28 @@ export class VersionsPanel extends LitElement {
     }
     this.notice = null;
     this.mode = mode;
+  }
+
+  /** No versions yet: a new product, reached from the list. */
+  private empty() {
+    const may = !!this.adapter.blank && mayCreate(this.adapter.kind, this.me);
+    return html`<section class="pv-card" aria-labelledby="first">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="first">${msg('No versions yet', { id: 'catalog.noVersions' })}</h2></div>
+      <div class="pv-card__body buttons">
+        <p>${msg('Nothing is saved until the first draft is. It is reviewed and published with four eyes, like every version.', { id: 'catalog.noVersionsNote' })}</p>
+        ${may
+          ? html`<wa-button variant="brand" @click=${() => this.startBlank()}><wa-icon slot="start" name="plus"></wa-icon>${msg('Write the first version', { id: 'catalog.firstVersion' })}</wa-button>`
+          : nothing}
+      </div>
+    </section>`;
+  }
+
+  private startBlank() {
+    const content = this.adapter.blank!();
+    this.editing = 'new';
+    this.formContent = content;
+    this.mode = this.hasForm(content) ? 'form' : 'json';
+    this.form = { version: this.adapter.nextVersion([]), from: new Date().toISOString().slice(0, 10), to: '', model: '', json: JSON.stringify(content, null, 2) };
   }
 
   private startEdit(mode: 'new' | 'edit') {

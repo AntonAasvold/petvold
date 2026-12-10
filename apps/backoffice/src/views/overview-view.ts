@@ -133,9 +133,9 @@ export class OverviewView extends LitElement {
       case 'applications':
         return [msg('Applications to underwrite', { id: 'overview.applications' }), msg('The rules referred them to a person', { id: 'overview.applicationsDesc' })];
       case 'proposals':
-        return [msg('Proposals to answer', { id: 'overview.proposals' }), msg('A new owner or an animal that died', { id: 'overview.proposalsDesc' })];
+        return [msg('Transfers and deaths to answer', { id: 'overview.proposals' }), msg('A new owner or an animal that died', { id: 'overview.proposalsDesc' })];
       case 'notices':
-        return [msg('Notices that need a person', { id: 'overview.notices' }), msg('Failed, late, or missing a text the law asks for', { id: 'overview.noticesDesc' })];
+        return [msg('Customer notices that need a person', { id: 'overview.notices' }), msg('Failed, late, or missing a text the law asks for', { id: 'overview.noticesDesc' })];
       case 'money.unmatched':
         return [msg('Unmatched payments', { id: 'money.tab.unmatched' }), msg('Came in without a usable reference', { id: 'overview.unmatchedDesc' })];
       case 'money.held':
@@ -164,7 +164,7 @@ export class OverviewView extends LitElement {
       case 'policies':
         return msg('Policies and customers', { id: 'overview.policies' });
       case 'money':
-        return msg('Money', { id: 'money.title' });
+        return msg('Payments', { id: 'money.title' });
       case 'operations':
         return msg('Operations and personal data', { id: 'overview.operations' });
     }

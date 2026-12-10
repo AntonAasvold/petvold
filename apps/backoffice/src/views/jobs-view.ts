@@ -102,7 +102,7 @@ export class JobsView extends LitElement {
 
   render() {
     return html`
-      <h1>${msg('Runs', { id: 'nav.jobs' })}</h1>
+      <h1>${msg('Jobs', { id: 'nav.jobs' })}</h1>
       <p class="lead">${msg('Petvold runs these every day in each market, one server at a time. Open a run to see its history, run it now or pause it.', { id: 'jobs.lead' })}</p>
       ${this.error ? html`<wa-callout variant="danger" role="alert">${this.error}</wa-callout>` : nothing}
       <section class="pv-card" aria-labelledby="jobs">
@@ -111,7 +111,7 @@ export class JobsView extends LitElement {
           .columns=${this.columns()}
           .rows=${jobRows(this.jobs)}
           ?loading=${this.loading}
-          label=${msg('Runs', { id: 'nav.jobs' })}
+          label=${msg('Jobs', { id: 'nav.jobs' })}
           @pv-row-activate=${(e: CustomEvent<{ row: Row }>) => navigate(`/jobs/${encodeURIComponent(e.detail.row.job.id)}`)}
         ></pv-data-grid>
       </section>

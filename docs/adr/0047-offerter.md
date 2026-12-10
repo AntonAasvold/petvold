@@ -51,6 +51,14 @@ Stämmer något inte räknas priset om, och kundtjänst ser det nya priset i sam
 
 Offerten blir `accepted` när policyn eller ansökan skapas, och kan bara antas en gång.
 
+### 2b. Offerten blir en försäkring, och knyts till kunden
+
+- **Omvandlingen** är att teckna med `offerId` (`POST /v1/policies` eller `POST /v1/applications`). Kunden och djuret måste finnas. Kundtjänst hittar eller registrerar dem, med offertens namn, e-postadress och språk och djurets art, ras, födelsedag och namn ifyllda. Inget tecknas utan kundens godkännande (TECK-07), även när offerten finns.
+- **Offerten får kunden:** när offerten antas sparas kundens part-id (`partyId`) och policyns eller ansökans id på offerten (`acceptedAs: { policyId | applicationId }`). Policyn och ansökan får `offerId`, så att kopplingen går att följa åt båda håll.
+- **En offert till en befintlig kund** görs med kundens part-id från början. Den gäller då kunden direkt, och partens namn, e-postadress och språk används.
+- **Ingen koppling på e-postadressen.** En offert till en spekulant knyts inte till en kund bara för att e-postadressen är densamma. Kopplingen görs när kunden tecknar, eller av kundtjänst med `POST /v1/offers/{id}/party` när personen är identifierad, till exempel med personnummer. Två personer kan dela en e-postadress, och en felaktig koppling visar en persons offert för någon annan.
+- **Efter kopplingen** följer offerten partens lagringstid i stället för offertens egen, men bara om den antagits. En öppen offert som knutits till en kund som aldrig tecknar gallras som andra offerter.
+
 ### 3. PDF:en görs med mallen `offer`
 
 - **PDF:en** görs av Petvold när offerten skapas, med en ny mall `offer` per marknad och språk. Den visar produkten, valen, premien per år och för terminen, hur kunden betalar, giltighetstiden, om produkten har hälsofrågor, och offertens nummer att uppge när kunden återkommer.
@@ -84,7 +92,8 @@ Offerten blir `accepted` när policyn eller ansökan skapas, och kan bara antas 
 | --- | --- | --- |
 | `POST /v1/offers` | `offers:write` | Skapar offerten, PDF:en och meddelandet |
 | `GET /v1/offers/{id}` | `offers:read` | Offerten med status, dokument och meddelande |
-| `GET /v1/offers?status=&email=&from=` | `offers:read` | Offerter, till exempel en kunds eller de som snart går ut |
+| `GET /v1/offers?status=&email=&partyId=&from=` | `offers:read` | Offerter, till exempel en kunds eller de som snart går ut |
+| `POST /v1/offers/{id}/party` | `offers:write` och `parties:read` | Knyter en offert till en identifierad kund, med skäl |
 | `POST /v1/offers/{id}/withdrawals` | `offers:write` | Drar tillbaka en öppen offert, med skäl |
 | `POST /v1/policies`, `POST /v1/applications` med `offerId` | som förut | Tecknar från offerten |
 
@@ -97,12 +106,16 @@ Offerten blir `accepted` när policyn eller ansökan skapas, och kan bara antas 
 
 - **Ny försäkring:** efter prissteget kan kundtjänst välja **Skicka som offert**. Steget frågar efter namn, e-postadress, språk och hur offerten begärdes, och visar sedan offertens nummer och när mejlet skickas. Ingen kund och inget djur registreras.
 - **Teckna från offert:** Ny försäkring med `?offer=` fyller i pris, val och djurets uppgifter. Kundtjänst hittar eller registrerar kunden och djuret och går vidare som vanligt. Sammanfattningen säger om offertens pris gäller.
-- **Sidan Offerter** under Dagligt arbete listar öppna offerter, med sök på e-post och offertnummer. Där kan en offert dras tillbaka.
+- **Sidan Offerter** under Dagligt arbete listar öppna offerter, med sök på e-post och offertnummer.
+- **Offertens sida** visar innehållet, priset, giltighetstiden, mejlet och om det öppnats, och PDF:en med en intern länk. En öppen offert har knapparna **Teckna** (Ny försäkring med `?offer=`), **Knyt till kund** och **Dra tillbaka**. En antagen offert länkar till policyn eller ansökan.
+- **Kundens sida** får kortet **Offerter** bredvid **Policyer som försäkringstagare**: kundens offerter med nummer, produkt, premie, sista dag och status, och **Teckna** på en öppen offert. Kunden ser alltså både det som erbjudits och det som tecknats.
+- **Policyns sida** visar offerten den tecknades från, med länk.
 
 ## Konsekvenser
 
 - **Bättre:**
   - Kunden får ett skriftligt erbjudande med förköpsinformationen från början.
+  - På kundens sida syns både offerterna och policyerna, och en offert blir en försäkring med ett klick och kundens godkännande.
   - Priset som kunden fick hålls, och det går att följa upp hur många offerter som blir försäkringar.
 - **Nya mottagare:** meddelanden kan gå till någon som inte är part. Dokumentsystemet måste klara en mottagare utan part-id, och kontraktet för meddelanden får en ny form av `recipient`. Det är ett tillägg, och befintliga meddelanden ändras inte.
 - **Länkar med längre livslängd:** en länk som gäller i 30 dagar är längre exponerad än en som gäller i sju. Den kan spärras, den loggas, och dokumentet innehåller bara offerten och inga känsliga uppgifter om hälsa eller betalning.

@@ -457,7 +457,7 @@ export class AccountingView extends LitElement {
 
   render() {
     return html`
-      <h2>${msg('Bookkeeping', { id: 'nav.accounting' })}</h2>
+      <h2>${msg('Accounting', { id: 'nav.accounting' })}</h2>
       <wa-tab-group @wa-tab-show=${(e: CustomEvent<{ name: string }>) => this.show(e.detail.name as AccountingTab)}>
         ${accountingTabs(this.me).map((t) => html`<wa-tab panel=${t} ?active=${t === this.tab}>${this.tabLabel(t)}</wa-tab>`)}
       </wa-tab-group>

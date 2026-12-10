@@ -120,14 +120,14 @@ export class NoticesQueue extends LitElement {
 
   render() {
     return html`
-      <h2>${msg('Notices', { id: 'notices.title' })}</h2>
+      <h2>${msg('Customer notices', { id: 'notices.title' })}</h2>
       <wa-tab-group @wa-tab-show=${(e: CustomEvent<{ name: string }>) => this.show(e.detail.name as Tab)}>
         ${TABS.map((t) => html`<wa-tab panel=${t} ?active=${t === this.tab}>${this.tabLabel(t)}</wa-tab>`)}
       </wa-tab-group>
       <pv-data-grid
         .columns=${this.columns()}
         .rows=${this.pager.items}
-        label=${msg('Notices', { id: 'notices.title' })}
+        label=${msg('Customer notices', { id: 'notices.title' })}
         ?loading=${this.loading}
         ?has-more=${hasMore(this.pager) && this.pager.loaded}
         error=${this.error}

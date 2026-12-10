@@ -182,7 +182,7 @@ export class AnimalDetail extends LitElement {
         ${a.deceasedOn ? html`<span class="pv-badge pv-badge--solid">${msg('Died', { id: 'animal.died' })} ${a.deceasedOn}</span>` : nothing}
         ${this.may('policies:write') && !a.deceasedOn
           ? html`<wa-button size="small" appearance="outlined" @click=${() => navigate(`/policies/new?animal=${encodeURIComponent(a.id)}&holder=${encodeURIComponent(ownerOn(a.ownerships, today())?.partyId ?? '')}`)}
-              >${msg('Issue a policy', { id: 'policy.issue' })}</wa-button
+              >${msg('New policy', { id: 'sales.title' })}</wa-button
             >`
           : nothing}
       </div>

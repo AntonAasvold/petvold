@@ -17,25 +17,27 @@ async function open(page: Page, id: string) {
 test('an application answers the health questions and opens with the outcome', async ({ page }) => {
   await signIn(page, 'dev-seller');
   await open(page, 'ani_sixten');
-  await page.getByRole('button', { name: 'Issue a policy' }).click();
-  const form = page.locator('pv-policy-issue');
-  await expect(form.locator('.who')).toContainText('Sixten');
-  await form.getByRole('combobox', { name: 'Product version on sale' }).click();
-  await page.getByRole('option', { name: /SE-HUND-PLUS/ }).click();
-  const health = form.getByRole('region', { name: 'Health questions' });
+  await page.getByRole('button', { name: 'New policy' }).click();
+  const flow = page.locator('pv-policy-issue');
+  await flow.getByRole('radio', { name: /^Dog insurance Plus/ }).check();
+  for (let i = 0; i < 3; i++) await flow.getByRole('button', { name: 'Continue' }).click();
+  const health = flow.getByRole('region', { name: 'Health questions' });
   await expect(health.getByRole('group').first()).toBeVisible();
 
-  await form.getByRole('button', { name: /^Send the application/ }).click();
-  await expect(form.getByRole('alert')).toContainText('Answer every health question.');
-  await expect(form.getByRole('alert')).toContainText('Tick that the customer was shown the terms');
+  await flow.getByRole('button', { name: 'Continue' }).click();
+  await expect(flow.getByRole('alert')).toContainText('Answer every health question.');
   const questions = await health.getByRole('group').count();
   for (let i = 0; i < questions; i++) await health.getByRole('group').nth(i).getByRole('radio', { name: 'No' }).check();
-  for (const doc of ['Terms (sv)', 'Pre-contract information (sv)']) await form.locator('wa-checkbox', { hasText: doc }).click();
+  await expect(flow.getByRole('status', { name: 'Price' })).toContainText('The answers would give');
+  await flow.getByRole('button', { name: 'Continue' }).click();
 
-  await form.getByRole('button', { name: 'Price indication' }).click();
-  await expect(form.getByRole('status', { name: 'Price' })).toContainText('The answers would give');
-  await form.getByRole('button', { name: /^Send the application/ }).click();
-  await expect(page).toHaveURL(/\/applications\/app_/);
+  await flow.getByRole('button', { name: 'Continue' }).click();
+  await expect(flow.getByRole('alert')).toContainText('Tick that the customer was shown the terms');
+  for (const doc of ['Terms (sv)', 'Pre-contract information (sv)']) await flow.locator('wa-checkbox', { hasText: doc }).click();
+  await flow.getByRole('button', { name: 'Continue' }).click();
+  await flow.getByRole('button', { name: 'Continue' }).click();
+  await flow.getByRole('button', { name: 'Send the application' }).click();
+  await expect(flow.getByRole('heading', { name: /^The application/ })).toBeVisible();
 });
 
 // A household groups the policies one policyholder holds (ADR 0007).

@@ -2,7 +2,7 @@
 
 Scenarierna följer en kund från första kontakten till att kunden lämnar: teckning, prövning, skada, livet med policyn, pengarna och radering. Varje steg beskriver hur det testas för hand i back office och vad som ska hända. Efter varje scenario står vad [demotjänsten](teknik/demotjanst.md) ska visa, eftersom den kontrollerar händelserna och pengarna utifrån, som bolagets andra system. Sist finns en lista över det som saknas i gränssnittet.
 
-*Uppdaterat 2026-11-30, efter demotjänstens fas 1–4, premierna och betalningarna (ADR 0040) och fyra ögon för rollinställningen.*
+*Uppdaterat 2026-12-08, efter Autogiro (ADR 0042), kull i ett anrop, ändring i fel ordning och självriskperioden över förnyelsen (ADR 0044).*
 
 Petvold är headless. Kunden har inget eget gränssnitt, utan bolagets kanaler (webb, app, telefon) anropar API:t. I back office gör en handläggare det som kunden gör i en kanal.
 
@@ -57,13 +57,13 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 | # | Gör (token) | Förväntat |
 | --- | --- | --- |
-| 1 | `dev-registrar`: Parter → **Registrera part**. En person med namn, adress och språk sv. Knappen syns bara med rättigheten `parties:write`. | Partens sida öppnas med ett nytt `pty_`-id. |
-| 1b | Parter → sök på en del av namnet, "Namn eller e-post". | Parten finns i listan över träffar med status Aktiv, och en rad öppnar partens sida. |
+| 1 | `dev-registrar`: Kunder → **Registrera part**. En person med namn, adress och språk sv. Knappen syns bara med rättigheten `parties:write`. | Partens sida öppnas med ett nytt `pty_`-id. |
+| 1b | Kunder → sök på en del av namnet, "Namn eller e-post". | Parten finns i listan över träffar med status Aktiv, och en rad öppnar partens sida. |
 | 2 | Partens sida → **Registrera djur**: hund, ras, kön, födelsedag och chipnummer. Ägaren är redan ifylld. | Djurets sida visar ägaren. Partens sida visar djuret under "Djur som parten äger i dag". |
-| 3 | `dev-all`: partens sida → djurlistan → **Teckna försäkring** på djuret. Det går också via Policyer → **Teckna försäkring**, med `dev-seller`. Välj ett startdatum och en produkt utan hälsofrågor, till exempel `SE-HUND-BAS@2026.1`. | Under "Pris" syns premien per år och per termin. Ett startdatum som ligger för långt fram nekas (`maxStartAheadDays`). |
+| 3 | `dev-all`: partens sida → djurlistan → **Ny försäkring** på djuret. Djuret och kunden är ifyllda, och produkterna som säljs för arten visas med pris. Välj en produkt utan hälsofrågor, till exempel `SE-HUND-BAS@2026.1`. | Priset till höger visar premien per år och för terminen. Ett startdatum som ligger för långt fram nekas (`maxStartAheadDays`). |
 | 4 | Prova kampanjkoden `PUPPY2026`. | Priset ändras, och koden syns i prisets underlag. |
-| 5 | Kryssa i de dokument som kunden har fått se och tryck **Teckna försäkringen**. | "The policy is issued." visas, och policyns sida öppnas med termin, villkor och historik. |
-| 6 | Försök teckna en gång till för samma djur och period. | Nekas, med texten att djuret redan är försäkrat. |
+| 5 | **Fortsätt** genom kund och djur. Kryssa i de dokument som kunden har fått, välj betalning och tryck **Teckna försäkringen** i sammanfattningen. | Resultatet säger att försäkringen är tecknad, med en länk till policyns sida med termin, villkor och historik. |
+| 6 | **En ny försäkring till** för samma djur och period. | Steget Djur säger att djuret redan är försäkrat och när en ny policy kan börja, och Fortsätt går inte vidare. |
 | 7 | `dev-documents`: Meddelanden → fliken Väntar. | Ett försäkringsbrev (`policy-confirmation`) för policyn, med "Skicka senast" om tre dagar och lagrummet FAL 2 kap. 4 §. |
 | 8 | Öppna det och tryck **Gör PDF**. | En PDF/A skapas och visas under "PDF från Petvold". **Öppna** visar brevet med kundens namn och adress, djurets namn, villkoren och dokumenten. |
 | 9 | **Rapportera ett utskick**: Skickat, kanal `digital-mailbox`, och dokument-id och sha256 från bolagets arkiv. | Status blir Skickat, och utskicket syns i tabellen. |
@@ -81,8 +81,8 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 | # | Gör (token) | Förväntat |
 | --- | --- | --- |
-| 1 | `dev-seller`: **Teckna försäkring** med `SE-HUND-PLUS@2026.1` för Saras hund Max. | Kortet **Hälsofrågor** visas, och en förhandsvisning säger vad svaren skulle ge. |
-| 2 | Svara Ja på en fråga om tidigare öroninflammation och tryck **Skicka ansökan**. | Ansökan hänvisas till prövning och syns under Ansökningar. |
+| 1 | `dev-seller`: Policyer → **Ny försäkring**. Ange hund och födelsedag, visa priserna och välj `SE-HUND-PLUS@2026.1`. Sök fram Sara och välj hunden Max. | Steget **Hälsofrågor** finns med, och priset säger vad svaren skulle ge när alla är besvarade. |
+| 2 | Svara Ja på en fråga om tidigare öroninflammation, gå vidare till sammanfattningen och tryck **Skicka ansökan**. | Resultatet säger att ansökan väntar på manuell prövning, med sista dag för svar. Den syns under Ansökningar. |
 | 3 | `dev-underwriter`: öppna ansökan → **Pröva** → **Godkänn och teckna policyn**, med undantaget diagnoskoden `ORA-OTIT`. | Policyn tecknas, och undantaget syns under Förbehåll på policyns sida. |
 | 4 | Skicka en ny ansökan för en annan hund och **Avslå** den med ett skäl. | Ansökan är avslagen, och ett meddelande `application-declined` skapas. |
 | 5 | `dev-documents`: öppna avslaget under Meddelanden. | Märkt "Text saknas", eftersom bolagets text om hur ett beslut prövas inte finns. Avslaget ligger i kön. |
@@ -107,8 +107,8 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 8 | `dev-handler`: **Begär prövning** för kundens räkning på ett automatiskt beslut. | "Prövning begärd". Ett nytt beslut av en person besvarar begäran. |
 | 9 | Rätta skadan (rättelse) med ett nytt belopp, och **Ompröva**. | Rättelsen blir en ny revision. Ett nytt beslut fattas bara om utfallet ändras. |
 | 10 | Registrera en dubblett och **Stäng utan beslut** (Avvisa skadan). | Stängd utan beslut. Inget betalas, och inget av försäkringsbeloppet används. |
-
 | 11 | `dev-handler`: skadans historik → **Varför?** vid ett beslut → **Räkna om från underlaget**. | Samma resultat som det sparade beslutet, eller en lista över vad som skiljer sig (ADR 0018). |
+| 12 | Registrera en skada på en policy från testdatan som har förnyats, med en behandling som började före förnyelsen och slutade efter. | Skadan regleras automatiskt och hör till året behandlingen började, eftersom skyddet fortsätter utan uppehåll med samma försäkringstagare (`policy.continues_during_treatment`, ADR 0044). |
 
 **Demotjänsten:** skadans sida (`/claims/{id}`) visar varje steg från anmälan till beslut. Ett beslut som höjer ersättningen har en utbetalningsorder med höjningen, och en sänkning har `claim.payout_reduced` (kontroll S3). Ett förslag som väntar på attest räknas som väntande. Utbetalningen följer i scenario 6.
 
@@ -117,11 +117,12 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | # | Gör (token) | Förväntat |
 | --- | --- | --- |
 | 1 | `dev-seller`: policyns sida → **Ändra valen**, till exempel självrisken, från ett datum. | En ny version gäller från datumet och syns under "Versioner över tid". Premien räknas om. |
+| 1b | **Ändra valen** igen, till exempel försäkringsbeloppet, från ett datum före ändringen i steg 1. | Den nya ändringen gäller fram till den förra ändringens dag, och den förra läggs om ovanpå med ett nytt nummer (`change.rebased`). Tariffen prissätter båda igen. En produkt utan tariff ger 409. |
 | 2 | **Förnya för hand**, eller som `dev-operations` Körningar → förnyelse → **Prova körningen** och **Kör nu**. | En ny termin skapas med ett nytt pris från tariffen och djurets nya ålder, och ett meddelande `renewal-notice` listar det som ändrats med den förra premien. Prova-körningen ändrar ingenting. |
-| 3 | `dev-registrar`: djurets sida → **Ägarbyte** → **Byt ägare** till Erik. | Ett erbjudande om att ta över policyn skapas. Det syns under Förslag, och meddelandet `transfer-offer` skapas. |
-| 4 | `dev-seller`: Förslag → **Godkänn**, med var den nya ägaren godkände. | Policyn har Erik som försäkringstagare från datumet. |
+| 3 | `dev-registrar`: djurets sida → **Ägarbyte** → **Byt ägare** till Erik. | Ett erbjudande om att ta över policyn skapas. Det syns under Ägarbyten och dödsfall, och meddelandet `transfer-offer` skapas. |
+| 4 | `dev-seller`: Ägarbyten och dödsfall → **Godkänn**, med var den nya ägaren godkände. | Policyn har Erik som försäkringstagare från datumet. |
 | 5 | **Säg upp policyn** med kundens uppsägning. Gör sedan **Ångra uppsägningen**. | Uppsägningen får ett slutdatum och ett meddelande `cancellation-confirmation`. Ångra återställer policyn. |
-| 6 | Djurets sida → **Rätta uppgifterna** och ange ett dödsdatum. Godkänn sedan förslaget att avsluta policyn under Förslag. | Djuret märks "Dött" och kan inte byta ägare. Policyn avslutas från dödsdatumet först när förslaget har godkänts. |
+| 6 | Djurets sida → **Rätta uppgifterna** och ange ett dödsdatum. Godkänn sedan förslaget att avsluta policyn under Ägarbyten och dödsfall. | Djuret märks "Dött" och kan inte byta ägare. Policyn avslutas från dödsdatumet först när förslaget har godkänts. |
 
 **Demotjänsten:** policyns sida visar terminerna i ordning (kontroll P2), ägarbytet från rätt försäkringstagare (P5), uppsägningen med premie tillbaka inom terminens premie (P3) och att den ångrats en gång (P4). Varje ändring, förnyelse och avslut ger en ny premieplan eller en kreditnota (B1, B2).
 
@@ -138,18 +139,6 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 **Demotjänsten:** kontroll S4 räknar om livskadans ersättning från beloppet och andelen i `claim.decided`, och jämför beloppet med policyns livbelopp dagen hunden dog.
 
-## Scenario 6b: Autogiro
-
-**Mål:** ett medgivande blir aktivt hos Bankgirot, och en faktura dras med Autogiro (ADR 0042).
-
-| # | Gör (token) | Förväntat |
-| --- | --- | --- |
-| 1 | `dev-billing`: öppna en kund från testdatan med personnummer, alltså en av Skatteverkets testpersoner. Partens sida → **Medgivanden för Autogiro**. | Medgivandet är aktivt, med betalarnummer och maskerat konto. Betalarkontot betalar med autogiro. |
-| 2 | Kundens betalarkonto → fakturorna. | En faktura har `paymentMethod: autogiro`, och meddelandet till kunden säger "… dras via Autogiro den …". |
-| 3 | `GET /v1/collections?partyId=…` och `GET /v1/autogiro-reports`. | Dragningarna är betalda eller misslyckade, och rapporterna från låtsasbanken visar vad varje rapport gav. |
-
-**Demotjänsten:** kontroll A1 följer att varje faktura med autogiro blir betald, misslyckas eller krediteras inom fem dagar efter förfallodagen. `mandate.activated`, `collection.failed` och `payment.reversed` syns bland händelserna.
-
 ## Scenario 5: kunden lämnar
 
 | # | Gör (token) | Förväntat |
@@ -157,7 +146,7 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 0a | `dev-registrar`: lägg till ett personnummer på fel part. Tryck **Ta bort** vid numret, ange ett skäl och tryck **Ta bort numret**. Lägg sedan till numret på rätt part. | Numret visas under "Borttagna nummer", maskerat och med skälet. Det går att lägga till på den andra parten. |
 | 0b | `dev-privacy`: partens sida → **Begränsning**. Ange ett datum och ett skäl och tryck **Begränsa behandlingen**. Häv sedan med **Häv begränsningen**. | Parten är märkt "Begränsad till". Den syns inte för `dev-registrar` vid sökning, men syns igen när begränsningen hävts. |
 | 0c | `dev-registrar`: för Bellas ägare Anna (`pty_owner001`), **Avsluta parten** med orsaken Avliden. | Nekas, eftersom Anna är försäkringstagare på `pol_bella`. Svaret anger policyn. |
-| 0d | Avsluta en part som inte har någon policy som löper, till exempel parten från 0a, med orsak, datum och skäl. Gör sedan **Öppna parten igen**. | Parten är märkt "Avslutad" med datumet, och Teckna försäkring och Registrera djur försvinner. När den öppnats igen är den aktiv. En policy som sagts upp löper till slutdatumet, och fram till dess kan försäkringstagaren inte avslutas. |
+| 0d | Avsluta en part som inte har någon policy som löper, till exempel parten från 0a, med orsak, datum och skäl. Gör sedan **Öppna parten igen**. | Parten är märkt "Avslutad" med datumet, och Ny försäkring och Registrera djur försvinner. När den öppnats igen är den aktiv. En policy som sagts upp löper till slutdatumet, och fram till dess kan försäkringstagaren inte avslutas. |
 | 1 | `dev-privacy`: partens sida → **Begär radering**. | Begäran väntar på en andra person. Det som lagen kräver att bolaget sparar raderas inte. |
 | 2 | `dev-privacy-2`: Radering → öppna begäran och godkänn den. | Parten anonymiseras. Namn och adress försvinner, men beslut och belopp finns kvar. |
 | 3 | `dev-operations`: Körningar → gallringen → **Prova körningen**. | Listan visar vad som skulle gallras enligt inställningen för gallring per marknad. |
@@ -174,10 +163,10 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 | 2 | Demotjänsten → **Banken** → **Fakturering** (eller `dev-operations`: Körningar → `billing.invoicing` → **Kör nu**). | En faktura med den första delbetalningen och en OCR-referens. Den syns under Fakturor att betala i banken, och under betalarkontot i back office. |
 | 3 | Banken: **För lite** på fakturan. | Fakturan blir delvis betald. Inbetalningen syns på kundens konto i banken. |
 | 4 | Banken: **Betala** på samma faktura. | Fakturan blir betald (`invoice.paid`). |
-| 5 | Kör faktureringen igen när nästa delbetalning är nära, eller teckna en till policy. Banken: **Utan referens** på den nya fakturan. | Inbetalningen hamnar under Pengar → **Okopplade inbetalningar**. Fakturan är fortfarande obetald. |
-| 6 | `dev-billing`: Pengar → Okopplade inbetalningar → **Koppla** till kundens betalarkonto. | Inbetalningen kopplas, och fakturan blir betald. |
+| 5 | Kör faktureringen igen när nästa delbetalning är nära, eller teckna en till policy. Banken: **Utan referens** på den nya fakturan. | Inbetalningen hamnar under Betalningar → **Okopplade inbetalningar**. Fakturan är fortfarande obetald. |
+| 6 | `dev-billing`: Betalningar → Okopplade inbetalningar → **Koppla** till kundens betalarkonto. | Inbetalningen kopplas, och fakturan blir betald. |
 | 7 | `dev-handler`: registrera en skada på policyn efter karenstiden och besluta en ersättning. | En utbetalningsorder (`claim.payout_ordered`). Utbetalningen väntar på betaluppgifter. |
-| 8 | `dev-all`: partens sida → **Ge nya uppgifter** med ett svenskt konto. | Utbetalningen betalas ut (`payout.paid`), eller spärras om nya uppgifter ska kontrolleras först. Då släpper `dev-billing` den under Pengar → **Spärrade utbetalningar**. |
+| 8 | `dev-all`: partens sida → **Ge nya uppgifter** med ett svenskt konto. | Utbetalningen betalas ut (`payout.paid`), eller spärras om nya uppgifter ska kontrolleras först. Då släpper `dev-billing` den under Betalningar → **Spärrade utbetalningar**. |
 | 9 | `dev-seller`: **Säg upp policyn** med ånger inom fjorton dagar. | Policyn avslutas med premie tillbaka. Fakturan krediteras med en kreditnota, och det som betalats blir ett tillgodohavande på betalarkontot. |
 | 10 | `dev-billing`: betalarkontot → **Betala tillbaka**, eller kör `billing.credits` från banken. | En återbetalning (`refund.ordered`) som betalas ut till kundens konto (`payout.paid` med `purpose: premium-refund`). |
 | 11 | `dev-operations`: Körningar → `accounting.day-close` → **Kör nu**. `dev-accountant`: Bokföring → dagsavslutet. | Dagen balanserar, med kontonummer från kontoplanen. |
@@ -192,9 +181,21 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
   - B8: banken och Petvold är överens.
 - **Kundens sida** i demotjänsten visar kontot i banken: startsaldot minus inbetalningarna plus ersättningen och premien tillbaka.
 
-**Variant 6b, obetald premie:** låt en faktura vara obetald och kör `billing.dunning` från banken på dagar efter förfallodagen, eller slå på bankens **automatiska läge** med en andel som aldrig betalas.
+**Variant, obetald premie:** låt en faktura vara obetald och kör `billing.dunning` från banken på dagar efter förfallodagen, eller slå på bankens **automatiska läge** med en andel som aldrig betalas.
 - **Förväntat:** en påminnelse (`invoice.overdue`) tidigast 7 dagar efter förfallodagen, och uppsägning för obetald premie tidigast efter 21 dagar. En betalning före uppsägningsdagen återställer policyn (kontroll B5).
 - **Tips:** på dev-servern går tiden inte fram. Testa varianten i demon på servern, där testdatan har sex månader bakåt.
+
+## Scenario 6b: Autogiro
+
+**Mål:** ett medgivande blir aktivt hos Bankgirot, och en faktura dras med Autogiro (ADR 0042).
+
+| # | Gör (token) | Förväntat |
+| --- | --- | --- |
+| 1 | `dev-billing`: öppna en kund från testdatan med personnummer, alltså en av Skatteverkets testpersoner. Partens sida → **Medgivanden för Autogiro**. | Medgivandet är aktivt, med betalarnummer och maskerat konto. Betalarkontot betalar med autogiro. |
+| 2 | Kundens betalarkonto → fakturorna. | En faktura har `paymentMethod: autogiro`, och meddelandet till kunden säger "… dras via Autogiro den …". |
+| 3 | `GET /v1/collections?partyId=…` och `GET /v1/autogiro-reports`. | Dragningarna är betalda eller misslyckade, och rapporterna från låtsasbanken visar vad varje rapport gav. |
+
+**Demotjänsten:** kontroll A1 följer att varje faktura med autogiro blir betald, misslyckas eller krediteras inom fem dagar efter förfallodagen. `mandate.activated`, `collection.failed` och `payment.reversed` syns bland händelserna.
 
 ## Scenario 7: bolagets inställningar med fyra ögon
 
@@ -207,7 +208,7 @@ Ett meddelande som inte rapporterats som skickat före sin sista dag blir ett fe
 
 ## Vad som saknas i gränssnittet
 
-Kontrollerat mot kontraktet 2026-11-30: 23 av 198 operationer används inte av back office. De flesta är uppslag av ett enda objekt som back office visar på ett annat sätt, eller de gamla vägarna för körningar (`POST /v1/renewal-runs` med flera) som Körningar har ersatt. Det som påverkar kundresan:
+Kontrollerat mot kontraktet 2026-12-08: 31 av 211 operationer används inte av back office. De flesta är uppslag av ett enda objekt som back office visar på ett annat sätt, de gamla vägarna för körningar (`POST /v1/renewal-runs` med flera) som Körningar har ersatt, eller utbytet av filer med Bankgirot. Det som påverkar kundresan:
 
 | Saknas | Var i resan | Testas i dag |
 | --- | --- | --- |
@@ -215,8 +216,9 @@ Kontrollerat mot kontraktet 2026-11-30: 23 av 198 operationer används inte av b
 | **Länkarna till ett dokument, och att spärra en länk** | Efter att ett brev delats med kunden | API: `GET /v1/documents/{id}/links` och `…/revocations` |
 | **Premieplanen** | Policyns och betalarkontots sida | API: `GET /v1/premium-plans?policyId=…`. Demotjänstens policysida visar den. |
 | **Klinikens uppslag av djur** | Kliniken anmäler en skada | API: `GET /v1/animal-summaries` med `dev-clinic` |
-| **Kull i ett anrop** | Teckning för en uppfödare | Kullar registreras, men policyerna tecknas en i taget (färdplanen). |
+| **Kull i ett anrop** | Teckning för en uppfödare | API: `POST /v1/litters/{id}/policies`. Back office tecknar en valp i taget. |
 | **PDF av andra meddelanden** | Förnyelse, uppsägning, avslag, komplettering, erbjudande | Mallar finns för skadebesked, försäkringsbrev och faktura. Övriga gör bolagets dokumentsystem, eller rapporteras som skickade. |
-| **Autogiro och SEPA-autogiro** | Återkommande dragning från kundens konto | Planerat i ADR 0042. I dag betalar kunden med faktura, kort eller Swish (betallänk på fakturan). |
+| **Autogiros filer och rapporter** | Utbytet med Bankgirot | API: `/v1/autogiro-files` och `/v1/autogiro-reports`. I demon gör låtsasbanken det. |
+| **SEPA-autogiro och Swish direkt** | Återkommande dragning i en EUR-marknad, och Swish utan betallänk | Planerat i ADR 0042. |
 
-Det som stod här förut och nu finns: premier, fakturor, betalningar och utbetalningar (ADR 0040), omräkning av ett beslut, policyns läge en viss dag, översikten på startsidan, simulering av regler och ändring av referensdata. Webhooks har en mottagare i demotjänsten.
+Det som stod här förut och nu finns: premier, fakturor, betalningar och utbetalningar (ADR 0040), Autogiros medgivanden, betalsätt och dragningar, omräkning av ett beslut, policyns läge en viss dag, översikten på startsidan, simulering av regler och ändring av referensdata. Webhooks har en mottagare i demotjänsten.

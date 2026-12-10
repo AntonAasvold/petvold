@@ -162,7 +162,7 @@ export class SettingsView extends LitElement {
   }
 
   private tabLabel(t: Tab) {
-    return t === 'roles' ? msg('Roles and limits', { id: 'settings.roles' }) : t === 'retention' ? msg('Retention', { id: 'settings.retention' }) : msg('Notices', { id: 'notices.title' });
+    return t === 'roles' ? msg('Roles and limits', { id: 'settings.roles' }) : t === 'retention' ? msg('Retention', { id: 'settings.retention' }) : msg('Customer notices', { id: 'notices.title' });
   }
 
   render() {

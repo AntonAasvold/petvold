@@ -226,7 +226,7 @@ export class PartyDetail extends LitElement {
 
   render() {
     const crumbs = html`<nav class="crumbs" aria-label=${msg('Breadcrumb', { id: 'common.breadcrumb' })}>
-      <a href="/parties" @click=${(e: Event) => (e.preventDefault(), navigate('/parties'))}>${msg('Parties', { id: 'nav.parties' })}</a>
+      <a href="/parties" @click=${(e: Event) => (e.preventDefault(), navigate('/parties'))}>${msg('Customers', { id: 'nav.parties' })}</a>
       <span aria-hidden="true">/</span><span aria-current="page">${this.partyId}</span>
     </nav>`;
     if (this.problem) return html`${crumbs}<wa-callout variant="neutral">${msg('Does not exist, or lies outside what you may see.', { id: 'common.notFound' })}</wa-callout>`;
@@ -254,7 +254,7 @@ export class PartyDetail extends LitElement {
               <h2 class="pv-card__title" id="policies">${msg('Policies as policyholder', { id: 'party.policies' })}</h2>
               ${this.may('policies:write') && !p.anonymized && !p.ended
                 ? html`<wa-button size="small" appearance="outlined" @click=${() => navigate(`/policies/new?holder=${encodeURIComponent(this.partyId)}`)}
-                    >${msg('Issue a policy', { id: 'policy.issue' })}</wa-button
+                    >${msg('New policy', { id: 'sales.title' })}</wa-button
                   >`
                 : nothing}
             </div>
@@ -381,7 +381,7 @@ export class PartyDetail extends LitElement {
       size="small"
       appearance="outlined"
       @click=${(e: Event) => (e.stopPropagation(), navigate(`/policies/new?animal=${encodeURIComponent(a.id)}&holder=${encodeURIComponent(this.partyId)}`))}
-      >${msg('Issue a policy', { id: 'policy.issue' })}</wa-button
+      >${msg('New policy', { id: 'sales.title' })}</wa-button
     >`;
   }
 

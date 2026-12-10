@@ -63,11 +63,11 @@ export class ProposalsQueue extends LitElement {
 
   render() {
     return html`
-      <h2>${msg('Proposals', { id: 'proposals.title' })}</h2>
+      <h2>${msg('Transfers and deaths', { id: 'proposals.title' })}</h2>
       <pv-data-grid
         .columns=${this.columns()}
         .rows=${this.pager.items}
-        label=${msg('Proposals', { id: 'proposals.title' })}
+        label=${msg('Transfers and deaths', { id: 'proposals.title' })}
         ?loading=${this.loading}
         ?has-more=${hasMore(this.pager) && this.pager.loaded}
         error=${this.error}

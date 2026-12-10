@@ -146,20 +146,6 @@ export function issueProblems(f: IssueForm, p: ProductLike | null, today: string
   return out;
 }
 
-/** The body for POST /v1/quotes, for the price before issuing. */
-export function quoteBody(f: IssueForm, p: ProductLike) {
-  return {
-    market: p.content.market,
-    productVersion: p.id,
-    startDate: f.startDate,
-    animalId: f.animalId.trim(),
-    policyholderPartyId: f.policyholderPartyId.trim(),
-    vetCare: { ...(f.annualLimit !== null ? { annualLimit: f.annualLimit } : {}), ...(f.deductible ? { deductible: f.deductible } : {}) },
-    ...lifePart(f),
-    ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
-  };
-}
-
 /** The body for POST /v1/policies. `acceptedAt` from datetime-local is read in the browser's time zone. */
 export function issueBody(f: IssueForm, p: ProductLike) {
   const docs = (p.content.documents ?? []).filter((d) => f.documents.includes(`${d.type}:${d.language}`));
