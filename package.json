@@ -46,5 +46,8 @@
     "pg": "^8.23.1",
     "typescript": "^5.9",
     "yaml": "^2.9.1"
+  },
+  "vaadin": {
+    "disableUsageStatistics": true
   }
 }
