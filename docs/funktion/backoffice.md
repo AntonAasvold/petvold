@@ -398,7 +398,9 @@ Sidorna är filerna i `docs/` och byggs in i back office. Det finns ingen egen k
 
 **Exempel:** sök på `tillgodohavande`. Först kommer processen *Kreditering och tillgodohavanden*, sedan avsnitten i *Premier och betalningar*.
 
-Dokumentationen är på svenska oavsett språket i gränssnittet. Flödesdiagrammen visas som text och ritas på dokumentationssajten (`npm run site`).
+Dokumentationen är på svenska oavsett språket i gränssnittet.
+
+**Flödesdiagrammen** ritas som bilder, i designsystemets svart och vitt, som på GitHub och på dokumentationssajten (`npm run site`). De skrivs som ett ` ```mermaid `-block i sidan, och ett diagram som inte går att rita visas som kod. Allt ritas i webbläsaren, och inget skickas till någon annan tjänst.
 
 ## Referensdata
 
