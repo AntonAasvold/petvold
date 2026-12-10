@@ -625,9 +625,10 @@ export interface paths {
          * Documents of a customer, a claim or a policy
          * @description Requires the permission `documents:read`, and for each document the right
          *     to what it belongs to: `claims:read` for a claim, `policies:read` for a
-         *     policy and `notices:read` for a notice, within the caller's scope. A
-         *     customer's list (`partyId`) also needs `parties:read`. Newest first.
-         *     Give one of partyId, claimId, policyId and noticeId.
+         *     policy, `notices:read` for a notice and `offers:read` for an offer,
+         *     within the caller's scope. A customer's list (`partyId`) also needs
+         *     `parties:read`. Newest first. Give one of partyId, claimId, policyId,
+         *     noticeId and offerId.
          */
         get: operations["listDocuments"];
         put?: never;
@@ -680,8 +681,10 @@ export interface paths {
          *     The address is `{base}/d/{token}`: a random id and a signature, naming
          *     neither the document nor the customer (ADR 0038). It works until
          *     `expiresAt`: for a person here 15 minutes, for the customer 60 seconds
-         *     to 7 days (default 15 minutes). Every opening is logged, and a link can
-         *     be revoked. An erased document gets no links (410).
+         *     to 7 days (default 15 minutes). An offer's PDF may have a customer's
+         *     link until the end of the offer's last day (`customerLinksUntil`), and
+         *     none after it (410). Every opening is logged, and a link can be
+         *     revoked. An erased document gets no links (410).
          */
         post: operations["createDocumentLink"];
         delete?: never;
@@ -2135,7 +2138,9 @@ export interface paths {
          * Make an offer to a prospective customer
          * @description Requires the permission `offers:write` (ADR 0047). Prices the product
          *     as `POST /v1/quotes` does and stores the offer with the price and its
-         *     evidence. The price holds until `validUntil`: the day of the offer plus
+         *     evidence, and makes its PDF from the template `offer`, with the
+         *     product's documents and their checksums (`documents`). Without a PDF
+         *     renderer the offer is made without one, and `pdfProblem` says so. The price holds until `validUntil`: the day of the offer plus
          *     the product's `policy.offerValidDays` (default 30).
          *
          *     The recipient is a party, whose address gives the zone, or someone who
@@ -2168,6 +2173,32 @@ export interface paths {
         get: operations["getOffer"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers/{offerId}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the offer's PDF
+         * @description Requires the permission `offers:write` (ADR 0047). Makes the offer's
+         *     PDF from the template `offer`, e.g. when it could not be made with the
+         *     offer. Making it again gives a new document. Only an `open` offer
+         *     (`409` otherwise); without a PDF renderer `503`. A customer's link to
+         *     it may last until the end of the offer's last day in its market
+         *     (`customerLinksUntil`), and the links are revoked when the offer
+         *     expires or is withdrawn.
+         */
+        post: operations["makeOfferDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4755,9 +4786,13 @@ export interface components {
                 claimId?: string;
                 policyId?: string;
                 noticeId?: string;
+                /** @description An offer to a prospective customer (ADR 0047). Access follows the offer: offers:read. */
+                offerId?: string;
             };
             /** @description The parties it concerns */
             partyIds: string[];
+            /** @description A customer's link may last until then instead of at most 7 days: an offer's PDF, until the end of the offer's last day (ADR 0047). */
+            customerLinksUntil?: components["schemas"]["DateTime"];
             market: components["schemas"]["Market"];
             createdBy: string;
             createdAt: components["schemas"]["DateTime"];
@@ -4781,7 +4816,7 @@ export interface components {
              */
             source: "petvold" | "insurer";
             /** @enum {string} */
-            type: "attachment" | "notice";
+            type: "attachment" | "notice" | "offer";
             /** @description Added, made or sent. */
             at: components["schemas"]["DateTime"];
             /** @description source petvold: the document. */
@@ -4803,6 +4838,8 @@ export interface components {
             channel?: string;
             noticeType?: components["schemas"]["NoticeType"];
             noticeId?: string;
+            /** @description type offer: the offer the PDF was made of (ADR 0047). */
+            offerId?: string;
             attachmentId?: string;
             claimId?: string;
             policyId?: string;
@@ -4815,7 +4852,7 @@ export interface components {
              * @enum {string}
              */
             audience: "internal" | "customer";
-            /** @description How long it works. Omitted: 15 minutes. A link for a person here works 15 minutes at most. */
+            /** @description How long it works. Omitted: 15 minutes. A link for a person here works 15 minutes at most, and one for the customer 7 days (604800), or for an offer's PDF until the end of the offer's last day (`customerLinksUntil`). */
             seconds?: number;
         };
         DocumentLink: {
@@ -7276,6 +7313,18 @@ export interface components {
             };
             createdBy: string;
             createdAt: components["schemas"]["DateTime"];
+            /** @description The PDFs made of the offer, newest first (ADR 0047). Not in the list of offers. Open one with POST /v1/documents/{id}/links. */
+            documents?: {
+                id: string;
+                sha256: string;
+                size: number;
+                createdAt: components["schemas"]["DateTime"];
+            }[];
+            /**
+             * @description Only when the offer was just made: its PDF was not. unavailable: no PDF renderer (PETVOLD_GOTENBERG_URL); failed: the renderer did not answer. Make it with POST /v1/offers/{id}/documents.
+             * @enum {string}
+             */
+            pdfProblem?: "unavailable" | "failed";
         };
         OfferWithdrawalRequest: {
             reason: string;
@@ -8888,6 +8937,7 @@ export interface operations {
                 claimId?: string;
                 policyId?: string;
                 noticeId?: string;
+                offerId?: string;
                 /** @description Items per page, 1-200. Default 50. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
@@ -11392,6 +11442,39 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    makeOfferDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description The PDF */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
         };
     };
     withdrawOffer: {

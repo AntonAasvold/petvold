@@ -28,7 +28,7 @@ export function archivedDocumentId(url: string): string | null {
 
 export interface CustomerDocumentLike {
   source: 'petvold' | 'insurer';
-  type: 'attachment' | 'notice';
+  type: 'attachment' | 'notice' | 'offer';
   documentId?: string;
   url?: string;
   archiveId?: string;

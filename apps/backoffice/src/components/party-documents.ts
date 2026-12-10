@@ -74,7 +74,7 @@ export class PartyDocuments extends LitElement {
       {
         key: 'what',
         header: msg('Document', { id: 'document.what' }),
-        value: (d) => (d.type === 'notice' && d.noticeType ? noticeTypeLabel(d.noticeType) : d.kind ? attachmentKindLabel(d.kind) : (d.filename ?? '–')),
+        value: (d) => (d.type === 'offer' ? msg('Offer', { id: 'document.offer' }) : d.type === 'notice' && d.noticeType ? noticeTypeLabel(d.noticeType) : d.kind ? attachmentKindLabel(d.kind) : (d.filename ?? '–')),
       },
       {
         key: 'about',

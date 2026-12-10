@@ -1362,6 +1362,7 @@ export const templates: Record<string, string> = {
   'document.petvold': 'Petvolds arkiv',
   'document.size': 'Storlek',
   'document.title': 'Dokument',
+  'document.offer': 'Offert',
   'document.what': 'Dokument',
   'document.where': 'Finns i',
   'document.needFile': 'Välj en fil.',
