@@ -6,10 +6,10 @@ test('operations sees the runs, tries one now, and pauses and resumes it with a 
   await page.getByRole('combobox', { name: 'Token' }).click();
   await page.getByRole('option', { name: 'dev-operations', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Runs/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Jobs/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible();
 
-  const grid = page.getByRole('grid', { name: 'Runs' });
+  const grid = page.getByRole('grid', { name: 'Jobs' });
   await expect(grid.getByRole('row').filter({ hasText: 'Renewal' }).first()).toContainText('Daily at 02:00');
   await expect(page.getByText('No dead letters.')).toBeVisible();
   await grid.getByRole('gridcell', { name: 'Renewal' }).first().click();
@@ -44,8 +44,8 @@ test('a schedule change is proposed by one and approved by another (four eyes)',
     await page.getByRole('combobox', { name: 'Token' }).click();
     await page.getByRole('option', { name: token, exact: true }).click();
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Runs/ }).click();
-    await page.getByRole('grid', { name: 'Runs' }).getByRole('gridcell', { name: 'Retention' }).first().click();
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Jobs/ }).click();
+    await page.getByRole('grid', { name: 'Jobs' }).getByRole('gridcell', { name: 'Retention' }).first().click();
     await expect(page.getByRole('heading', { level: 1, name: 'Retention' })).toBeVisible();
   };
   await signIn('dev-operations');
@@ -70,7 +70,7 @@ test("the queues: what waits for the relay in each module, and the webhooks to t
   await page.getByRole('combobox', { name: 'Token' }).click();
   await page.getByRole('option', { name: 'dev-all', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Runs/ }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Jobs/ }).click();
   const queues = page.getByRole('grid', { name: 'Queues' });
   await expect(queues.getByRole('row').filter({ hasText: 'claims' })).toBeVisible();
   await expect(queues.getByRole('row').filter({ hasText: 'billing' })).toBeVisible();

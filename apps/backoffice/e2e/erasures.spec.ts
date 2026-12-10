@@ -11,7 +11,7 @@ async function signIn(page: Page, token: string) {
 test('a party is erased with four eyes: asked by one officer, approved by another', async ({ page }) => {
   // A party only this test uses.
   await signIn(page, 'dev-registrar');
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Parties/ }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Customers/ }).click();
   await page.getByRole('button', { name: 'Register a party' }).click();
   const form = page.locator('pv-party-register');
   await form.getByRole('textbox', { name: 'Given name' }).fill('Olle');
@@ -29,14 +29,14 @@ test('a party is erased with four eyes: asked by one officer, approved by anothe
   await page.getByRole('region', { name: 'Ask for erasure' }).getByRole('button', { name: 'Ask for erasure' }).click();
   await expect(page.getByRole('status')).toContainText('The request waits for another privacy officer.');
 
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Erasure/ }).click();
-  await page.getByRole('grid', { name: 'Erasure' }).getByRole('gridcell', { name: partyId }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Data erasure/ }).click();
+  await page.getByRole('grid', { name: 'Data erasure' }).getByRole('gridcell', { name: partyId }).click();
   await expect(page.getByText('Someone else must approve your request.')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
 
   await signIn(page, 'dev-privacy-2');
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Erasure/ }).click();
-  await page.getByRole('grid', { name: 'Erasure' }).getByRole('gridcell', { name: partyId }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Data erasure/ }).click();
+  await page.getByRole('grid', { name: 'Data erasure' }).getByRole('gridcell', { name: partyId }).click();
   await page.getByRole('button', { name: 'Anonymize the party' }).click();
   await expect(page.getByRole('status')).toContainText('The party is anonymized.');
   await page.getByRole('link', { name: partyId }).click();
