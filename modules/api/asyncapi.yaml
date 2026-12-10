@@ -57,6 +57,9 @@ channels:
       applicationDeclined: { $ref: '#/components/messages/applicationDeclined' }
       applicationWithdrawn: { $ref: '#/components/messages/applicationWithdrawn' }
       applicationExpired: { $ref: '#/components/messages/applicationExpired' }
+      offerCreated: { $ref: '#/components/messages/offerCreated' }
+      offerExpired: { $ref: '#/components/messages/offerExpired' }
+      offerWithdrawn: { $ref: '#/components/messages/offerWithdrawn' }
       proposalCreated: { $ref: '#/components/messages/proposalCreated' }
       noticeCreated: { $ref: '#/components/messages/noticeCreated' }
       noticeDocumentMade: { $ref: '#/components/messages/noticeDocumentMade' }
@@ -116,6 +119,9 @@ operations:
       - { $ref: '#/channels/subscription/messages/applicationDeclined' }
       - { $ref: '#/channels/subscription/messages/applicationWithdrawn' }
       - { $ref: '#/channels/subscription/messages/applicationExpired' }
+      - { $ref: '#/channels/subscription/messages/offerCreated' }
+      - { $ref: '#/channels/subscription/messages/offerExpired' }
+      - { $ref: '#/channels/subscription/messages/offerWithdrawn' }
       - { $ref: '#/channels/subscription/messages/proposalCreated' }
       - { $ref: '#/channels/subscription/messages/noticeCreated' }
       - { $ref: '#/channels/subscription/messages/noticeDocumentMade' }
@@ -522,6 +528,42 @@ components:
             properties:
               type: { const: petvold.application.expired.v1 }
               data: { $ref: '#/components/schemas/ApplicationExpiredData' }
+    offerCreated:
+      name: petvold.offer.created.v1
+      title: offer.created
+      summary: 'An offer to a prospective customer (ADR 0047). No name or email address: fetch the offer with GET /v1/offers/{id}.'
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.offer.created.v1 }
+              data: { $ref: '#/components/schemas/OfferCreatedData' }
+    offerExpired:
+      name: petvold.offer.expired.v1
+      title: offer.expired
+      summary: 'An open offer passed its last day.'
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.offer.expired.v1 }
+              data: { $ref: '#/components/schemas/OfferExpiredData' }
+    offerWithdrawn:
+      name: petvold.offer.withdrawn.v1
+      title: offer.withdrawn
+      summary: 'An open offer was withdrawn, with a reason.'
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.offer.withdrawn.v1 }
+              data: { $ref: '#/components/schemas/OfferWithdrawnData' }
     proposalCreated:
       name: petvold.proposal.created.v1
       title: proposal.created
@@ -1176,6 +1218,31 @@ components:
         applicationId: { type: string, pattern: '^app_[A-Za-z0-9]+$' }
         deadline: { $ref: '#/components/schemas/Date' }
         policyId: { type: string, pattern: '^pol_[A-Za-z0-9]+$' }
+    OfferCreatedData:
+      type: object
+      additionalProperties: false
+      required: [offerId, productVersion, validUntil, premium, currency]
+      properties:
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
+        productVersion: { type: string }
+        validUntil: { $ref: '#/components/schemas/Date' }
+        premium: { type: integer, minimum: 0, description: The premium for the first term, in minor units. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        partyId: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$', description: An offer to a customer who is a party. }
+    OfferExpiredData:
+      type: object
+      additionalProperties: false
+      required: [offerId, validUntil]
+      properties:
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
+        validUntil: { $ref: '#/components/schemas/Date' }
+    OfferWithdrawnData:
+      type: object
+      additionalProperties: false
+      required: [offerId, reason]
+      properties:
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
+        reason: { type: string }
     ProposalCreatedData:
       type: object
       additionalProperties: false

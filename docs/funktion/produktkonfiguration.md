@@ -164,6 +164,7 @@ En produktversion säger vad som kan säljas och med vilka val (ADR 0023). Id:t 
 | `policy.renewalLeadDays` | Dagar före förfallodagen som förnyelsen körs, 1–120 och kortare än termen. Om pris eller villkor ändras vid förnyelsen bör kunden få besked mer än en månad före förfallodagen. | 45 (förval) |
 | `policy.transferAcceptanceDays` | Dagar som en ny ägare har på sig att godkänna en överlåten policy | 30 (förval) |
 | `policy.applicationExpiryDays` | Dagar som en ansökan får vänta på manuell prövning innan den går ut ([Teckning](teckning.md#manuell-prövning)), 1–90 | 30 (förval) |
+| `policy.offerValidDays` | Dagar som priset i en offert gäller, från dagen offerten görs ([Offerter](offerter.md)), 1–90 | 30 (förval) |
 | `policy.maxStartAheadDays` | Hur många dagar efter dagen för tecknandet en ny policy får börja, 0–365. Priset och teckningsreglerna bestäms den dag policyn tecknas, så en start långt fram skulle låsa dem länge. 0 betyder att policyn börjar samma dag. Gäller tecknande, ansökan, en persons godkännande av en ansökan och prisindikationen, inte förnyelse. | 90 (förval) |
 | `billing.paymentIntervals` | Betalningsintervallen kunden får välja: `year`, `half-year`, `quarter` och `month` ([Premier och betalningar](premier.md)) | `["year"]` (förval) |
 | `billing.defaultPaymentInterval` | Intervallet när inget väljs. Ett av `paymentIntervals`. | `year` (förval) |

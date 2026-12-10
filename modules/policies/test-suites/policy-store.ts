@@ -1,7 +1,7 @@
 /** Shared PolicyStore tests, run against every implementation. */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PolicyConflictError, type Application, type Policy, type PolicyEvent, type PolicyStore, type PolicyTransaction, type PolicyVersion, type Proposal, type Term } from '../src/index.ts';
+import { PolicyConflictError, type Application, type Offer, type Policy, type PolicyEvent, type PolicyStore, type PolicyTransaction, type PolicyVersion, type Proposal, type Term } from '../src/index.ts';
 
 export type PolicyStoreFactory = () => Promise<{ store: PolicyStore; cleanup?: () => Promise<void> }>;
 
@@ -73,6 +73,39 @@ function app(id: string, o: Partial<Application> = {}): Application {
   if (a.status === 'referred') a.deadline ??= '2026-12-15';
   else delete a.deadline;
   return a;
+}
+
+function ofr(id: string, o: Partial<Offer> = {}): Offer {
+  return {
+    id,
+    market: 'SE',
+    productVersion: 'SE-HUND@1',
+    startDate: '2026-12-01',
+    endDate: '2027-12-01',
+    vetCare: { code: 'vet_care', annualLimit: 6_000_000, deductible: { fixed: 200_000, fixedPer: 'period', periodDays: 125, variableBp: 2500 }, waitingPeriodDays: 30 },
+    deductibleOption: 'standard',
+    paymentInterval: 'year',
+    animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-03-14', name: 'Bella' },
+    price: {
+      currency: 'SEK',
+      basePremium: 300_000,
+      annualPremium: 256_500,
+      termPremium: 256_500,
+      breakdown: [{ code: 'base', value: 300_000, amount: 300_000 }],
+      facts: { ageYears: 2, breedGroup: 'B', zone: 'city', termDays: 365, yearDays: 365, discountBp: 0 },
+      tariff: { series: 'SE-HUND-TARIFF', version: 1, checksum: 'c' },
+      inputHash: 'h',
+    },
+    premium: { amount: 256_500, currency: 'SEK' },
+    hasUnderwriting: true,
+    recipient: { name: 'Eva Ek', email: 'Eva@Example.test', language: 'sv' },
+    requestedVia: 'phone',
+    validUntil: '2026-12-15',
+    status: 'open',
+    createdBy: 'cs',
+    createdAt: at,
+    ...o,
+  };
 }
 
 export function policyStoreSuite(name: string, factory: PolicyStoreFactory): void {
@@ -379,6 +412,31 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       assert.equal(await store.get('pol_t2'), null);
       assert.deepEqual((await store.listApplications({ status: 'referred' })).map((x) => x.id), []);
       assert.deepEqual((await store.listApplications({ status: 'declined' })).map((x) => x.id), ['app_1', 'app_3']);
+    });
+
+    it('an offer is read back as stored, found by email in any case or by party, and ended once (ADR 0047)', async (store) => {
+      const eva = ofr('ofr_1');
+      const anna = ofr('ofr_2', { recipient: { partyId: 'pty_anna' }, campaignCode: 'SPRING', paymentInterval: 'month', hasUnderwriting: false, createdAt: '2026-11-16T23:30:00.000Z' });
+      await store.addOffer(eva, [{ id: 'pev_o1', type: 'offer.created', offerId: 'ofr_1', occurredAt: at, data: { market: 'SE' } }]);
+      await store.addOffer(anna, []);
+      await assert.rejects(store.addOffer(eva, []), PolicyConflictError);
+      assert.deepEqual(await store.getOffer('ofr_1'), eva);
+      assert.deepEqual(await store.getOffer('ofr_2'), anna);
+      assert.equal(await store.getOffer('ofr_none'), null);
+      assert.deepEqual((await store.pendingEvents(10)).map((e) => [e.id, e.offerId, e.policyId, e.applicationId]), [['pev_o1', 'ofr_1', undefined, undefined]]);
+      assert.deepEqual((await store.listOffers({ email: 'eva@example.TEST' })).map((x) => x.id), ['ofr_1']);
+      assert.deepEqual((await store.listOffers({ partyId: 'pty_anna' })).map((x) => x.id), ['ofr_2']);
+      // 23:30 UTC on 16 November is the 17th in Stockholm.
+      assert.deepEqual((await store.listOffers({ from: '2026-11-17' })).map((x) => x.id), ['ofr_2']);
+      assert.deepEqual((await store.listOffers({ from: '2026-11-18' })).map((x) => x.id), []);
+
+      const end = { outcome: 'withdrawn' as const, reason: 'Asked by mistake', endedBy: 'cs', endedAt: at };
+      await store.endOffer('ofr_1', end, [{ id: 'pev_o2', type: 'offer.withdrawn', offerId: 'ofr_1', occurredAt: at, data: {} }]);
+      assert.deepEqual(await store.getOffer('ofr_1'), { ...eva, status: 'withdrawn', end });
+      await assert.rejects(store.endOffer('ofr_1', { outcome: 'expired', endedBy: 'job', endedAt: at }, []), PolicyConflictError);
+      await assert.rejects(store.endOffer('ofr_none', end, []), PolicyConflictError);
+      assert.deepEqual((await store.listOffers({ status: 'open' })).map((x) => x.id), ['ofr_2']);
+      assert.deepEqual((await store.listOffers({ status: 'withdrawn' })).map((x) => x.id), ['ofr_1']);
     });
   });
 }

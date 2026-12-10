@@ -1,6 +1,6 @@
 # 0047. Offerter till blivande kunder, med PDF och länk
 
-- Status: Föreslagen
+- Status: Beslutad (2026-12-10, med standardvärdena: 30 dagars giltighet, högst 90; gallring efter 90 dagar; inga påminnelser)
 - Datum: 2026-12-10
 
 ## Sammanhang
@@ -100,7 +100,7 @@ Offerten blir `accepted` när policyn eller ansökan skapas, och kan bara antas 
 - **Händelser:** `offer.created`, `offer.accepted`, `offer.expired` och `offer.withdrawn`.
 - **Körningen** `policies.offer-expiry` sätter `expired` dagen efter `validUntil` och spärrar länkarna (ADR 0037).
 - **Gallringen** av offerter körs med den befintliga gallringskörningen.
-- **Rättigheterna** `offers:read` och `offers:write` ges till `policy-registrar`, och till `customer-channel` för en webbplats som gör offerter själv.
+- **Rättigheterna** `offers:read` och `offers:write` ges till `policy-registrar`. Rollen `customer-channel` är bunden till försäkringar (`bindsTo: policies`) och kan inte läsa en offert utan försäkring; en webbplats som gör offerter själv får en egen roll eller bindning i ett senare steg.
 
 ### 8. I back office
 

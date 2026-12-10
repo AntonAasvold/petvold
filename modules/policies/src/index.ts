@@ -22,7 +22,7 @@
  * and implements the claims engine's PolicyPort.
  */
 import type { ISODate, PolicyPort, PolicySnapshot, Rider, Timestamp, VetCareTerms } from '@petvold/claims-core';
-import { marketDate } from '@petvold/common';
+import { MARKET_LANGUAGES, marketDate } from '@petvold/common';
 import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef } from '@petvold/pricing-core';
 import {
   underwrite,
@@ -414,6 +414,92 @@ export interface ApplicationFilter {
   policyholderPartyId?: string;
 }
 
+export type OfferStatus = 'open' | 'accepted' | 'expired' | 'withdrawn';
+export type OfferRequestedVia = 'phone' | 'email' | 'web' | 'other';
+export const OFFER_REQUESTED_VIA: readonly OfferRequestedVia[] = ['phone', 'email', 'web', 'other'];
+
+/** Who an offer is for: a party, or someone who is not a customer (ADR 0047). */
+export type OfferRecipient = { partyId: string } | { name: string; email: string; language: string };
+/** As given: the language may be left out for the market's first. */
+export type OfferRecipientInput = { partyId: string } | { name: string; email: string; language?: string };
+
+/** The animal as the offer describes it. It is not registered. */
+export interface OfferAnimal {
+  species: string;
+  breed?: string;
+  birthDate: ISODate;
+  name?: string;
+}
+
+export interface OfferInput {
+  market: string;
+  productVersion: string;
+  startDate: ISODate;
+  animal: OfferAnimal;
+  /** The zone's postal code, for a recipient who is not a party. Used for the price and never stored. */
+  postalCode?: string;
+  vetCare?: { annualLimit?: number; deductible?: string };
+  life?: { sum: number };
+  campaignCode?: string;
+  paymentInterval?: string;
+  recipient: OfferRecipientInput;
+  /** How the person asked for the offer (GDPR art. 6.1 b). */
+  requestedVia: OfferRequestedVia;
+}
+
+/**
+ * An offer to a prospective customer (ADR 0047): what was offered and the price,
+ * which holds until `validUntil`. The price is stored with its evidence and the
+ * zone, never the postal code (ADR 0018). It never changes; its end is stored
+ * beside it.
+ */
+export interface Offer {
+  id: string;
+  market: string;
+  productVersion: string;
+  startDate: ISODate;
+  endDate: ISODate;
+  vetCare: VetCareTerms;
+  deductibleOption: string;
+  life?: LifeTerms;
+  campaignCode?: string;
+  paymentInterval: string;
+  animal: OfferAnimal;
+  price: PriceResult;
+  /** The premium for the first term. */
+  premium: { amount: number; currency: string };
+  /** The product has health questions: answering them may give riders or a decline. */
+  hasUnderwriting: boolean;
+  recipient: OfferRecipient;
+  requestedVia: OfferRequestedVia;
+  /** The last day the price holds. */
+  validUntil: ISODate;
+  status: OfferStatus;
+  end?: OfferEnd;
+  createdBy: string;
+  createdAt: Timestamp;
+}
+
+export interface OfferEnd {
+  outcome: 'expired' | 'withdrawn';
+  reason?: string;
+  endedBy: string;
+  endedAt: Timestamp;
+}
+
+export interface OfferFilter {
+  status?: OfferStatus;
+  market?: string;
+  /** The recipient's email address, any case. */
+  email?: string;
+  partyId?: string;
+  /** Made on or after this day. */
+  from?: ISODate;
+}
+
+/** The longest an offer may be valid (ADR 0047). */
+export const MAX_OFFER_VALID_DAYS = 90;
+
 /** What the policy module proposes after an event from the animal register (ADR 0029). */
 export interface Proposal {
   id: string;
@@ -463,10 +549,14 @@ export interface PolicyEvent {
     | 'application.accepted'
     | 'application.declined'
     | 'application.withdrawn'
-    | 'application.expired';
-  /** Omitted for an application that has not led to a policy. */
+    | 'application.expired'
+    | 'offer.created'
+    | 'offer.expired'
+    | 'offer.withdrawn';
+  /** Omitted for an application that has not led to a policy, and for an offer. */
   policyId?: string;
   applicationId?: string;
+  offerId?: string;
   occurredAt: Timestamp;
   data: Record<string, unknown>;
   /** Its position in the module's outbox, set when read from it. Increasing, with gaps where a transaction rolled back. */
@@ -502,6 +592,13 @@ export interface PolicyStore {
   getApplication(id: string): Promise<Application | null>;
   /** Oldest first. */
   listApplications(filter: ApplicationFilter): Promise<Application[]>;
+  /** Stores an offer with its events (ADR 0047). */
+  addOffer(o: Offer, events: PolicyEvent[]): Promise<void>;
+  getOffer(id: string): Promise<Offer | null>;
+  /** Oldest first. */
+  listOffers(filter: OfferFilter): Promise<Offer[]>;
+  /** Ends an open offer with its events. Throws PolicyConflictError if it is not open. */
+  endOffer(offerId: string, end: OfferEnd, events: PolicyEvent[]): Promise<void>;
   /**
    * Ends `supersede` in system time at tx.requestedAt and adds `add`, all or
    * nothing. Throws PolicyConflictError if any of them is no longer current.
@@ -571,6 +668,8 @@ export interface ProductOffer {
   transferAcceptanceDays: number;
   /** Days an application referred to a person may wait before it expires (ADR 0031). Omitted: 30. */
   applicationExpiryDays?: number;
+  /** Days an offer's price holds, counted from the day it is made (ADR 0047). Omitted: 30. */
+  offerValidDays?: number;
   /** How many days after the day of issue a new policy may start. Omitted: 90. */
   maxStartAheadDays?: number;
   /** The tariff series that prices it (ADR 0030). Omitted: no tariff, the premium is given by hand. */
@@ -2052,6 +2151,10 @@ export class PolicyService implements PolicyPort {
     return { id: this.d.ids.next('pev'), type, ...(policyId ? { policyId } : {}), applicationId, occurredAt: at, data };
   }
 
+  private offerEvent(type: PolicyEvent['type'], offerId: string, at: Timestamp, data: Record<string, unknown>): PolicyEvent {
+    return { id: this.d.ids.next('pev'), type, offerId, occurredAt: at, data };
+  }
+
   /** One event per superseded version, so the claims engine can reassess claims on it. */
   private superseded(policyId: string, at: Timestamp, ids: string[], by: PolicyVersion[]): PolicyEvent[] {
     return ids.map((versionId) => this.event('policy.version_superseded', policyId, at, { versionId, supersededBy: by.map((v) => v.id) }));
@@ -2300,6 +2403,121 @@ export class PolicyService implements PolicyPort {
       const decision: ApplicationDecision = { outcome: 'expired', note: `Not decided by ${a.deadline}`, decidedBy: by, decidedAt: now };
       await this.d.store.decideApplication(a.id, decision, [this.appEvent('application.expired', a.id, undefined, now, { deadline: a.deadline })]).catch(this.translate);
       out.push(await this.getApplication(a.id));
+    }
+    return out;
+  }
+
+  /**
+   * Makes an offer (ADR 0047): prices it as a quote does, and stores the price,
+   * which holds until `validUntil`. The postal code gives the zone and is not
+   * stored. Health questions are answered when the customer applies.
+   */
+  async createOffer(input: OfferInput, by: string): Promise<Offer> {
+    if (!OFFER_REQUESTED_VIA.includes(input.requestedVia)) throw new PolicyError('validation', `requestedVia must be one of ${OFFER_REQUESTED_VIA.join(', ')}`);
+    const r = input.recipient as Partial<{ partyId: string; name: string; email: string; language: string }> | undefined;
+    if (!r || typeof r !== 'object') throw new PolicyError('validation', 'recipient is required');
+    let recipient: OfferRecipient;
+    if (r.partyId !== undefined) {
+      if (r.name !== undefined || r.email !== undefined || r.language !== undefined) throw new PolicyError('validation', 'Give recipient.partyId or name, email and language, not both');
+      if (input.postalCode !== undefined) throw new PolicyError('validation', "Give postalCode only for a recipient who is not a party; a party's address gives the zone");
+      recipient = { partyId: r.partyId };
+    } else {
+      const name = r.name?.trim();
+      const email = r.email?.trim();
+      if (!name) throw new PolicyError('validation', 'recipient.name is required');
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new PolicyError('validation', 'recipient.email must be an email address');
+      const languages = MARKET_LANGUAGES[input.market];
+      const language = r.language ?? languages?.[0];
+      if (!language || (languages ? !languages.includes(language) : !/^[a-z]{2}$/.test(language))) {
+        throw new PolicyError('validation', `recipient.language must be one of ${languages?.join(', ') ?? 'the ISO 639-1 codes'}`);
+      }
+      recipient = { name, email, language };
+    }
+    const a = input.animal as OfferAnimal | undefined;
+    if (!a || typeof a !== 'object') throw new PolicyError('validation', 'animal is required');
+    const animal = { species: a.species, ...(a.breed ? { breed: a.breed } : {}), birthDate: a.birthDate };
+    const quote = await this.quote({
+      market: input.market,
+      productVersion: input.productVersion,
+      startDate: input.startDate,
+      animal,
+      ...('partyId' in recipient ? { policyholderPartyId: recipient.partyId } : input.postalCode !== undefined ? { postalCode: input.postalCode } : {}),
+      ...(input.vetCare ? { vetCare: input.vetCare } : {}),
+      ...(input.life ? { life: input.life } : {}),
+      ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
+    });
+    const offer = (await this.d.products.offer(input.productVersion, input.startDate))!;
+    const allowed = offer.paymentIntervals ?? ['year'];
+    const paymentInterval = input.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
+    if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
+    const now = this.d.clock.now();
+    const today = marketDate(input.market, now);
+    const days = Math.min(offer.offerValidDays ?? 30, MAX_OFFER_VALID_DAYS);
+    const created: Offer = {
+      id: this.d.ids.next('ofr'),
+      market: input.market,
+      productVersion: input.productVersion,
+      startDate: quote.startDate,
+      endDate: quote.endDate,
+      vetCare: quote.vetCare,
+      deductibleOption: quote.deductibleOption,
+      ...(quote.life ? { life: quote.life } : {}),
+      ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
+      paymentInterval,
+      animal: { ...animal, ...(a.name?.trim() ? { name: a.name.trim() } : {}) },
+      price: quote.price,
+      premium: { amount: quote.price.termPremium, currency: quote.price.currency },
+      hasUnderwriting: offer.underwritingSeries !== undefined,
+      recipient,
+      requestedVia: input.requestedVia,
+      validUntil: addDays(today, days),
+      status: 'open',
+      createdBy: by,
+      createdAt: now,
+    };
+    // No name or email address in the event: it is published to others.
+    const event = this.offerEvent('offer.created', created.id, now, {
+      market: created.market,
+      productVersion: created.productVersion,
+      validUntil: created.validUntil,
+      premium: created.premium.amount,
+      currency: created.premium.currency,
+      ...('partyId' in recipient ? { partyId: recipient.partyId } : {}),
+    });
+    await this.d.store.addOffer(created, [event]).catch(this.translate);
+    return this.getOffer(created.id);
+  }
+
+  async getOffer(id: string): Promise<Offer> {
+    const o = await this.d.store.getOffer(id);
+    if (!o) throw new PolicyError('not_found', `Offer ${id} not found`);
+    return o;
+  }
+
+  listOffers(filter: OfferFilter = {}): Promise<Offer[]> {
+    return this.d.store.listOffers(filter);
+  }
+
+  /** Withdraws an open offer, with a reason (ADR 0047). */
+  async withdrawOffer(id: string, reason: string, by: string): Promise<Offer> {
+    if (!reason?.trim()) throw new PolicyError('validation', 'reason is required');
+    const o = await this.getOffer(id);
+    if (o.status !== 'open') throw new PolicyError('conflict', `Offer ${id} is ${o.status}, not open`);
+    const now = this.d.clock.now();
+    const end: OfferEnd = { outcome: 'withdrawn', reason: reason.trim(), endedBy: by, endedAt: now };
+    await this.d.store.endOffer(id, end, [this.offerEvent('offer.withdrawn', id, now, { market: o.market, reason: end.reason })]).catch(this.translate);
+    return this.getOffer(id);
+  }
+
+  /** Ends every open offer whose last day has passed in its market (ADR 0047). */
+  async expireOffers(markets: '*' | ReadonlySet<string>, by: string): Promise<Offer[]> {
+    const now = this.d.clock.now();
+    const out: Offer[] = [];
+    for (const o of await this.d.store.listOffers({ status: 'open' })) {
+      if ((markets !== '*' && !markets.has(o.market)) || o.validUntil >= marketDate(o.market, now)) continue;
+      const end: OfferEnd = { outcome: 'expired', endedBy: by, endedAt: now };
+      await this.d.store.endOffer(o.id, end, [this.offerEvent('offer.expired', o.id, now, { market: o.market, validUntil: o.validUntil })]).catch(this.translate);
+      out.push(await this.getOffer(o.id));
     }
     return out;
   }
@@ -2576,6 +2794,44 @@ export class InMemoryPolicyStore implements PolicyStore {
           (!f.animalId || a.animalId === f.animalId) &&
           (!f.policyholderPartyId || a.policyholderPartyId === f.policyholderPartyId),
       );
+  }
+
+  private offers: Offer[] = [];
+  private offerEnds = new Map<string, OfferEnd>();
+
+  async addOffer(o: Offer, events: PolicyEvent[]) {
+    if (this.offers.some((x) => x.id === o.id)) throw new PolicyConflictError(`Offer ${o.id} exists`);
+    this.offers.push(structuredClone(o));
+    this.outbox.push(...structuredClone(events));
+  }
+
+  private offerView(o: Offer): Offer {
+    const end = this.offerEnds.get(o.id);
+    return structuredClone(end ? { ...o, status: end.outcome, end } : o);
+  }
+
+  async getOffer(id: string) {
+    const o = this.offers.find((x) => x.id === id);
+    return o ? this.offerView(o) : null;
+  }
+
+  async listOffers(f: OfferFilter) {
+    const email = f.email?.toLowerCase();
+    return this.offers.map((o) => this.offerView(o)).filter(
+      (o) =>
+        (!f.status || o.status === f.status) &&
+        (!f.market || o.market === f.market) &&
+        (!email || ('email' in o.recipient && o.recipient.email.toLowerCase() === email)) &&
+        (!f.partyId || ('partyId' in o.recipient && o.recipient.partyId === f.partyId)) &&
+        (!f.from || marketDate(o.market, o.createdAt) >= f.from),
+    );
+  }
+
+  async endOffer(offerId: string, end: OfferEnd, events: PolicyEvent[]) {
+    const o = this.offers.find((x) => x.id === offerId);
+    if (!o || o.status !== 'open' || this.offerEnds.has(offerId)) throw new PolicyConflictError(`Offer ${offerId} is not open`);
+    this.offerEnds.set(offerId, structuredClone(end));
+    this.outbox.push(...structuredClone(events));
   }
 
   async createGroup(g: PolicyGroup) {

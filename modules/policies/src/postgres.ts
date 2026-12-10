@@ -6,15 +6,20 @@
  * Migration 0022 adds cancellation fields and the outbox (ADR 0008, 0029), and
  * migration 0023 renewal, migration 0025 proposals and transfer, and migration
  * 0026 changes during a term. Migration 0029 adds applications (ADR 0031),
- * and migration 0030 the decisions on referred ones.
+ * and migration 0030 the decisions on referred ones. Migration 0082 adds
+ * offers (ADR 0047).
  */
 import type pg from 'pg';
+import { marketDate } from '@petvold/common';
 import {
   PolicyConflictError,
   type Application,
   type ApplicationDecision,
   type ApplicationFilter,
   type IssueExtra,
+  type Offer,
+  type OfferEnd,
+  type OfferFilter,
   type ISODate,
   type Policy,
   type PolicyEvent,
@@ -300,7 +305,7 @@ export class PostgresPolicyStore implements PolicyStore {
 
   async pendingEvents(limit: number): Promise<PolicyEvent[]> {
     const { rows } = await this.pool.query(
-      `select seq, event_id, type, policy_id, application_id, occurred_at, data from policies.outbox where published_at is null order by seq limit $1`,
+      `select seq, event_id, type, policy_id, application_id, offer_id, occurred_at, data from policies.outbox where published_at is null order by seq limit $1`,
       [limit],
     );
     return rows.map((r) => ({
@@ -308,6 +313,7 @@ export class PostgresPolicyStore implements PolicyStore {
       type: r.type,
       ...(r.policy_id === null ? {} : { policyId: r.policy_id }),
       ...(r.application_id === null ? {} : { applicationId: r.application_id }),
+      ...(r.offer_id === null ? {} : { offerId: r.offer_id }),
       occurredAt: iso(r.occurred_at),
       data: r.data,
       sequence: Number(r.seq),
@@ -338,6 +344,78 @@ export class PostgresPolicyStore implements PolicyStore {
       [f.status ?? null, f.market ?? null, f.animalId ?? null, f.policyholderPartyId ?? null],
     );
     return rows.map(toApplication);
+  }
+
+  async addOffer(o: Offer, events: PolicyEvent[]): Promise<void> {
+    await this.tx(async (db) => {
+      const r = o.recipient;
+      await db.query(
+        `insert into policies.offer (offer_id, market, product_version, start_date, end_date, choices, animal, price, premium, currency,
+           party_id, recipient_name, recipient_email, language, requested_via, valid_until, created_by, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+        [
+          o.id,
+          o.market,
+          o.productVersion,
+          o.startDate,
+          o.endDate,
+          JSON.stringify({
+            vetCare: o.vetCare,
+            deductibleOption: o.deductibleOption,
+            ...(o.life ? { life: o.life } : {}),
+            ...(o.campaignCode ? { campaignCode: o.campaignCode } : {}),
+            paymentInterval: o.paymentInterval,
+            hasUnderwriting: o.hasUnderwriting,
+          }),
+          JSON.stringify(o.animal),
+          JSON.stringify(o.price),
+          o.premium.amount,
+          o.premium.currency,
+          'partyId' in r ? r.partyId : null,
+          'name' in r ? r.name : null,
+          'email' in r ? r.email : null,
+          'language' in r ? r.language : null,
+          o.requestedVia,
+          o.validUntil,
+          o.createdBy,
+          o.createdAt,
+        ],
+      );
+      await insertEvents(db, events);
+    }, o.id);
+  }
+
+  async getOffer(id: string): Promise<Offer | null> {
+    const { rows } = await this.pool.query(`${OFFERS} where o.offer_id = $1`, [id]);
+    return rows[0] ? toOffer(rows[0]) : null;
+  }
+
+  async listOffers(f: OfferFilter): Promise<Offer[]> {
+    const { rows } = await this.pool.query(
+      `${OFFERS} where ($1::text is null or coalesce(e.outcome, 'open') = $1) and ($2::text is null or o.market = $2)
+         and ($3::text is null or lower(o.recipient_email) = lower($3)) and ($4::text is null or o.party_id = $4)
+         and ($5::date is null or (o.created_at at time zone 'UTC')::date >= $5::date - 1)
+       order by o.created_at, o.offer_id`,
+      [f.status ?? null, f.market ?? null, f.email ?? null, f.partyId ?? null, f.from ?? null],
+    );
+    // The day an offer was made is the market's day: the query takes a day more, and this keeps the right ones.
+    return rows.map(toOffer).filter((o) => !f.from || marketDate(o.market, o.createdAt) >= f.from);
+  }
+
+  async endOffer(offerId: string, end: OfferEnd, events: PolicyEvent[]): Promise<void> {
+    await this.tx(async (db) => {
+      // Two ends at once: the primary key lets one win, and the other gets a unique violation (a conflict).
+      const { rows } = await db.query(`select 1 from policies.offer o left join policies.offer_end e using (offer_id) where o.offer_id = $1 and e.offer_id is null`, [offerId]);
+      if (!rows[0]) throw new PolicyConflictError(`Offer ${offerId} is not open`);
+      await db.query(`insert into policies.offer_end (offer_id, outcome, reason, ended_by, ended_at) values ($1, $2, $3, $4, $5)`, [
+        offerId,
+        end.outcome,
+        end.reason ?? null,
+        end.endedBy,
+        end.endedAt,
+      ]);
+      await insertEvents(db, events);
+    }, offerId);
   }
 
   async decideApplication(applicationId: string, decision: ApplicationDecision, events: PolicyEvent[]): Promise<void> {
@@ -490,10 +568,11 @@ async function insertVersion(db: pg.PoolClient, v: PolicyVersion, animalId: stri
 
 async function insertEvents(db: pg.PoolClient, events: PolicyEvent[]) {
   for (const e of events) {
-    await db.query(`insert into policies.outbox (event_id, policy_id, application_id, type, occurred_at, data) values ($1, $2, $3, $4, $5, $6)`, [
+    await db.query(`insert into policies.outbox (event_id, policy_id, application_id, offer_id, type, occurred_at, data) values ($1, $2, $3, $4, $5, $6, $7)`, [
       e.id,
       e.policyId ?? null,
       e.applicationId ?? null,
+      e.offerId ?? null,
       e.type,
       e.occurredAt,
       JSON.stringify(e.data),
@@ -502,6 +581,36 @@ async function insertEvents(db: pg.PoolClient, events: PolicyEvent[]) {
 }
 
 const iso = (d: Date | string) => new Date(d).toISOString();
+
+const OFFERS = `select o.offer_id, o.market, o.product_version, o.start_date::text as start_date, o.end_date::text as end_date, o.choices, o.animal,
+  o.price, o.premium, o.currency, o.party_id, o.recipient_name, o.recipient_email, o.language, o.requested_via, o.valid_until::text as valid_until,
+  o.created_by, o.created_at, e.outcome, e.reason, e.ended_by, e.ended_at
+  from policies.offer o left join policies.offer_end e using (offer_id)`;
+
+function toOffer(r: Record<string, any>): Offer {
+  const { hasUnderwriting, ...choices } = r.choices;
+  return {
+    id: r.offer_id,
+    market: r.market,
+    productVersion: r.product_version,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    ...choices,
+    animal: r.animal,
+    price: r.price,
+    premium: { amount: Number(r.premium), currency: r.currency },
+    hasUnderwriting: hasUnderwriting === true,
+    recipient: r.party_id === null ? { name: r.recipient_name, email: r.recipient_email, language: r.language } : { partyId: r.party_id },
+    requestedVia: r.requested_via,
+    validUntil: r.valid_until,
+    status: r.outcome ?? 'open',
+    ...(r.outcome === null
+      ? {}
+      : { end: { outcome: r.outcome, ...(r.reason === null ? {} : { reason: r.reason }), endedBy: r.ended_by, endedAt: iso(r.ended_at) } }),
+    createdBy: r.created_by,
+    createdAt: iso(r.created_at),
+  };
+}
 
 const APPLICATIONS = `select a.application_id, a.market, a.animal_id, a.policyholder_party_id, a.product_version, a.start_date::text as start_date, a.choices,
   a.acceptance, a.premium, a.currency, a.status, a.deadline::text as deadline, a.underwriting, a.policy_id, a.received_by, a.received_at,

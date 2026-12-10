@@ -80,6 +80,8 @@ export interface PolicySettings {
   transferAcceptanceDays?: number;
   /** Days an application referred to a person may wait before it expires (ADR 0031). Default 30. */
   applicationExpiryDays?: number;
+  /** Days an offer's price holds, from the day it is made (ADR 0047). 1-90, default 30. */
+  offerValidDays?: number;
   /**
    * How many days after the day of issue a new policy may start, 0-365. Default
    * 90. The price and the underwriting are set on the day of issue, so a start
@@ -111,7 +113,7 @@ export function billingSettingsOf(c: ProductContent): Required<BillingSettings> 
   return { ...BILLING_SETTING_DEFAULTS, ...structuredClone(c.billing ?? {}) };
 }
 
-export const POLICY_SETTING_DEFAULTS: Required<PolicySettings> = { midTermCancellation: 'term-end', termMonths: 12, renewalLeadDays: 45, transferAcceptanceDays: 30, applicationExpiryDays: 30, maxStartAheadDays: 90 };
+export const POLICY_SETTING_DEFAULTS: Required<PolicySettings> = { midTermCancellation: 'term-end', termMonths: 12, renewalLeadDays: 45, transferAcceptanceDays: 30, applicationExpiryDays: 30, offerValidDays: 30, maxStartAheadDays: 90 };
 
 /** The product's policy settings with defaults filled in. Pure. */
 export function policySettingsOf(c: ProductContent): Required<PolicySettings> {
@@ -502,6 +504,9 @@ export class ProductService {
       }
       if (ps.applicationExpiryDays !== undefined && (!Number.isSafeInteger(ps.applicationExpiryDays) || ps.applicationExpiryDays < 1 || ps.applicationExpiryDays > 90)) {
         fail('policy.applicationExpiryDays must be 1-90');
+      }
+      if (ps.offerValidDays !== undefined && (!Number.isSafeInteger(ps.offerValidDays) || ps.offerValidDays < 1 || ps.offerValidDays > 90)) {
+        fail('policy.offerValidDays must be 1-90');
       }
       if (ps.maxStartAheadDays !== undefined && (!Number.isSafeInteger(ps.maxStartAheadDays) || ps.maxStartAheadDays < 0 || ps.maxStartAheadDays > 365)) {
         fail('policy.maxStartAheadDays must be 0-365');

@@ -17,7 +17,7 @@ export type Timestamp = string;
  * and 6). Anything else in a module's event stays inside Petvold: names, notes,
  * who did it. Types are versioned: a breaking change is a new `.vN`.
  */
-export type SubjectField = 'policyId' | 'applicationId' | 'claimId' | 'animalId' | 'noticeId' | 'runId' | 'invoiceId' | 'paymentId' | 'payoutId' | 'refundId' | 'recoveryId' | 'mandateId' | 'collectionId' | 'day';
+export type SubjectField = 'policyId' | 'applicationId' | 'offerId' | 'claimId' | 'animalId' | 'noticeId' | 'runId' | 'invoiceId' | 'paymentId' | 'payoutId' | 'refundId' | 'recoveryId' | 'mandateId' | 'collectionId' | 'day';
 
 /** A request for information (ADR 0036): what was asked for and when it is due, never the note. */
 const INFORMATION_FIELDS = ['requestId', 'recipient', 'items', 'dueDate', 'status'];
@@ -81,6 +81,10 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'application.declined': { source: 'policies', subject: 'applicationId', fields: ['outcome', 'reasons', 'reason'] },
   'application.withdrawn': { source: 'policies', subject: 'applicationId', fields: [] },
   'application.expired': { source: 'policies', subject: 'applicationId', fields: ['deadline'] },
+  // No name or email address: those stay in the offer (ADR 0047).
+  'offer.created': { source: 'policies', subject: 'offerId', fields: ['productVersion', 'validUntil', 'premium', 'currency', 'partyId'] },
+  'offer.expired': { source: 'policies', subject: 'offerId', fields: ['validUntil'] },
+  'offer.withdrawn': { source: 'policies', subject: 'offerId', fields: ['reason'] },
   'proposal.created': { source: 'policies', subject: 'policyId', fields: ['proposalId', 'kind', 'fromPartyId', 'toPartyId', 'from', 'deadline', 'deceasedOn'] },
 };
 
@@ -90,6 +94,7 @@ export interface SourceEvent {
   type: string;
   policyId?: string;
   applicationId?: string;
+  offerId?: string;
   claimId?: string;
   animalId?: string;
   noticeId?: string;

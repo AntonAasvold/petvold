@@ -62,9 +62,9 @@ export interface LifeForm {
 
 export const emptyLifeForm = (): LifeForm => ({ enabled: false, sums: '', maxEntryAgeYears: '', endsAtAgeYears: '', endsAtAgeByBreed: '', valueByAge: '0: 100', waitingPeriodDays: '30' });
 
-export const POLICY_SETTINGS = ['termMonths', 'renewalLeadDays', 'transferAcceptanceDays', 'applicationExpiryDays', 'maxStartAheadDays'] as const;
+export const POLICY_SETTINGS = ['termMonths', 'renewalLeadDays', 'transferAcceptanceDays', 'applicationExpiryDays', 'offerValidDays', 'maxStartAheadDays'] as const;
 export type PolicySetting = (typeof POLICY_SETTINGS)[number];
-export const POLICY_DEFAULTS: Record<PolicySetting, number> = { termMonths: 12, renewalLeadDays: 45, transferAcceptanceDays: 30, applicationExpiryDays: 30, maxStartAheadDays: 90 };
+export const POLICY_DEFAULTS: Record<PolicySetting, number> = { termMonths: 12, renewalLeadDays: 45, transferAcceptanceDays: 30, applicationExpiryDays: 30, offerValidDays: 30, maxStartAheadDays: 90 };
 
 /** The languages a label is edited in: those it has, then Swedish and English. */
 export const labelLanguages = (labels: Labels): string[] => [...new Set([...Object.keys(labels), 'sv', 'en'])];

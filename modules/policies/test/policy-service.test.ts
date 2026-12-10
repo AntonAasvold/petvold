@@ -551,6 +551,72 @@ test('a quote prices the facts with the product\'s tariff, and stores nothing', 
   await rejects(s.quote({ ...base, animal: { species: 'dog', birthDate: '2026-05-01' } }), 'validation', /not born/);
 });
 
+test('an offer keeps the price and the zone, never the postal code, until its last day; then it expires or is withdrawn (ADR 0047)', async () => {
+  let now = '2026-03-20T10:00:00.000Z';
+  let n = 0;
+  const store = new InMemoryPolicyStore();
+  const s = new PolicyService({
+    store,
+    products: {
+      offer: async (pv) =>
+        pv === 'SE-PLAIN@1' ? offer() : offer({ tariffSeries: 'SE-HUND-TARIFF', offerValidDays: pv === 'SE-SHORT@1' ? 10 : undefined, paymentIntervals: ['year', 'month'] }),
+      versionOnSale: async () => null,
+    },
+    animals: { get: async () => null },
+    parties: { marketOf: async (id) => (id === 'pty_anna' ? 'SE' : null), postalCodeOf: async () => '111 22' },
+    tariffs: { tariffInForce: async (series) => ({ content: TARIFF, ref: { series, version: 1, checksum: 'c' } }) },
+    clock: { now: () => now },
+    ids: { next: (p) => `${p}_${++n}` },
+  });
+  const animal = { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-03-14', name: ' Bella ' };
+  const base = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-04-01', animal, requestedVia: 'phone' as const };
+  const o = await s.createOffer({ ...base, postalCode: '11122', recipient: { name: ' Eva Ek ', email: 'Eva@Example.test' } }, 'cs');
+  assert.deepEqual(
+    [o.status, o.validUntil, o.recipient, o.animal.name, o.price.facts.zone, o.premium, o.paymentInterval, o.hasUnderwriting],
+    ['open', '2026-04-19', { name: 'Eva Ek', email: 'Eva@Example.test', language: 'sv' }, 'Bella', 'city', { amount: o.price.termPremium, currency: 'SEK' }, 'year', false],
+  );
+  assert.ok(!JSON.stringify(o).includes('11122'), 'the postal code is not kept');
+  // The same price as a quote for the same facts.
+  const q = await s.quote({ market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-04-01', animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-03-14' }, postalCode: '11122' });
+  assert.equal(o.price.inputHash, q.price.inputHash);
+  // To a customer: the party's address gives the zone, and the event names the party but no one's name or address.
+  const toAnna = await s.createOffer({ ...base, productVersion: 'SE-SHORT@1', paymentInterval: 'month', recipient: { partyId: 'pty_anna' } }, 'cs');
+  assert.deepEqual([toAnna.recipient, toAnna.validUntil, toAnna.paymentInterval, toAnna.price.facts.zone], [{ partyId: 'pty_anna' }, '2026-03-30', 'month', 'city']);
+  const events = await store.pendingEvents(10);
+  assert.deepEqual(events.map((e) => [e.type, e.offerId, e.data.market]), [['offer.created', o.id, 'SE'], ['offer.created', toAnna.id, 'SE']]);
+  assert.equal(events[1]!.data.partyId, 'pty_anna');
+  assert.ok(!JSON.stringify(events).includes('Eva'), 'no name or email address in the events');
+
+  await rejects(s.createOffer({ ...base, recipient: { name: 'Eva', email: 'not-an-address' } }, 'cs'), 'validation', /email/);
+  await rejects(s.createOffer({ ...base, recipient: { name: 'Eva', email: 'eva@example.test', language: 'de' } }, 'cs'), 'validation', /language/);
+  await rejects(s.createOffer({ ...base, recipient: { partyId: 'pty_anna' }, postalCode: '11122' }, 'cs'), 'validation', /postalCode/);
+  await rejects(s.createOffer({ ...base, recipient: { partyId: 'pty_none' } }, 'cs'), 'validation', /does not exist/);
+  await rejects(s.createOffer({ ...base, requestedVia: 'flyer' as never, recipient: { partyId: 'pty_anna' } }, 'cs'), 'validation', /requestedVia/);
+  await rejects(s.createOffer({ ...base, paymentInterval: 'week', recipient: { partyId: 'pty_anna' } }, 'cs'), 'validation', /payment intervals/);
+  await rejects(s.createOffer({ ...base, productVersion: 'SE-PLAIN@1', recipient: { partyId: 'pty_anna' } }, 'cs'), 'conflict', /no tariff/);
+
+  assert.deepEqual((await s.listOffers({ email: 'eva@example.TEST' })).map((x) => x.id), [o.id]);
+  assert.deepEqual((await s.listOffers({ partyId: 'pty_anna' })).map((x) => x.id), [toAnna.id]);
+  assert.deepEqual((await s.listOffers({ from: '2026-03-21' })).length, 0);
+
+  // Withdrawn with a reason, once.
+  await rejects(s.withdrawOffer(o.id, ' ', 'cs'), 'validation', /reason/);
+  const withdrawn = await s.withdrawOffer(o.id, 'The customer chose another product', 'cs');
+  assert.deepEqual([withdrawn.status, withdrawn.end?.reason, withdrawn.end?.endedBy], ['withdrawn', 'The customer chose another product', 'cs']);
+  await rejects(s.withdrawOffer(o.id, 'again', 'cs'), 'conflict', /withdrawn/);
+
+  // The last day holds; the day after, the run ends it.
+  now = '2026-03-30T21:00:00.000Z'; // 22:00 on the last day in Stockholm
+  assert.deepEqual(await s.expireOffers('*', 'job'), []);
+  now = '2026-03-30T22:30:00.000Z'; // 00:30 the day after
+  assert.deepEqual(await s.expireOffers(new Set(['DE']), 'job'), []);
+  const expired = await s.expireOffers('*', 'job');
+  assert.deepEqual(expired.map((x) => [x.id, x.status, x.end?.endedBy]), [[toAnna.id, 'expired', 'job']]);
+  assert.deepEqual(await s.expireOffers('*', 'job'), []);
+  assert.deepEqual((await s.listOffers({ status: 'open' })).length, 0);
+  await rejects(s.getOffer('ofr_none'), 'not_found');
+});
+
 test('a product with a tariff is priced at issue, change and renewal; a manual premium needs the right and a reason (ADR 0030)', async () => {
   const { TARIFF, PRICE_TERMS } = await import('@petvold/pricing-core/fixtures');
   let now = '2026-03-20T10:00:00.000Z';

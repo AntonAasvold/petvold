@@ -2094,6 +2094,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/offer-expiry-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End open offers whose last day has passed
+         * @description Requires the permission `policies:renew`, like the other scheduled policy jobs (ADR 0047). Every `open` offer in the caller's markets whose `validUntil` has passed becomes `expired`. Running it twice is harmless.
+         */
+        post: operations["expireOffers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Offers, oldest first
+         * @description Requires the permission `offers:read`. `status=open` lists the offers
+         *     that still hold; `email` finds a person's offers, in any case;
+         *     `partyId` a customer's; `from` the ones made on or after a day. Only
+         *     offers in the caller's markets; a role bound to a clinic or to policies
+         *     sees none.
+         */
+        get: operations["listOffers"];
+        put?: never;
+        /**
+         * Make an offer to a prospective customer
+         * @description Requires the permission `offers:write` (ADR 0047). Prices the product
+         *     as `POST /v1/quotes` does and stores the offer with the price and its
+         *     evidence. The price holds until `validUntil`: the day of the offer plus
+         *     the product's `policy.offerValidDays` (default 30).
+         *
+         *     The recipient is a party, whose address gives the zone, or someone who
+         *     is not a customer: a name, an email address and a language, with an
+         *     optional `postalCode` for the zone. The postal code is never stored,
+         *     only the zone. `requestedVia` says how the person asked for the offer
+         *     (GDPR art. 6.1 b). The animal is described, not registered. Health
+         *     questions are answered when the customer applies.
+         *
+         *     A product without a tariff answers `409`.
+         */
+        post: operations["createOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers/{offerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An offer with its price and status
+         * @description Requires the permission `offers:read`. An offer outside the caller's scope answers 404.
+         */
+        get: operations["getOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers/{offerId}/withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw an open offer
+         * @description Requires the permission `offers:write` (ADR 0047). Only an `open` offer (`409` otherwise). The reason is kept with the offer.
+         */
+        post: operations["withdrawOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/policies": {
         parameters: {
             query?: never;
@@ -5305,6 +5405,11 @@ export interface components {
                  */
                 applicationExpiryDays: number;
                 /**
+                 * @description Days an offer's price holds, from the day it is made (ADR 0047).
+                 * @default 30
+                 */
+                offerValidDays: number;
+                /**
                  * @description How many days after the day of issue a new policy may start. The price and the underwriting are set on the day of issue. 0, it starts the same day.
                  * @default 90
                  */
@@ -7096,6 +7201,84 @@ export interface components {
             price: components["schemas"]["PriceResult"];
             /** @description What an application with the answers would lead to, if answers were given. */
             underwriting?: components["schemas"]["UnderwritingResult"];
+        };
+        OfferRequest: {
+            market: components["schemas"]["Market"];
+            productVersion: string;
+            startDate: components["schemas"]["Date"];
+            animal: components["schemas"]["OfferAnimal"];
+            /** @description For a recipient who is not a party: gives the zone, and is not stored. */
+            postalCode?: string;
+            vetCare?: {
+                annualLimit?: components["schemas"]["NonNegativeMoney"];
+                deductible?: string;
+            };
+            life?: components["schemas"]["LifeChoice"];
+            campaignCode?: string;
+            /** @description One of the product's payment intervals. Omitted: the product's default. */
+            paymentInterval?: string;
+            recipient: components["schemas"]["OfferRecipient"];
+            /**
+             * @description How the person asked for the offer (GDPR art. 6.1 b).
+             * @enum {string}
+             */
+            requestedVia: "phone" | "email" | "web" | "other";
+        };
+        /** @description The animal as the offer describes it. It is not registered. */
+        OfferAnimal: {
+            species: string;
+            breed?: string;
+            birthDate: components["schemas"]["Date"];
+            name?: string;
+        };
+        /** @description A party, whose name, email address and language are used; or someone who is not a customer. */
+        OfferRecipient: {
+            partyId: string;
+        } | {
+            name: string;
+            email: string;
+            /** @description One of the market's languages. Omitted: the market's first. */
+            language?: string;
+        };
+        Offer: {
+            id: string;
+            market: components["schemas"]["Market"];
+            productVersion: string;
+            startDate: components["schemas"]["Date"];
+            endDate: components["schemas"]["Date"];
+            vetCare: components["schemas"]["VetCareTerms"];
+            deductibleOption: string;
+            life?: components["schemas"]["LifeTerms"];
+            campaignCode?: string;
+            paymentInterval: string;
+            animal: components["schemas"]["OfferAnimal"];
+            price: components["schemas"]["PriceResult"];
+            /** @description The premium for the first term. */
+            premium: {
+                amount: components["schemas"]["NonNegativeMoney"];
+                currency: components["schemas"]["Currency"];
+            };
+            /** @description The product has health questions, answered when the customer applies; the answers may give riders or a decline. */
+            hasUnderwriting: boolean;
+            recipient: components["schemas"]["OfferRecipient"];
+            /** @enum {string} */
+            requestedVia: "phone" | "email" | "web" | "other";
+            /** @description The last day the price holds. */
+            validUntil: components["schemas"]["Date"];
+            /** @enum {string} */
+            status: "open" | "accepted" | "expired" | "withdrawn";
+            end?: {
+                /** @enum {string} */
+                outcome: "expired" | "withdrawn";
+                reason?: string;
+                endedBy: string;
+                endedAt: components["schemas"]["DateTime"];
+            };
+            createdBy: string;
+            createdAt: components["schemas"]["DateTime"];
+        };
+        OfferWithdrawalRequest: {
+            reason: string;
         };
         ClaimSummary: {
             id: string;
@@ -11086,6 +11269,155 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Application"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    expireOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offers that expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expired: components["schemas"]["Offer"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listOffers: {
+        parameters: {
+            query?: {
+                status?: "open" | "accepted" | "expired" | "withdrawn";
+                market?: components["schemas"]["Market"];
+                email?: string;
+                partyId?: string;
+                from?: components["schemas"]["Date"];
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Offer"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    createOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferRequest"];
+            };
+        };
+        responses: {
+            /** @description The offer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    withdrawOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferWithdrawalRequest"];
+            };
+        };
+        responses: {
+            /** @description The withdrawn offer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

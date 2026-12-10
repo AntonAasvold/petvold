@@ -57,8 +57,10 @@ En roll som inte finns i inställningarna ger inga rättigheter. Det finns ingen
 | `policies:quote` | Prisindikation, utan att något sparas (ADR 0030) | `POST /v1/quotes` |
 | `policies:price-override` | Sätta en annan premie än tariffens, med motivering (ADR 0030) | `POST /v1/policies`, `.../changes`, `.../renewals` med `premium` och `priceOverride` |
 | `policies:write` | Teckna, ändra, förnya, avsluta och återkalla avslut av policyer, och besvara förslag, och hantera grupper | `POST /v1/policies`, `POST /v1/policy-groups`, `.../members`, `.../changes`, `.../renewals`, `.../cancellations`, `.../reinstatements`, `POST /v1/policy-proposals/{id}/acceptances`, `.../rejections` |
-| `policies:renew` | Schemalagda körningar: förnyelse, avslut av överlåtelser som inte godkändes i tid, och utgång av ansökningar | `POST /v1/renewal-runs`, `POST /v1/policy-proposal-expiry-runs`, `POST /v1/application-expiry-runs` |
+| `policies:renew` | Schemalagda körningar: förnyelse, avslut av överlåtelser som inte godkändes i tid, och utgång av ansökningar och offerter | `POST /v1/renewal-runs`, `POST /v1/policy-proposal-expiry-runs`, `POST /v1/application-expiry-runs`, `POST /v1/offer-expiry-runs` |
 | `policies:underwrite` | Besluta om en ansökan i kön för manuell prövning: godkänna, med eller utan förbehåll, eller avslå med skälskod (ADR 0031) | `POST /v1/applications/{id}/decisions` |
+| `offers:read` | Läsa offerter till blivande kunder, med mottagarens namn och e-postadress (ADR 0047) | `GET /v1/offers`, `GET /v1/offers/{id}` |
+| `offers:write` | Göra offerter och dra tillbaka dem (ADR 0047) | `POST /v1/offers`, `POST /v1/offers/{id}/withdrawals` |
 | `notices:read` | Läsa kundmeddelanden och deras utskick (ADR 0032), och bolagets inställningar för dem. Meddelandena har partens id, inte namn eller adress. | `GET /v1/notices`, `.../{id}`, `GET /v1/settings/notices`, `.../versions` |
 | `notices:deliver` | Rapportera att ett meddelande skickades, med dokumentets id och kontrollsumma, eller att utskicket misslyckades | `POST /v1/notices/{id}/deliveries` |
 | `notices:configure` | Ändra bolagets inställningar för meddelanden: texter, dagar för "snarast" och typer som stängs av | `POST /v1/settings/notices/versions` |
@@ -103,13 +105,13 @@ Petvold levereras med de här rollerna som utgångspunkt:
 | `rules-publisher` | `rules:read`, `rules:publish`, `rules:simulate`, `catalog:read` | – | Granskar och publicerar regler |
 | `animal-registrar` | `animals:read`, `animals:write`, `catalog:read`, `parties:read` | – | Registrerar djur och ägarbyten, till exempel kundservice |
 | `party-registrar` | `parties:read`, `parties:write` | – | Registrerar personer och organisationer, till exempel kundservice |
-| `policy-registrar` | `policies:read`, `policies:write`, `policies:quote`, `animals:read`, `parties:read`, `catalog:read`, `notices:read` | – | Tecknar policyer, till exempel säljkanal eller kundservice |
-| `underwriter` | `policies:read`, `policies:write`, `policies:quote`, `policies:price-override`, `policies:underwrite`, `animals:read`, `parties:read`, `catalog:read`, `notices:read` | – | Beslutar om ansökningar och priser som behöver en person, till exempel manuellt pris |
+| `policy-registrar` | `policies:read`, `policies:write`, `policies:quote`, `offers:read`, `offers:write`, `animals:read`, `parties:read`, `catalog:read`, `notices:read` | – | Tecknar policyer och gör offerter, till exempel säljkanal eller kundservice |
+| `underwriter` | `policies:read`, `policies:write`, `policies:quote`, `policies:price-override`, `policies:underwrite`, `offers:read`, `offers:write`, `animals:read`, `parties:read`, `catalog:read`, `notices:read` | – | Beslutar om ansökningar och priser som behöver en person, till exempel manuellt pris |
 | `document-service` | `notices:read`, `notices:deliver`, `parties:read`, `policies:read`, `catalog:read` | – | Bolagets dokumentsystem: hämtar meddelanden, gör och skickar dokumenten och rapporterar utskicken (ADR 0032) |
 | `integration-admin` | `webhooks:read`, `webhooks:manage` | – | Kopplar bolagets system till Petvolds händelser med webhooks (ADR 0033) |
 | `operations` | `jobs:read`, `jobs:operate`, `jobs:configure`, `webhooks:read` | – | Driften: följer och styr körningarna och reläet (ADR 0037) |
 | `communications-manager` | `notices:read`, `notices:configure` | – | Skriver bolagets texter i meddelandena och ändrar inställningarna, till exempel compliance eller kundkommunikation |
-| `renewal-job` | `policies:renew` | – | Schemalagd förnyelse, avslut av överlåtelser som inte godkändes i tid och utgång av ansökningar |
+| `renewal-job` | `policies:renew` | – | Schemalagd förnyelse, avslut av överlåtelser som inte godkändes i tid och utgång av ansökningar och offerter |
 | `privacy-officer` | `parties:read`, `parties:privacy`, `parties:erase`, `parties:retention` | – | Dataskyddsansvarig. Två personer behövs för att anonymisera. |
 | `retention-job` | `parties:retention` | – | Schemalagd gallringskörning. Begär bara, och en dataskyddsansvarig godkänner. |
 | `bank-file-job` | `payments:import`, `payments:export`, `payments:read` | – | En integration som hämtar bankens filer och lämnar utbetalningsfilerna, till exempel över SFTP. |

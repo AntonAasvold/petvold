@@ -3134,6 +3134,145 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /v1/offer-expiry-runs:
+    post:
+      tags: [policies]
+      operationId: expireOffers
+      x-permission: policies:renew
+      summary: End open offers whose last day has passed
+      description: Requires the permission `policies:renew`, like the other scheduled policy jobs (ADR 0047). Every `open` offer in the caller's markets whose `validUntil` has passed becomes `expired`. Running it twice is harmless.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The offers that expired
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expired]
+                properties:
+                  expired: { type: array, items: { $ref: '#/components/schemas/Offer' } }
+
+  /v1/offers:
+    post:
+      tags: [policies]
+      operationId: createOffer
+      x-permission: offers:write
+      summary: Make an offer to a prospective customer
+      description: |
+        Requires the permission `offers:write` (ADR 0047). Prices the product
+        as `POST /v1/quotes` does and stores the offer with the price and its
+        evidence. The price holds until `validUntil`: the day of the offer plus
+        the product's `policy.offerValidDays` (default 30).
+
+        The recipient is a party, whose address gives the zone, or someone who
+        is not a customer: a name, an email address and a language, with an
+        optional `postalCode` for the zone. The postal code is never stored,
+        only the zone. `requestedVia` says how the person asked for the offer
+        (GDPR art. 6.1 b). The animal is described, not registered. Health
+        questions are answered when the customer applies.
+
+        A product without a tariff answers `409`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '201':
+          description: The offer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    get:
+      tags: [policies]
+      operationId: listOffers
+      x-permission: offers:read
+      summary: Offers, oldest first
+      description: |
+        Requires the permission `offers:read`. `status=open` lists the offers
+        that still hold; `email` finds a person's offers, in any case;
+        `partyId` a customer's; `from` the ones made on or after a day. Only
+        offers in the caller's markets; a role bound to a clinic or to policies
+        sees none.
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, accepted, expired, withdrawn] } }
+        - { name: market, in: query, schema: { $ref: '#/components/schemas/Market' } }
+        - { name: email, in: query, schema: { type: string, maxLength: 254 } }
+        - { name: partyId, in: query, schema: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' } }
+        - { name: from, in: query, schema: { $ref: '#/components/schemas/Date' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The offers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Offer' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /v1/offers/{offerId}:
+    get:
+      tags: [policies]
+      operationId: getOffer
+      x-permission: offers:read
+      summary: An offer with its price and status
+      description: Requires the permission `offers:read`. An offer outside the caller's scope answers 404.
+      parameters:
+        - { name: offerId, in: path, required: true, schema: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: The offer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+
+  /v1/offers/{offerId}/withdrawals:
+    post:
+      tags: [policies]
+      operationId: withdrawOffer
+      x-permission: offers:write
+      summary: Withdraw an open offer
+      description: Requires the permission `offers:write` (ADR 0047). Only an `open` offer (`409` otherwise). The reason is kept with the offer.
+      parameters:
+        - { name: offerId, in: path, required: true, schema: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferWithdrawalRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '201':
+          description: The withdrawn offer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/policies:
     post:
       tags: [policies]
@@ -7790,6 +7929,7 @@ components:
             renewalLeadDays: { type: integer, minimum: 1, maximum: 120, default: 45, description: 'Days before the term ends that it is renewed. Shorter than the term.' }
             transferAcceptanceDays: { type: integer, minimum: 1, maximum: 90, default: 30, description: Days a new owner has to accept a transferred policy. }
             applicationExpiryDays: { type: integer, minimum: 1, maximum: 90, default: 30, description: 'Days an application referred to a person may wait before the expiry run ends it (ADR 0031).' }
+            offerValidDays: { type: integer, minimum: 1, maximum: 90, default: 30, description: 'Days an offer''s price holds, from the day it is made (ADR 0047).' }
             maxStartAheadDays: { type: integer, minimum: 0, maximum: 365, default: 90, description: 'How many days after the day of issue a new policy may start. The price and the underwriting are set on the day of issue. 0, it starts the same day.' }
         billing:
           type: object
@@ -9840,6 +9980,101 @@ components:
         life: { $ref: '#/components/schemas/LifeTerms' }
         price: { $ref: '#/components/schemas/PriceResult' }
         underwriting: { $ref: '#/components/schemas/UnderwritingResult', description: 'What an application with the answers would lead to, if answers were given.' }
+
+    OfferRequest:
+      type: object
+      additionalProperties: false
+      required: [market, productVersion, startDate, animal, recipient, requestedVia]
+      properties:
+        market: { $ref: '#/components/schemas/Market' }
+        productVersion: { type: string }
+        startDate: { $ref: '#/components/schemas/Date' }
+        animal: { $ref: '#/components/schemas/OfferAnimal' }
+        postalCode: { type: string, maxLength: 12, description: 'For a recipient who is not a party: gives the zone, and is not stored.' }
+        vetCare:
+          type: object
+          additionalProperties: false
+          properties:
+            annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
+            deductible: { type: string }
+        life: { $ref: '#/components/schemas/LifeChoice' }
+        campaignCode: { type: string, maxLength: 32 }
+        paymentInterval: { type: string, description: "One of the product's payment intervals. Omitted: the product's default." }
+        recipient: { $ref: '#/components/schemas/OfferRecipient' }
+        requestedVia: { type: string, enum: [phone, email, web, other], description: 'How the person asked for the offer (GDPR art. 6.1 b).' }
+
+    OfferAnimal:
+      type: object
+      additionalProperties: false
+      required: [species, birthDate]
+      description: The animal as the offer describes it. It is not registered.
+      properties:
+        species: { type: string }
+        breed: { type: string }
+        birthDate: { $ref: '#/components/schemas/Date' }
+        name: { type: string, maxLength: 100 }
+
+    OfferRecipient:
+      description: 'A party, whose name, email address and language are used; or someone who is not a customer.'
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [partyId]
+          properties:
+            partyId: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' }
+        - type: object
+          additionalProperties: false
+          required: [name, email]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 200 }
+            email: { type: string, maxLength: 254 }
+            language: { type: string, pattern: '^[a-z]{2}$', description: "One of the market's languages. Omitted: the market's first." }
+
+    Offer:
+      type: object
+      required: [id, market, productVersion, startDate, endDate, vetCare, deductibleOption, paymentInterval, animal, price, premium, hasUnderwriting, recipient, requestedVia, validUntil, status, createdBy, createdAt]
+      properties:
+        id: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
+        market: { $ref: '#/components/schemas/Market' }
+        productVersion: { type: string }
+        startDate: { $ref: '#/components/schemas/Date' }
+        endDate: { $ref: '#/components/schemas/Date' }
+        vetCare: { $ref: '#/components/schemas/VetCareTerms' }
+        deductibleOption: { type: string }
+        life: { $ref: '#/components/schemas/LifeTerms' }
+        campaignCode: { type: string }
+        paymentInterval: { type: string }
+        animal: { $ref: '#/components/schemas/OfferAnimal' }
+        price: { $ref: '#/components/schemas/PriceResult' }
+        premium:
+          type: object
+          required: [amount, currency]
+          description: The premium for the first term.
+          properties:
+            amount: { $ref: '#/components/schemas/NonNegativeMoney' }
+            currency: { $ref: '#/components/schemas/Currency' }
+        hasUnderwriting: { type: boolean, description: 'The product has health questions, answered when the customer applies; the answers may give riders or a decline.' }
+        recipient: { $ref: '#/components/schemas/OfferRecipient' }
+        requestedVia: { type: string, enum: [phone, email, web, other] }
+        validUntil: { $ref: '#/components/schemas/Date', description: The last day the price holds. }
+        status: { type: string, enum: [open, accepted, expired, withdrawn] }
+        end:
+          type: object
+          required: [outcome, endedBy, endedAt]
+          properties:
+            outcome: { type: string, enum: [expired, withdrawn] }
+            reason: { type: string }
+            endedBy: { type: string }
+            endedAt: { $ref: '#/components/schemas/DateTime' }
+        createdBy: { type: string }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+
+    OfferWithdrawalRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 2000 }
 
     ClaimSummary:
       type: object

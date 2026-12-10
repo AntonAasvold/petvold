@@ -12,11 +12,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Menyn i grupper, PR #219: rubrikerna Dagligt arbete, Att hantera, Ekonomi, Produkt och Drift, och nya namn som Kunder, Ägarbyten och dödsfall, Kundbrev och Betalningar. Adresserna är desamma.
 - Ny försäkring, PR #220: kundtjänst tecknar i åtta steg, med prisjämförelse innan något registreras och kund och djur som hittas eller registreras i flödet. Ersätter formuläret på `/policies/new`.
 - ADR 0047 föreslagen, PR #221: offerter till blivande kunder, som ett mejl via dokumentsystemet med en länk till en PDF. Priset gäller till offertens sista dag. Väntar på beslut.
+- Offerter O1, PR #222: ADR 0047 beslutad med standardvärdena. Offerten i `policies` (migration 0082) med pris som gäller till `validUntil`, `/v1/offers`, rättigheterna `offers:read` och `offers:write`, händelserna `offer.*` och körningen `policies.offer-expiry`.
 
 **Nästa steg**
-1. Besluta ADR 0045 (#214), ADR 0046 (#217) och ADR 0047 (#221). För 0047: giltighetstid, lagringstid och inga påminnelser.
+1. Besluta ADR 0045 (#214) och ADR 0046 (#217).
 2. Pröva Ny försäkring och menyn på demoservern, och scenarierna för hand mot demotjänsten.
-3. ADR 0047, O1 till O6, när den är beslutad. Därefter ADR 0045, P1 till P6.
+3. ADR 0047, O2 till O6: PDF:en, mejlet, teckna från offert, gallringen och back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna. Därefter ADR 0045, P1 till P6.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

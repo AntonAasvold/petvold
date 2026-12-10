@@ -10,7 +10,7 @@ Petvold är en modulär monolit (ADR 0001): en process och en databas per instal
 flowchart LR
   client[Bolagets system: kanaler, handläggare, kliniker, dokumentsystem] -->|HTTP + JWT| api[api<br/>kontrakt, behörighet, omfång, idempotens]
   api --> claims[claims-core<br/>skador]
-  api --> policies[policies<br/>policyer och ansökningar]
+  api --> policies[policies<br/>policyer, ansökningar och offerter]
   api --> catalog[catalog<br/>produkter och referensdata]
   api --> decisioning[decisioning<br/>regler, tariffer, teckningsregler]
   api --> animals[animals]
@@ -269,6 +269,13 @@ Varje beslut sparas med sitt underlag i `claims.decision_evidence` (ADR 0018), i
   - `PolicyStore.issue` tar nu ett objekt (`IssueExtra`) med `application` eller `decision`.
   - **Produktens dokument (ADR 0032):** `ProductContent.documents` i katalogen, kontrollerade i `validateDocuments` och vid granskningen mot `marketLanguage` i `common` (`MARKET_LANGUAGES`). De ingår i `productChecksum`. `ProductOffer.documents` har typ, språk och kontrollsumma. `checkAcceptedDocuments` i `planIssue` jämför `acceptance.documents` med dem, så tecknande, ansökan och manuellt godkännande kontrolleras på samma ställe. Dokumenten sparas i befintliga jsonb-kolumner (`content`, `acceptance` och `issue`), så det behövs ingen migrering.
   - `GET /v1/application-questions` i `app.ts` läser produktversionen och reglerna som gäller via `DecisioningService.underwritingInForce`, och väljer frågor med `questionsFor`.
+- **Offerter (migration 0082, ADR 0047):**
+  - `PolicyService.createOffer` validerar mottagaren och räknar priset med `quote`, så offerten får samma kontroller och samma tariff som en prisuppgift. Postnumret ger zonen i `PriceResult.facts` och sparas aldrig. `validUntil` är marknadens dag plus `ProductOffer.offerValidDays` (förval 30, högst `MAX_OFFER_VALID_DAYS` = 90).
+  - `policies.offer` ändras aldrig, som en ansökan. Mottagaren är `party_id` eller namn, e-post och språk, och en check-constraint kräver precis det ena. Valen och `hasUnderwriting` ligger i `choices`, priset i `price` (jsonb). Index finns på sista dag, part och e-postadress med gemener.
+  - **Slutet** sparas i `policies.offer_end` (`expired` eller `withdrawn`), en rad per offert. Primärnyckeln gör att två samtidiga slut ger en vinnare. Lagret läser offerten med en `left join`, så `status` är slutets utfall eller `open`.
+  - `policies.outbox.offer_id` är ny, och check-constrainten kräver policy, ansökan eller offert. `PolicyEvent.offerId` är valfri. Händelserna har `market` i `data`, så reläet hittar marknaden utan att läsa offerten, och inget namn eller e-postadress.
+  - `listOffers({ from })` hämtar efter UTC-datum med en dags marginal och kontrollerar sedan mot marknadens datum.
+  - `PolicyService.expireOffers` är körningen `policies.offer-expiry` i `api/src/jobs.ts`.
 - **Förnyelse (migration 0023):** `PolicyStore.endingBetween(från, till)` ger policyer vars aktiva version slutar i perioden utan att någon version följer. `PolicyService.renewalRun` tar produktens `renewalLeadDays` via `ProductPort.offer` och den version som säljs via `ProductPort.versionOnSale`. `planRenewal` kontrollerar och bygger nästa term, och `renew` sparar den med `PolicyStore.apply(…, terms)`.
 
 **Livförsäkringen (ADR 0043):**

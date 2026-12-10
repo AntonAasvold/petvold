@@ -398,6 +398,8 @@ export class ProductContentForm extends LitElement {
         return msg('Days to accept a transfer', { id: 'product.transferDays' });
       case 'applicationExpiryDays':
         return msg('Days an application may wait', { id: 'product.applicationDays' });
+      case 'offerValidDays':
+        return msg('Days an offer is valid', { id: 'product.offerDays' });
       case 'maxStartAheadDays':
         return msg('Start at most, days ahead', { id: 'product.startAhead' });
     }

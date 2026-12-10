@@ -312,6 +312,50 @@ test('a price indication from the product\'s tariff, with ids or with the facts'
   assert.equal((await call('POST', '/v1/quotes', 'seller', { ...body, animalId: undefined })).status, 422);
 });
 
+test('an offer to a prospective customer: made, found by email, withdrawn, and expired by the run (ADR 0047)', async () => {
+  const call = await setup();
+  const body = {
+    market: 'SE',
+    productVersion: 'SE-HUND@1',
+    startDate: '2026-12-01',
+    animal: { species: 'dog', birthDate: '2024-03-01', name: 'Rex' },
+    postalCode: '111 22',
+    recipient: { name: 'Eva Ek', email: 'eva@example.test' },
+    requestedVia: 'phone',
+  };
+  const res = await call('POST', '/v1/offers', 'seller', body);
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.ok(validatorFor('Offer')(structuredClone(res.body)), JSON.stringify(validatorFor('Offer').errors));
+  assert.deepEqual([res.body.status, res.body.validUntil, res.body.price.facts.zone, res.body.recipient.language], ['open', '2026-12-15', 'city', 'sv']);
+  assert.ok(!JSON.stringify(res.body).includes('111 22'));
+  const toAnna = (await call('POST', '/v1/offers', 'seller', { ...body, postalCode: undefined, recipient: { partyId: 'pty_anna' } })).body;
+
+  // Who may: the seller in its market; not a role bound to policies, nor one without offers:*.
+  assert.equal((await call('POST', '/v1/offers', 'sellerDe', body)).status, 403);
+  assert.equal((await call('POST', '/v1/offers', 'portal', body)).status, 403);
+  assert.equal((await call('GET', '/v1/offers', 'handler')).status, 403);
+  assert.equal((await call('GET', `/v1/offers/${res.body.id}`, 'sellerDe')).status, 404);
+  assert.equal((await call('POST', '/v1/offers', 'seller', { ...body, requestedVia: 'flyer' })).status, 422);
+  assert.equal((await call('POST', '/v1/offers', 'seller', { ...body, recipient: { name: 'Eva', email: 'x' } })).status, 422);
+
+  assert.deepEqual((await call('GET', '/v1/offers?email=EVA@example.test', 'seller')).body.items.map((o: any) => o.id), [res.body.id]);
+  assert.deepEqual((await call('GET', '/v1/offers?partyId=pty_anna', 'underwriter')).body.items.map((o: any) => o.id), [toAnna.id]);
+  assert.deepEqual((await call('GET', '/v1/offers', 'sellerDe')).body.items, []);
+  assert.equal((await call('GET', '/v1/offers?status=pending', 'seller')).status, 422);
+
+  assert.equal((await call('POST', `/v1/offers/${res.body.id}/withdrawals`, 'seller', {})).status, 422);
+  const withdrawn = await call('POST', `/v1/offers/${res.body.id}/withdrawals`, 'seller', { reason: 'Asked by mistake' });
+  assert.deepEqual([withdrawn.status, withdrawn.body.status, withdrawn.body.end.reason], [201, 'withdrawn', 'Asked by mistake']);
+  assert.equal((await call('POST', `/v1/offers/${res.body.id}/withdrawals`, 'seller', { reason: 'again' })).status, 409);
+
+  assert.deepEqual((await call('POST', '/v1/offer-expiry-runs', 'job')).body.expired, []);
+  assert.equal((await call('POST', '/v1/offer-expiry-runs', 'seller')).status, 403);
+  call.clock.set('2026-12-16T10:00:00.000Z');
+  const run = await call('POST', '/v1/offer-expiry-runs', 'job');
+  assert.deepEqual(run.body.expired.map((o: any) => [o.id, o.status]), [[toAnna.id, 'expired']]);
+  assert.deepEqual((await call('GET', '/v1/offers?status=open', 'seller')).body.items, []);
+});
+
 test('price terms in a quote: the second animal in a group, and a campaign code', async () => {
   const call = await setup();
   const p = (await call('POST', '/v1/policies', 'seller', issueBody)).body;
