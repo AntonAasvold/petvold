@@ -79,6 +79,49 @@ test('a customer link lasts at most 7 days; a revoked or tampered link does not 
   await assert.rejects(s.revokeLink('doc_other', week.link.id, 'h2'), code('not_found'));
 });
 
+test("an offer's PDF: a customer's link lasts as long as the offer, and all its links are revoked at once (ADR 0047)", async () => {
+  const { s, upload, at } = setup();
+  const renderer = { render: async () => pdf };
+  let n = 100;
+  const withRenderer = new DocumentService({
+    store: (s as unknown as { d: { store: InMemoryDocumentStore } }).d.store,
+    blobs: new InMemoryBlobStore(),
+    clock: { now: () => '2026-11-20T10:00:00.000Z' },
+    ids: { next: (p) => `${p}_${++n}` },
+    signingKey: new Uint8Array(32).fill(7),
+    publicBaseUrl: 'https://petvold.example.test/',
+    renderer,
+  });
+  const until = '2026-12-20T23:00:00.000Z'; // the end of 20 December in Stockholm
+  const d = await withRenderer.generate(
+    { template: 'offer', market: 'SE', language: 'sv', data: { offerId: 'ofr_1' }, context: { now: '2026-11-20T10:00:00.000Z' }, owner: { offerId: 'ofr_1' }, partyIds: [], customerLinksUntil: until },
+    'cs',
+  );
+  assert.equal(d.customerLinksUntil, until);
+  // 30 days and 13 hours: longer than a week, but not past the offer.
+  const month = await s.createLink(d.id, { audience: 'customer', seconds: 30 * 24 * 3600 }, 'documents');
+  await assert.rejects(s.createLink(d.id, { audience: 'customer', seconds: 31 * 24 * 3600 }, 'documents'), code('validation'));
+  const brief = await s.createLink(d.id, { audience: 'customer' }, 'documents');
+  assert.equal(brief.link.expiresAt, '2026-11-20T10:15:00.000Z', 'the default is still 15 minutes');
+  const internal = await s.createLink(d.id, { audience: 'internal' }, 'cs');
+  // Another document's links stay.
+  const other = await upload();
+  const otherLink = await s.createLink(other.id, { audience: 'customer', seconds: 3600 }, 'h');
+
+  at('2026-11-20T10:20:00.000Z');
+  assert.equal(await s.revokeOfferLinks('ofr_1', 'offer-expiry'), 1, 'the expired links are left as they are');
+  await assert.rejects(s.open(tokenOf(month.url)), code('gone'));
+  assert.equal((await s.links(d.id)).find((l) => l.id === month.link.id)?.revokedBy, 'offer-expiry');
+  assert.equal(await s.revokeOfferLinks('ofr_1', 'offer-expiry'), 0, 'safe to run again');
+  assert.ok(internal.link.expiresAt < '2026-11-20T10:20:00.000Z');
+  assert.ok(await s.open(tokenOf(otherLink.url)));
+  assert.deepEqual((await s.list({ offerId: 'ofr_1' })).map((x) => x.id), [d.id]);
+
+  // After the offer's last day, no new link for the customer.
+  at('2026-12-21T08:00:00.000Z');
+  await assert.rejects(s.createLink(d.id, { audience: 'customer', seconds: 3600 }, 'documents'), code('gone'));
+});
+
 test('a file that no longer matches its checksum is never handed out', async () => {
   const { s, upload, blobs } = setup();
   const d = await upload();

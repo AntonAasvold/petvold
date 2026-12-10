@@ -81,6 +81,22 @@ export function documentStoreSuite(name: string, factory: StoreFactory): void {
       assert.deepEqual((await s.list({ noticeId: 'ntc_1' })).map((d) => d.id), ['doc_g']);
     });
 
+    it("an offer's PDF keeps its offer and how long a customer's link may last (ADR 0047)", async (s) => {
+      const o = doc('doc_o', {
+        kind: 'generated',
+        owner: { offerId: 'ofr_1' },
+        partyIds: [],
+        customerLinksUntil: '2027-01-09T23:00:00.000Z',
+        template: { name: 'offer', market: 'SE', language: 'sv', version: 1, checksum: 'c'.repeat(64), dataHash: 'd'.repeat(64) },
+      });
+      delete o.filename;
+      await s.save(o);
+      await s.save(doc('doc_u'));
+      assert.deepEqual(await s.get('doc_o'), o);
+      assert.deepEqual((await s.list({ offerId: 'ofr_1' })).map((d) => d.id), ['doc_o']);
+      assert.deepEqual((await s.list({ offerId: 'ofr_2' })).map((d) => d.id), []);
+    });
+
     it('documents are listed per party, claim or policy, newest first', async (s) => {
       await s.save(doc('doc_1'));
       await s.save(doc('doc_2', { createdAt: '2026-11-20T11:00:00.000Z', partyIds: ['pty_anna', 'pty_bo'], owner: { policyId: 'pol_2' } }));

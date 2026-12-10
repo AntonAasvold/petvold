@@ -20,6 +20,8 @@ export interface DocumentOwner {
   claimId?: string;
   policyId?: string;
   noticeId?: string;
+  /** An offer to a prospective customer (ADR 0047). */
+  offerId?: string;
 }
 
 export interface StoredDocument {
@@ -42,6 +44,11 @@ export interface StoredDocument {
   createdAt: Timestamp;
   /** The file was removed by retention (ADR 0028); the record stays. */
   erasedAt?: Timestamp;
+  /**
+   * A customer's link to it may last until then, instead of at most the
+   * default seven days: an offer's PDF, while the offer holds (ADR 0047).
+   */
+  customerLinksUntil?: Timestamp;
 }
 
 export type LinkAudience = 'internal' | 'customer';
@@ -66,6 +73,7 @@ export interface DocumentFilter {
   claimId?: string;
   policyId?: string;
   noticeId?: string;
+  offerId?: string;
 }
 
 /** Which template made a document (ADR 0038 point 3): the same template and data give the same document. */
@@ -180,6 +188,8 @@ export interface GenerateInput {
   context: RenderContext;
   owner: DocumentOwner;
   partyIds: string[];
+  /** A customer's link may last until then (an offer's last day), instead of at most seven days. */
+  customerLinksUntil?: Timestamp;
 }
 
 export interface UploadInput {
@@ -256,6 +266,7 @@ export class DocumentService {
       market: input.market,
       createdBy: by,
       createdAt: this.d.clock.now(),
+      ...(input.customerLinksUntil ? { customerLinksUntil: new Date(input.customerLinksUntil).toISOString() } : {}),
     };
     await this.d.blobs.put(doc.id, bytes, doc.mediaType);
     await this.d.store.save(doc);
@@ -287,7 +298,7 @@ export class DocumentService {
   }
 
   async list(filter: DocumentFilter): Promise<StoredDocument[]> {
-    if (!filter.partyId && !filter.claimId && !filter.policyId && !filter.noticeId) throw new DocumentError('validation', 'Give partyId, claimId, policyId or noticeId');
+    if (!filter.partyId && !filter.claimId && !filter.policyId && !filter.noticeId && !filter.offerId) throw new DocumentError('validation', 'Give partyId, claimId, policyId, noticeId or offerId');
     return this.d.store.list(filter);
   }
 
@@ -300,10 +311,15 @@ export class DocumentService {
     const doc = await this.get(documentId);
     if (doc.erasedAt) throw new DocumentError('gone', `Document ${documentId} is erased`);
     if (input.audience !== 'internal' && input.audience !== 'customer') throw new DocumentError('validation', 'audience is internal or customer');
-    const max = input.audience === 'internal' ? LINK_DEFAULTS.internalSeconds : (this.d.maxCustomerLinkSeconds ?? LINK_DEFAULTS.maxCustomerSeconds);
-    const seconds = input.seconds ?? (input.audience === 'internal' ? LINK_DEFAULTS.internalSeconds : LINK_DEFAULTS.customerSeconds);
-    if (!Number.isInteger(seconds) || seconds < 60 || seconds > max) throw new DocumentError('validation', `seconds is 60 to ${max} for a link to ${input.audience === 'internal' ? 'a person here' : 'the customer'}`);
     const now = this.d.clock.now();
+    let max = input.audience === 'internal' ? LINK_DEFAULTS.internalSeconds : (this.d.maxCustomerLinkSeconds ?? LINK_DEFAULTS.maxCustomerSeconds);
+    if (input.audience === 'customer' && doc.customerLinksUntil) {
+      // An offer's PDF: the customer's link may last as long as the offer, and no longer (ADR 0047).
+      max = Math.floor((Date.parse(doc.customerLinksUntil) - Date.parse(now)) / 1000);
+      if (max < 60) throw new DocumentError('gone', `Links to document ${documentId} for the customer ended ${doc.customerLinksUntil}`);
+    }
+    const seconds = input.seconds ?? (input.audience === 'internal' ? LINK_DEFAULTS.internalSeconds : Math.min(LINK_DEFAULTS.customerSeconds, max));
+    if (!Number.isInteger(seconds) || seconds < 60 || seconds > max) throw new DocumentError('validation', `seconds is 60 to ${max} for a link to ${input.audience === 'internal' ? 'a person here' : 'the customer'}`);
     const link: DocumentLink = {
       id: `lnk_${randomBytes(18).toString('base64url')}`,
       documentId,
@@ -321,6 +337,30 @@ export class DocumentService {
   async links(documentId: string): Promise<DocumentLink[]> {
     await this.get(documentId);
     return this.d.store.links(documentId);
+  }
+
+  /**
+   * Revokes every link that still works to the documents of an offer, e.g.
+   * when it expires or is withdrawn (ADR 0047). Returns how many. Safe to run
+   * again: a revoked or expired link is left as it is.
+   */
+  async revokeOfferLinks(offerId: string, by: string): Promise<number> {
+    const now = this.d.clock.now();
+    let n = 0;
+    for (const doc of await this.d.store.list({ offerId })) {
+      for (const link of await this.d.store.links(doc.id)) {
+        if (link.revokedAt || Date.parse(link.expiresAt) <= Date.parse(now)) continue;
+        const revoked = await this.d.store.revokeLink(link.id, by, now).then(
+          () => true,
+          (e: unknown) => {
+            if (e instanceof DocumentConflictError) return false;
+            throw e;
+          },
+        );
+        if (revoked) n++;
+      }
+    }
+    return n;
   }
 
   async revokeLink(documentId: string, linkId: string, by: string): Promise<DocumentLink> {
@@ -404,7 +444,8 @@ export class InMemoryDocumentStore implements DocumentStore {
           (!f.partyId || d.partyIds.includes(f.partyId)) &&
           (!f.claimId || d.owner.claimId === f.claimId) &&
           (!f.policyId || d.owner.policyId === f.policyId) &&
-          (!f.noticeId || d.owner.noticeId === f.noticeId),
+          (!f.noticeId || d.owner.noticeId === f.noticeId) &&
+          (!f.offerId || d.owner.offerId === f.offerId),
       )
       .sort((a, b) => (a.createdAt > b.createdAt ? -1 : a.createdAt < b.createdAt ? 1 : a.id < b.id ? 1 : -1))
       .map((d) => structuredClone(d));

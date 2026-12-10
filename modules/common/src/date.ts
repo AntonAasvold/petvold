@@ -85,3 +85,27 @@ export function marketDate(market: string | undefined, at: Timestamp): ISODate {
   const zone = market ? MARKET_TIME_ZONES[market] : undefined;
   return zone ? dateInTimeZone(at, zone) : new Date(at).toISOString().slice(0, 10);
 }
+
+/** How far the zone's clock is ahead of UTC at a point in time, in milliseconds. Pure. */
+function zoneOffset(at: number, timeZone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(new Date(at))
+      .map((p) => [p.type, p.value]),
+  );
+  return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!) - at;
+}
+
+/**
+ * The point in time a date begins in the market: midnight there, as UTC. A
+ * market without a known time zone counts in UTC. Pure. E.g. the end of an
+ * offer's last day is the start of the day after.
+ */
+export function marketDayStart(market: string | undefined, date: ISODate): Timestamp {
+  const zone = market ? MARKET_TIME_ZONES[market] : undefined;
+  const midnight = Date.parse(`${date}T00:00:00Z`);
+  if (!zone) return new Date(midnight).toISOString();
+  // Twice: the offset at the guess may differ from the one at midnight when the clocks change.
+  const guess = midnight - zoneOffset(midnight, zone);
+  return new Date(midnight - zoneOffset(guess, zone)).toISOString();
+}

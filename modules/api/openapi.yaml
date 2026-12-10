@@ -985,14 +985,16 @@ paths:
       description: |
         Requires the permission `documents:read`, and for each document the right
         to what it belongs to: `claims:read` for a claim, `policies:read` for a
-        policy and `notices:read` for a notice, within the caller's scope. A
-        customer's list (`partyId`) also needs `parties:read`. Newest first.
-        Give one of partyId, claimId, policyId and noticeId.
+        policy, `notices:read` for a notice and `offers:read` for an offer,
+        within the caller's scope. A customer's list (`partyId`) also needs
+        `parties:read`. Newest first. Give one of partyId, claimId, policyId,
+        noticeId and offerId.
       parameters:
         - { name: partyId, in: query, schema: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' } }
         - { name: claimId, in: query, schema: { type: string, pattern: '^clm_[A-Za-z0-9_]+$' } }
         - { name: policyId, in: query, schema: { type: string, pattern: '^pol_[A-Za-z0-9_]+$' } }
         - { name: noticeId, in: query, schema: { type: string, pattern: '^ntc_[A-Za-z0-9]+$' } }
+        - { name: offerId, in: query, schema: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' } }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -1068,8 +1070,10 @@ paths:
         The address is `{base}/d/{token}`: a random id and a signature, naming
         neither the document nor the customer (ADR 0038). It works until
         `expiresAt`: for a person here 15 minutes, for the customer 60 seconds
-        to 7 days (default 15 minutes). Every opening is logged, and a link can
-        be revoked. An erased document gets no links (410).
+        to 7 days (default 15 minutes). An offer's PDF may have a customer's
+        link until the end of the offer's last day (`customerLinksUntil`), and
+        none after it (410). Every opening is logged, and a link can be
+        revoked. An erased document gets no links (410).
       parameters:
         - $ref: '#/components/parameters/DocumentId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -3163,7 +3167,9 @@ paths:
       description: |
         Requires the permission `offers:write` (ADR 0047). Prices the product
         as `POST /v1/quotes` does and stores the offer with the price and its
-        evidence. The price holds until `validUntil`: the day of the offer plus
+        evidence, and makes its PDF from the template `offer`, with the
+        product's documents and their checksums (`documents`). Without a PDF
+        renderer the offer is made without one, and `pdfProblem` says so. The price holds until `validUntil`: the day of the offer plus
         the product's `policy.offerValidDays` (default 30).
 
         The recipient is a party, whose address gives the zone, or someone who
@@ -3245,6 +3251,40 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Offer' }
+
+  /v1/offers/{offerId}/documents:
+    post:
+      tags: [policies]
+      operationId: makeOfferDocument
+      x-permission: offers:write
+      summary: Make the offer's PDF
+      description: |
+        Requires the permission `offers:write` (ADR 0047). Makes the offer's
+        PDF from the template `offer`, e.g. when it could not be made with the
+        offer. Making it again gives a new document. Only an `open` offer
+        (`409` otherwise); without a PDF renderer `503`. A customer's link to
+        it may last until the end of the offer's last day in its market
+        (`customerLinksUntil`), and the links are revoked when the offer
+        expires or is withdrawn.
+      parameters:
+        - { name: offerId, in: path, required: true, schema: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Empty' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '201':
+          description: The PDF
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /v1/offers/{offerId}/withdrawals:
     post:
@@ -7138,7 +7178,9 @@ components:
             claimId: { type: string }
             policyId: { type: string }
             noticeId: { type: string }
+            offerId: { type: string, description: 'An offer to a prospective customer (ADR 0047). Access follows the offer: offers:read.' }
         partyIds: { type: array, items: { type: string }, description: The parties it concerns, set when it was made. }
+        customerLinksUntil: { $ref: '#/components/schemas/DateTime', description: "A customer's link may last until then instead of at most 7 days: an offer's PDF, until the end of the offer's last day (ADR 0047)." }
         market: { $ref: '#/components/schemas/Market' }
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
@@ -7163,7 +7205,7 @@ components:
       description: A document about a customer, in Petvold's archive or the insurer's.
       properties:
         source: { type: string, enum: [petvold, insurer], description: 'Where the file is: petvold opens with a link; insurer opens in the insurer''s archive.' }
-        type: { type: string, enum: [attachment, notice] }
+        type: { type: string, enum: [attachment, notice, offer] }
         at: { $ref: '#/components/schemas/DateTime', description: 'Added, made or sent.' }
         documentId: { type: string, description: 'source petvold: the document.' }
         kind: { type: string, enum: [invoice, medical-record, referral, photo, other], description: An attachment's kind. }
@@ -7176,6 +7218,7 @@ components:
         channel: { type: string, description: 'type notice: how it was sent.' }
         noticeType: { $ref: '#/components/schemas/NoticeType' }
         noticeId: { type: string }
+        offerId: { type: string, description: 'type offer: the offer the PDF was made of (ADR 0047).' }
         attachmentId: { type: string }
         claimId: { type: string }
         policyId: { type: string }
@@ -7187,7 +7230,7 @@ components:
       required: [audience]
       properties:
         audience: { type: string, enum: [internal, customer], description: 'internal: a person here, 15 minutes. customer: given to the customer, needs documents:share.' }
-        seconds: { type: integer, minimum: 60, maximum: 604800, description: 'How long it works. Omitted: 15 minutes. A link for a person here works 15 minutes at most.' }
+        seconds: { type: integer, minimum: 60, description: "How long it works. Omitted: 15 minutes. A link for a person here works 15 minutes at most, and one for the customer 7 days (604800), or for an offer's PDF until the end of the offer's last day (`customerLinksUntil`)." }
 
     DocumentLink:
       type: object
@@ -10068,6 +10111,21 @@ components:
             endedAt: { $ref: '#/components/schemas/DateTime' }
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
+        documents:
+          type: array
+          description: 'The PDFs made of the offer, newest first (ADR 0047). Not in the list of offers. Open one with POST /v1/documents/{id}/links.'
+          items:
+            type: object
+            required: [id, sha256, size, createdAt]
+            properties:
+              id: { type: string }
+              sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+              size: { type: integer, minimum: 1 }
+              createdAt: { $ref: '#/components/schemas/DateTime' }
+        pdfProblem:
+          type: string
+          enum: [unavailable, failed]
+          description: 'Only when the offer was just made: its PDF was not. unavailable: no PDF renderer (PETVOLD_GOTENBERG_URL); failed: the renderer did not answer. Make it with POST /v1/offers/{id}/documents.'
 
     OfferWithdrawalRequest:
       type: object

@@ -104,3 +104,39 @@ test('the invoice drawn by Autogiro says when it is drawn, not where to pay (ADR
   const en = TEMPLATES.find((x) => x.name === 'invoice' && x.language === 'en')!.render(data, ctx);
   assert.match(en, /You need not pay/);
 });
+
+test('the offer: the price per year and for the period, the last day, the health questions and the documents to read (ADR 0047)', () => {
+  const data = {
+    offerId: 'ofr_8f2k1',
+    productVersion: 'SE-HUND@1',
+    startDate: '2026-12-01',
+    endDate: '2027-12-01',
+    validUntil: '2026-12-15',
+    vetCare: { annualLimit: 6_000_000, deductible: { fixed: 200_000, variableBp: 2500 }, waitingPeriodDays: 30 },
+    deductibleOption: 'standard',
+    life: { sum: 1_000_000 },
+    premium: { amount: 256_500, currency: 'SEK' },
+    annualPremium: 256_500,
+    paymentInterval: 'month',
+    hasUnderwriting: true,
+    animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2024-03-01' },
+    productDocuments: [{ type: 'pre-contract', language: 'sv', sha256: 'a'.repeat(64), uri: 'https://documents.example.test/<x>.pdf' }],
+  };
+  const offerCtx = { now: '2026-11-15T10:00:00.000Z', recipient: { name: 'Eva Ek', addressLines: [] }, sender: 'Petvold Insurance', animalName: 'Rex', speciesName: 'Hund', breedName: 'Labrador retriever', productName: 'Dog cover' };
+  const html = TEMPLATES.find((x) => x.name === 'offer' && x.language === 'sv')!.render(data, offerCtx);
+  assert.match(html, /Offert ofr_8f2k1/);
+  assert.ok(html.includes(sv.offerLead.replace('{animal}', 'Rex').replace('{date}', '15 december 2026')));
+  assert.match(html, new RegExp(`${sv.annualPremium}</dt><dd>2[\\s\\u00a0]565,00\\s*kr`));
+  assert.ok(html.includes(sv['interval.month']));
+  assert.match(html, /Labrador retriever/);
+  assert.match(html, new RegExp(`${sv.lifeSum}</dt><dd>10[\\s\\u00a0]000,00\\s*kr`));
+  assert.match(html, new RegExp(sv.healthQuestions.slice(0, 30)));
+  assert.ok(html.includes(`${sv['document.pre-contract']}</a> (sv)`));
+  assert.match(html, /aaaaaaaaaaaaaaaa…/);
+  assert.match(html, /&lt;x&gt;\.pdf/, 'escaped');
+  assert.match(html, /<div class="recipient">Eva Ek<\/div>/, 'the name, and no address: the offer goes by e-mail');
+  const en = TEMPLATES.find((x) => x.name === 'offer' && x.language === 'en')!.render({ ...data, hasUnderwriting: false, life: undefined }, { now: offerCtx.now });
+  assert.match(en, /This is our offer for dog\. The price holds until 15 December 2026\./);
+  assert.match(en, /no questions about the animal&#39;s health/);
+  assert.doesNotMatch(en, /Life cover/);
+});
