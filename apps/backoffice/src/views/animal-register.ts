@@ -18,6 +18,7 @@ import { loadReferences, type References } from '../reference.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -98,7 +99,7 @@ export class AnimalRegister extends LitElement {
           ${animalFields(this.form, this.refs, set, { correcting: false })}
           <div class="row">
             <wa-input label=${msg('Owner (party id)', { id: 'animal.byOwner' })} hint=${msg('For example pty_owner001. Find it under Customers.', { id: 'animal.ownerHint' })} .value=${this.form.ownerPartyId} @input=${(e: Event) => set({ ownerPartyId: value(e) })}></wa-input>
-            <wa-input type="date" label=${msg('Owner from', { id: 'animal.ownerFrom' })} .value=${this.form.ownerFrom} @input=${(e: Event) => set({ ownerFrom: value(e) })}></wa-input>
+            <pv-date label=${msg('Owner from', { id: 'animal.ownerFrom' })} .value=${this.form.ownerFrom} @change=${(e: Event) => set({ ownerFrom: value(e) })}></pv-date>
           </div>
           ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((p) => html`<div>${problemLabel(p)}</div>`)}</wa-callout>` : nothing}
           ${this.notice ? html`<wa-callout variant=${this.notice.variant} role="alert">${this.notice.text}</wa-callout>` : nothing}

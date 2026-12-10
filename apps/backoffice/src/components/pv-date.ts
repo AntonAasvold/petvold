@@ -137,6 +137,7 @@ export class PvDate extends LitElement {
       .helperText=${this.hint}
       .required=${this.required}
       .disabled=${this.disabled}
+      .autoOpenDisabled=${true}
       .i18n=${i18n}
       .errorMessage=${msg('Give a date as YYYY-MM-DD within the allowed days', { id: 'date.invalid' })}
       placeholder=${msg('YYYY-MM-DD', { id: 'date.placeholder' })}

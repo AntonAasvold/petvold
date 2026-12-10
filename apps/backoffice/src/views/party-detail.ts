@@ -36,6 +36,7 @@ import { insuredFrom } from '../policy-form.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { groupKindLabel, policyStatusLabel, problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 type Party = components['schemas']['PartyRecord'];
 type Policy = components['schemas']['PolicyRecord'];
@@ -512,7 +513,7 @@ export class PartyDetail extends LitElement {
         <wa-select label=${msg('Cause', { id: 'party.endCause' })} value=${this.endForm.cause} @change=${(e: Event) => (this.endForm = { ...this.endForm, cause: (e.target as HTMLSelectElement).value as typeof this.endForm.cause })}>
           ${causes.map((c) => html`<wa-option value=${c}>${this.causeLabel(c)}</wa-option>`)}
         </wa-select>
-        <wa-input type="date" label=${msg('Date', { id: 'party.endOn' })} .value=${this.endForm.on} @input=${(e: Event) => (this.endForm = { ...this.endForm, on: (e.target as HTMLInputElement).value })}></wa-input>
+        <pv-date label=${msg('Date', { id: 'party.endOn' })} .value=${this.endForm.on} @change=${(e: Event) => (this.endForm = { ...this.endForm, on: (e.target as HTMLInputElement).value })}></pv-date>
         <wa-input label=${msg('Reason, without personal data', { id: 'party.eraseReason' })} .value=${this.endForm.reason} @input=${(e: Event) => (this.endForm = { ...this.endForm, reason: (e.target as HTMLInputElement).value })}></wa-input>
         <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'end'}>${msg('End the party', { id: 'party.end' })}</wa-button>
       </form>
@@ -536,7 +537,7 @@ export class PartyDetail extends LitElement {
           </form>`
         : html`<form class="pv-card__body" @submit=${this.restrict}>
             <p>${msg('For example while the customer contests the details (GDPR article 18). Only privacy officers then see the party.', { id: 'party.restrictHow' })}</p>
-            <wa-input type="date" label=${msg('Restricted until', { id: 'party.restricted' })} .value=${this.restrictForm.until} @input=${(e: Event) => (this.restrictForm = { ...this.restrictForm, until: (e.target as HTMLInputElement).value })}></wa-input>
+            <pv-date label=${msg('Restricted until', { id: 'party.restricted' })} .value=${this.restrictForm.until} @change=${(e: Event) => (this.restrictForm = { ...this.restrictForm, until: (e.target as HTMLInputElement).value })}></pv-date>
             <wa-input label=${msg('Reason, without personal data', { id: 'party.eraseReason' })} .value=${this.restrictForm.reason} @input=${(e: Event) => (this.restrictForm = { ...this.restrictForm, reason: (e.target as HTMLInputElement).value })}></wa-input>
             <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'restrict'}>${msg('Restrict the processing', { id: 'party.restrict' })}</wa-button>
           </form>`}

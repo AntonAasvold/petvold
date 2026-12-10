@@ -31,6 +31,7 @@ import { labelOf, loadReferences, type References } from '../reference.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { identifierLabel, policyStatusLabel, problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 type Animal = components['schemas']['AnimalRecord'];
 type Revision = components['schemas']['Animal'];
@@ -285,7 +286,7 @@ export class AnimalDetail extends LitElement {
       <form class="pv-card__body" @submit=${(e: Event) => this.doTransfer(e, a)}>
         <p>${msg('The current ownership ends the day the new one starts. A policy on the animal gets a proposal for transfer.', { id: 'animal.transferHow' })}</p>
         <wa-input label=${msg('New owner (party id)', { id: 'animal.newOwner' })} .value=${this.transfer.partyId} @input=${(e: Event) => (this.transfer = { ...this.transfer, partyId: value(e) })}></wa-input>
-        <wa-input type="date" label=${msg('Owner from', { id: 'animal.ownerFrom' })} .value=${this.transfer.from} @input=${(e: Event) => (this.transfer = { ...this.transfer, from: value(e) })}></wa-input>
+        <pv-date label=${msg('Owner from', { id: 'animal.ownerFrom' })} .value=${this.transfer.from} @change=${(e: Event) => (this.transfer = { ...this.transfer, from: value(e) })}></pv-date>
         <wa-textarea label=${msg('Reason (optional)', { id: 'animal.reasonOptional' })} rows="2" .value=${this.transfer.reason} @input=${(e: Event) => (this.transfer = { ...this.transfer, reason: value(e) })}></wa-textarea>
         <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'transfer'}>${msg('Change the owner', { id: 'animal.submitTransfer' })}</wa-button>
       </form>

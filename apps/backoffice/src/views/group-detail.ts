@@ -24,6 +24,7 @@ import type { Me } from '../permissions.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { groupKindLabel, problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 type Group = components['schemas']['PolicyGroup'];
 type Member = Group['members'][number];
@@ -188,7 +189,7 @@ export class GroupDetail extends LitElement {
         <p>${msg("The group's policyholder must hold the policy, and a policy is in one group at a time.", { id: 'group.addHow' })}</p>
         <div class="row">
           <wa-input label=${msg('Policy id', { id: 'group.policyId' })} .value=${this.add.policyId} @input=${(e: Event) => (this.add = { ...this.add, policyId: value(e) })}></wa-input>
-          <wa-input type="date" label=${msg('From', { id: 'animal.from' })} .value=${this.add.from} @input=${(e: Event) => (this.add = { ...this.add, from: value(e) })}></wa-input>
+          <pv-date label=${msg('From', { id: 'animal.from' })} .value=${this.add.from} @change=${(e: Event) => (this.add = { ...this.add, from: value(e) })}></pv-date>
         </div>
         <wa-button type="submit" appearance="outlined" ?loading=${this.busy}>${msg('Add a policy', { id: 'group.add' })}</wa-button>
       </form>
@@ -201,7 +202,7 @@ export class GroupDetail extends LitElement {
     return html`<section class="pv-card pv-card--strong" aria-labelledby="end">
       <div class="pv-card__head"><h2 class="pv-card__title" id="end">${msg('End the membership', { id: 'group.end' })} · ${e2.policyId}</h2></div>
       <form class="pv-card__body" @submit=${this.doEnd}>
-        <wa-input type="date" label=${msg('First day outside the group', { id: 'group.endTo' })} .value=${e2.to} @input=${(e: Event) => (this.ending = { ...e2, to: value(e) })}></wa-input>
+        <pv-date label=${msg('First day outside the group', { id: 'group.endTo' })} .value=${e2.to} @change=${(e: Event) => (this.ending = { ...e2, to: value(e) })}></pv-date>
         <wa-textarea label=${msg('Reason', { id: 'claim.reason' })} rows="2" .value=${e2.reason} @input=${(e: Event) => (this.ending = { ...e2, reason: value(e) })}></wa-textarea>
         <div class="row">
           <wa-button type="submit" variant="brand" ?loading=${this.busy}>${msg('End the membership', { id: 'group.end' })}</wa-button>

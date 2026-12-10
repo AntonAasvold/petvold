@@ -31,6 +31,7 @@ import { getLocale } from '../i18n.ts';
 import type { Me } from '../permissions.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { informationItemLabel, problemLabel, recipientLabel } from '../views/labels.ts';
+import './pv-date.ts';
 
 type InformationRequest = components['schemas']['InformationRequest'];
 
@@ -200,13 +201,12 @@ export class ClaimInformation extends LitElement {
           )}
         </fieldset>
         <wa-textarea label=${msg('What is missing', { id: 'info.noteInput' })} rows="3" .value=${f.note} @input=${(e: Event) => set({ note: (e.target as HTMLTextAreaElement).value })}></wa-textarea>
-        <wa-input
-          type="date"
+        <pv-date
           label=${msg('Answer by (optional)', { id: 'info.dueInput' })}
           hint=${msg('Empty: from the product\'s claims rules, normally 30 days.', { id: 'info.dueHint' })}
           .value=${f.dueDate}
-          @input=${(e: Event) => set({ dueDate: (e.target as HTMLInputElement).value })}
-        ></wa-input>
+          @change=${(e: Event) => set({ dueDate: (e.target as HTMLInputElement).value })}
+        ></pv-date>
         ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((p) => html`<div>${problemLabel(p)}</div>`)}</wa-callout>` : nothing}
         <div class="row">
           <wa-button type="submit" variant="brand" ?loading=${this.busy === 'ask'}>${msg('Ask for information', { id: 'info.submit' })}</wa-button>

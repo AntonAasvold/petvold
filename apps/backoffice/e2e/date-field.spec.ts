@@ -10,7 +10,7 @@ test('a date is typed or picked in the calendar, and an invalid one is marked wi
   await page.getByRole('link', { name: 'New policy' }).click();
   await expect(page).toHaveURL(/\/policies\/new$/);
 
-  const field = page.locator('pv-date');
+  const field = page.locator('pv-date[label="Start date"]');
   const input = field.getByRole('combobox', { name: 'Start date' });
   const today = await input.inputValue();
   expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);

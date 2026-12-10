@@ -11,6 +11,7 @@ import '@awesome.me/webawesome/dist/components/option/option.js';
 import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js';
 import type { AnimalForm } from '../animal-logic.ts';
 import type { References } from '../reference.ts';
+import './pv-date.ts';
 
 export function animalFields(f: AnimalForm, refs: References | null, set: (patch: Partial<AnimalForm>) => void, o: { correcting: boolean }) {
   const breeds = (refs?.breeds ?? []).filter((b) => !f.species || b.parent === f.species);
@@ -31,9 +32,9 @@ export function animalFields(f: AnimalForm, refs: References | null, set: (patch
     </div>
     <div class="row">
       <wa-input label=${msg('Name', { id: 'party.name' })} .value=${f.name} @input=${(e: Event) => set({ name: value(e) })}></wa-input>
-      <wa-input type="date" label=${msg('Date of birth', { id: 'party.birthDate' })} .value=${f.birthDate} @input=${(e: Event) => set({ birthDate: value(e) })}></wa-input>
+      <pv-date label=${msg('Date of birth', { id: 'party.birthDate' })} .value=${f.birthDate} @change=${(e: Event) => set({ birthDate: value(e) })}></pv-date>
       ${o.correcting
-        ? html`<wa-input type="date" label=${msg('Date of death', { id: 'animal.deceasedOn' })} .value=${f.deceasedOn} @input=${(e: Event) => set({ deceasedOn: value(e) })}></wa-input>`
+        ? html`<pv-date label=${msg('Date of death', { id: 'animal.deceasedOn' })} .value=${f.deceasedOn} @change=${(e: Event) => set({ deceasedOn: value(e) })}></pv-date>`
         : nothing}
     </div>
     <div class="row checks">

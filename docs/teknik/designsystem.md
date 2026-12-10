@@ -99,10 +99,11 @@ Regler för knappar och märken:
 - **Utseendet:** Vaadins CSS-variabler (`--vaadin-*`) sätts i komponentens `:host` från Web Awesomes variabler för fält (`--wa-form-control-*`) och Petvolds tokens. Fältet får då samma ram, höjd, typsnitt och fokus som `wa-input`. Kalendern ligger i en popover i komponenten, så variablerna ärvs in i den också.
 - **Tillstånden:** i dag har en streckad ram och den valda dagen är helfylld i `--ink`. Ett ogiltigt datum får en ikon och ett meddelande i fet text. Kalenderns delar nås inte med `::part`, så stilen för i dag och vald dag registreras hos Vaadin i `pv-date-styles.ts` innan dess element definieras.
 - **Ingen statistik till Vaadin.** Vaadins komponenter skickar annars namnen på komponenterna till tools.vaadin.com när sidan körs på localhost. `vite.config.ts` byter ut den modulen mot en tom (`src/vendor/no-usage-statistics.ts`), och rotens `package.json` har `"vaadin": { "disableUsageStatistics": true }`. Ett test kontrollerar utbytet.
+- **Kalendern öppnas med knappen**, inte när man skriver (`autoOpenDisabled`). Annars lägger den sig över formuläret och döljer resten av sidan för skärmläsare medan man skriver. Värdet sparas med Enter eller när fältet lämnas.
 - **Bara datum.** Fält med datum och klockslag (`datetime-local`) är kvar som `wa-input`.
 - **Ett andra bibliotek.** Vaadin ligger bredvid Web Awesome bara i `<pv-date>`. Det kostar omkring 44 kB gzippat. Komponenten är det enda stället som känner till Vaadin, så biblioteket kan bytas där om det behövs.
 
-Den första användningen är startdagen i Ny försäkring. Övriga datumfält byts när den har prövats.
+Alla datumfält i back office är `<pv-date>`, 31 fält i 18 filer. Ett nytt datumfält skrivs som `<pv-date>`, aldrig som `wa-input type="date"`.
 
 ## Typsnitt
 

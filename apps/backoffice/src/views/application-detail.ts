@@ -28,6 +28,7 @@ import type { Me } from '../permissions.ts';
 import { applicationDecisionProblems, mayUnderwrite, mayWithdraw, partyName } from '../policy-logic.ts';
 import { navigate } from '../router.ts';
 import { applicationStatusLabel, problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 type Application = components['schemas']['Application'];
 type Check = Application['underwriting']['result']['checks'][number];
@@ -327,13 +328,12 @@ export class ApplicationDetail extends LitElement {
           ${choice('decline', msg('Decline', { id: 'application.decline' }), msg('The applicant gets a notice with the reasons and how to have the decision reviewed.', { id: 'application.declineDesc' }))}
         </fieldset>
         ${this.outcome === 'accept'
-          ? html`<wa-input
-              type="date"
+          ? html`<pv-date
               label=${msg('New start date (optional)', { id: 'application.startDate' })}
               hint=${msg('Needed if the applied start date has passed.', { id: 'application.startDateHint' })}
               .value=${this.startDate}
-              @input=${(e: Event) => (this.startDate = (e.target as HTMLInputElement).value)}
-            ></wa-input>`
+              @change=${(e: Event) => (this.startDate = (e.target as HTMLInputElement).value)}
+            ></pv-date>`
           : html`<wa-input
               label=${msg('Reason code', { id: 'decide.code' })}
               hint=${msg('e.g. ongoing-symptoms', { id: 'application.reasonHint' })}

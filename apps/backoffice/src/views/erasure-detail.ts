@@ -22,6 +22,7 @@ import type { Me } from '../permissions.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { erasureBasisLabel, erasureOutcomeLabel, problemLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 type Request = components['schemas']['ErasureRequest'];
 
@@ -179,7 +180,7 @@ export class ErasureDetail extends LitElement {
         <p>${msg('When the data must be kept, e.g. for a claim in progress (GDPR article 17.3). A request from the person then restricts the data until a date.', { id: 'erasure.rejectHow' })}</p>
         <wa-textarea label=${msg('Reason', { id: 'claim.reason' })} rows="2" .value=${this.reject.reason} @input=${(e: Event) => (this.reject = { ...this.reject, reason: value(e) })}></wa-textarea>
         ${r.basis === 'subject-request'
-          ? html`<wa-input type="date" label=${msg('Restricted until', { id: 'party.restricted' })} .value=${this.reject.restrictUntil} @input=${(e: Event) => (this.reject = { ...this.reject, restrictUntil: value(e) })}></wa-input>`
+          ? html`<pv-date label=${msg('Restricted until', { id: 'party.restricted' })} .value=${this.reject.restrictUntil} @change=${(e: Event) => (this.reject = { ...this.reject, restrictUntil: value(e) })}></pv-date>`
           : nothing}
         ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((x) => html`<div>${problemLabel(x)}</div>`)}</wa-callout>` : nothing}
         <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'reject'}>${msg('Reject the request', { id: 'erasure.submitReject' })}</wa-button>

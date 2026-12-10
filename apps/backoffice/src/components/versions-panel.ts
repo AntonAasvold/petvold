@@ -29,6 +29,7 @@ import { getLocale } from '../i18n.ts';
 import type { Me } from '../permissions.ts';
 import './data-grid.ts';
 import type { Column } from './data-grid.ts';
+import './pv-date.ts';
 
 /** A version as the panel shows it, whatever its kind. */
 export interface VersionRow {
@@ -315,7 +316,7 @@ export class VersionsPanel extends LitElement {
                     ? html`<form @submit=${(e: Event) => e.preventDefault()}>
                         <wa-input label=${msg('Reason', { id: 'claim.reason' })} .value=${this.reason} @input=${(e: Event) => (this.reason = (e.target as HTMLInputElement).value)}></wa-input>
                         ${actions.includes('end') && this.adapter.kind === 'product'
-                          ? html`<wa-input type="date" label=${msg('Last day of sales is the day before', { id: 'catalog.salesTo' })} .value=${this.endDate} @input=${(e: Event) => (this.endDate = (e.target as HTMLInputElement).value)}></wa-input>`
+                          ? html`<pv-date label=${msg('Last day of sales is the day before', { id: 'catalog.salesTo' })} .value=${this.endDate} @change=${(e: Event) => (this.endDate = (e.target as HTMLInputElement).value)}></pv-date>`
                           : nothing}
                         <div class="buttons">
                           ${actions.includes('return') ? this.button('return', msg('Return to draft', { id: 'catalog.return' }), 'neutral', () => this.adapter.return(v, this.reason.trim()), true) : nothing}
@@ -505,8 +506,8 @@ export class VersionsPanel extends LitElement {
           ${this.adapter.kind === 'product'
             ? html`<wa-input label=${msg('Version', { id: 'settings.version' })} ?disabled=${!isNew} .value=${this.form.version} @input=${set('version')}></wa-input>`
             : html`<wa-input label=${msg('Calculation model', { id: 'catalog.model' })} .value=${this.form.model} @input=${set('model')}></wa-input>`}
-          <wa-input type="date" label=${this.adapter.kind === 'product' ? msg('Sales from', { id: 'catalog.salesFrom' }) : msg('In force from', { id: 'catalog.effectiveFrom' })} .value=${this.form.from} @input=${set('from')}></wa-input>
-          ${this.adapter.kind === 'product' ? html`<wa-input type="date" label=${msg('Sales until (optional)', { id: 'catalog.salesUntil' })} .value=${this.form.to} @input=${set('to')}></wa-input>` : nothing}
+          <pv-date label=${this.adapter.kind === 'product' ? msg('Sales from', { id: 'catalog.salesFrom' }) : msg('In force from', { id: 'catalog.effectiveFrom' })} .value=${this.form.from} @change=${set('from')}></pv-date>
+          ${this.adapter.kind === 'product' ? html`<pv-date label=${msg('Sales until (optional)', { id: 'catalog.salesUntil' })} .value=${this.form.to} @change=${set('to')}></pv-date>` : nothing}
         </div>
         ${this.hasForm(this.formContent)
           ? html`<div class="modes" role="group" aria-label=${msg('Edit as', { id: 'catalog.editAs' })}>

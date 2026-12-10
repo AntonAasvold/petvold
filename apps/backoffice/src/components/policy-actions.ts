@@ -34,6 +34,7 @@ import {
 import { toMinorUnits } from '../settings-logic.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { cancellationLabel, problemLabel } from '../views/labels.ts';
+import './pv-date.ts';
 
 type Policy = components['schemas']['PolicyRecord'];
 type Transaction = components['schemas']['PolicyTransaction'];
@@ -152,7 +153,7 @@ export class PolicyActions extends LitElement {
       <form class="pv-card__body" @submit=${this.doChange} novalidate>
         <p>${msg('From a day in the current term, today or later. The days left are charged or refunded at the new rate.', { id: 'policy.changeHow' })}</p>
         <div class="row">
-          <wa-input type="date" label=${msg('From', { id: 'animal.from' })} .value=${this.change.from} @input=${(e: Event) => (this.change = { ...this.change, from: value(e) })}></wa-input>
+          <pv-date label=${msg('From', { id: 'animal.from' })} .value=${this.change.from} @change=${(e: Event) => (this.change = { ...this.change, from: value(e) })}></pv-date>
           <wa-select label=${msg('Annual limit', { id: 'policy.annualLimit' })} value=${String(this.change.annualLimit ?? '')} @change=${(e: Event) => (this.change = { ...this.change, annualLimit: Number(value(e)) })}>
             ${(p?.content.vetCare.annualLimits ?? []).map((l) => html`<wa-option value=${String(l)}>${money(l)}</wa-option>`)}
           </wa-select>
@@ -190,9 +191,9 @@ export class PolicyActions extends LitElement {
           ${CANCELLATION_REASONS.map((x) => html`<wa-option value=${x}>${cancellationLabel(x)}</wa-option>`)}
         </wa-select>
         <div class="row">
-          <wa-input type="date" label=${msg('Notice received or sent', { id: 'policy.receivedOn' })} .value=${this.cancel.receivedOn} @input=${(e: Event) => (this.cancel = { ...this.cancel, receivedOn: value(e) })}></wa-input>
+          <pv-date label=${msg('Notice received or sent', { id: 'policy.receivedOn' })} .value=${this.cancel.receivedOn} @change=${(e: Event) => (this.cancel = { ...this.cancel, receivedOn: value(e) })}></pv-date>
           ${r === 'need-ceased' || r === 'customer-immediate'
-            ? html`<wa-input type="date" label=${msg('Effective date', { id: 'policy.effectiveDate' })} .value=${this.cancel.effectiveDate} @input=${(e: Event) => (this.cancel = { ...this.cancel, effectiveDate: value(e) })}></wa-input>`
+            ? html`<pv-date label=${msg('Effective date', { id: 'policy.effectiveDate' })} .value=${this.cancel.effectiveDate} @change=${(e: Event) => (this.cancel = { ...this.cancel, effectiveDate: value(e) })}></pv-date>`
             : nothing}
         </div>
         <wa-textarea label=${msg('Note, without personal data', { id: 'policy.noteNoPersonal' })} rows="2" .value=${this.cancel.note} @input=${(e: Event) => (this.cancel = { ...this.cancel, note: value(e) })}></wa-textarea>

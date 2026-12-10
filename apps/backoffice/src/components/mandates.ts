@@ -36,6 +36,7 @@ import type { Me } from '../permissions.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import './data-grid.ts';
 import type { Column } from './data-grid.ts';
+import './pv-date.ts';
 
 type Mandate = components['schemas']['Mandate'];
 type PayerAccount = { id: string; market: string; currency: string };
@@ -278,7 +279,7 @@ export class Mandates extends LitElement {
         ${MANDATE_CANCEL_REASONS.map((r) => html`<wa-option value=${r}>${this.reasonText(r)}</wa-option>`)}
       </wa-select>
       ${f.reason === 'insurer-other'
-        ? html`<wa-input type="date" label=${msg('From (empty: in 30 days)', { id: 'mandate.from' })} .value=${f.effectiveDate} @input=${(e: Event) => set({ effectiveDate: value(e) })}></wa-input>`
+        ? html`<pv-date label=${msg('From (empty: in 30 days)', { id: 'mandate.from' })} .value=${f.effectiveDate} @change=${(e: Event) => set({ effectiveDate: value(e) })}></pv-date>`
         : nothing}
       <wa-textarea label=${msg('Note', { id: 'mandate.note' })} rows="2" .value=${f.note} @input=${(e: Event) => set({ note: value(e) })}></wa-textarea>
       ${this.cancelShown.length ? html`<wa-callout variant="danger" role="alert">${this.cancelShown.map((p) => html`<div>${problems[p]}</div>`)}</wa-callout>` : nothing}

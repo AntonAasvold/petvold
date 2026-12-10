@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-10 | [Alla datumfält med pv-date](2026-12-10-pv-date-overallt.md) | #225 |
 | 2026-12-10 | [Offerter, O2: PDF:en och länken som gäller lika länge som offerten](2026-12-10-offerter-o2.md) | #224 |
 | 2026-12-10 | [Datumfältet pv-date med Vaadins kalender](2026-12-10-datumfaltet.md) | #223 |
 | 2026-12-10 | [Offerter, O1: offerten i policies med pris som gäller en tid](2026-12-10-offerter-o1.md) | #222 |

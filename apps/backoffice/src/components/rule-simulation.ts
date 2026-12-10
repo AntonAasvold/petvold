@@ -23,6 +23,7 @@ import { pvComponents } from '../styles/pv-components.ts';
 import { outcomeLabel } from '../views/labels.ts';
 import './data-grid.ts';
 import type { Column } from './data-grid.ts';
+import './pv-date.ts';
 
 type Result = components['schemas']['SimulationResult'];
 type Item = Result['items'][number];
@@ -169,8 +170,8 @@ export class RuleSimulation extends LitElement {
           <wa-select label=${msg('Version', { id: 'accounting.version' })} value=${this.version} @change=${(e: Event) => (this.version = value(e))}>
             ${this.versions.map((v) => html`<wa-option value=${String(v.version)}>${v.version} · ${v.status}</wa-option>`)}
           </wa-select>
-          <wa-input type="date" label=${msg('From', { id: 'money.from' })} .value=${this.days.from} @input=${(e: Event) => (this.days = { ...this.days, from: value(e) })}></wa-input>
-          <wa-input type="date" label=${msg('Through', { id: 'simulation.through' })} .value=${this.days.to} @input=${(e: Event) => (this.days = { ...this.days, to: value(e) })}></wa-input>
+          <pv-date label=${msg('From', { id: 'money.from' })} .value=${this.days.from} @change=${(e: Event) => (this.days = { ...this.days, from: value(e) })}></pv-date>
+          <pv-date label=${msg('Through', { id: 'simulation.through' })} .value=${this.days.to} @change=${(e: Event) => (this.days = { ...this.days, to: value(e) })}></pv-date>
           <wa-button type="submit" variant="brand" ?loading=${this.busy}>${msg('Try it', { id: 'simulation.run' })}</wa-button>
         </form>
         ${this.problem ? html`<wa-callout variant="danger" role="alert">${this.problem}</wa-callout>` : nothing}

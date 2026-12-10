@@ -15,10 +15,11 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Offerter O1, PR #222: ADR 0047 beslutad med standardvärdena. Offerten i `policies` (migration 0082) med pris som gäller till `validUntil`, `/v1/offers`, rättigheterna `offers:read` och `offers:write`, händelserna `offer.*` och körningen `policies.offer-expiry`.
 - Datumfältet, PR #223: `<pv-date>` med Vaadins kalender (Apache-2.0) i Petvolds utseende, först för startdagen i Ny försäkring. ISO-datum, måndag först, i dag streckad och vald dag helfylld. Vaadins användningsstatistik är utbytt mot en tom modul.
 - Offerter O2, PR #224: PDF:en med mallen `offer` och förköpsinformationen görs med offerten (migration 0083). En kundlänk gäller till slutet av offertens sista dag, och länkarna spärras när offerten går ut eller dras tillbaka. Utan Gotenberg finns offerten ändå, med `pdfProblem`.
+- Alla datumfält med `<pv-date>`, PR #225: 31 fält i back office. Kalendern öppnas med knappen och inte när man skriver. Fälten med datum och klockslag är kvar.
 
 **Nästa steg**
 1. Besluta ADR 0045 (#214) och ADR 0046 (#217).
-2. Pröva Ny försäkring, menyn och datumfältet på demoservern, och scenarierna för hand mot demotjänsten. Byt övriga datumfält till `<pv-date>` om det håller.
+2. Pröva Ny försäkring, menyn och datumfälten på demoservern, och scenarierna för hand mot demotjänsten.
 3. ADR 0047, O3 till O6: mejlet, teckna från offert, gallringen och back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna. Därefter ADR 0045, P1 till P6.
 
 **Öppet**

@@ -29,6 +29,7 @@ import { navigate } from '../router.ts';
 import { append, emptyPager, hasMore, type Pager } from '../pager.ts';
 import type { Me } from '../permissions.ts';
 import { pvComponents } from '../styles/pv-components.ts';
+import '../components/pv-date.ts';
 
 type Payment = components['schemas']['ReceivedPayment'];
 type Payout = components['schemas']['Payout'];
@@ -504,8 +505,8 @@ export class MoneyView extends LitElement {
         <p>${msg('While in force, a payout for a claim the clinic sent goes to the clinic (UTB-03).', { id: 'money.agreementHow' })}</p>
         <wa-input label=${msg('Clinic', { id: 'money.clinic' })} .value=${f.clinicId} @input=${(e: Event) => set({ clinicId: value(e) })}></wa-input>
         <wa-input label=${msg('Market', { id: 'money.market' })} .value=${f.market} @input=${(e: Event) => set({ market: value(e).toUpperCase() })}></wa-input>
-        <wa-input type="date" label=${msg('From', { id: 'money.from' })} .value=${f.validFrom} @input=${(e: Event) => set({ validFrom: value(e) })}></wa-input>
-        <wa-input type="date" label=${msg('Until (optional, not included)', { id: 'money.until' })} .value=${f.validTo} @input=${(e: Event) => set({ validTo: value(e) })}></wa-input>
+        <pv-date label=${msg('From', { id: 'money.from' })} .value=${f.validFrom} @change=${(e: Event) => set({ validFrom: value(e) })}></pv-date>
+        <pv-date label=${msg('Until (optional, not included)', { id: 'money.until' })} .value=${f.validTo} @change=${(e: Event) => set({ validTo: value(e) })}></pv-date>
         ${this.problems.length ? html`<wa-callout variant="danger" role="alert">${this.problems.map((p) => html`<div>${this.agreementProblemText(p)}</div>`)}</wa-callout>` : nothing}
         <wa-button type="submit" variant="brand" ?loading=${this.busy === 'agreement'}>${msg('Make the agreement', { id: 'money.makeAgreement' })}</wa-button>
       </form>
@@ -528,7 +529,7 @@ export class MoneyView extends LitElement {
           </dl>
           ${open && this.me?.permissions.includes('payments:agreements')
             ? html`<form @submit=${(e: Event) => this.doEnd(e, a)} novalidate>
-                <wa-input type="date" label=${msg('Ends on (not included)', { id: 'money.endsOn' })} .value=${this.ending.validTo} @input=${(e: Event) => (this.ending = { ...this.ending, validTo: value(e) })}></wa-input>
+                <pv-date label=${msg('Ends on (not included)', { id: 'money.endsOn' })} .value=${this.ending.validTo} @change=${(e: Event) => (this.ending = { ...this.ending, validTo: value(e) })}></pv-date>
                 <wa-textarea label=${msg('Reason', { id: 'money.reason' })} rows="2" .value=${this.ending.reason} @input=${(e: Event) => (this.ending = { ...this.ending, reason: value(e) })}></wa-textarea>
                 ${this.problems.length ? html`<wa-callout variant="danger" role="alert">${this.problems.map((p) => html`<div>${this.agreementProblemText(p)}</div>`)}</wa-callout>` : nothing}
                 <wa-button type="submit" appearance="outlined" ?loading=${this.busy === 'end'}>${msg('End the agreement', { id: 'money.endAgreement' })}</wa-button>

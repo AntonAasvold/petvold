@@ -32,6 +32,7 @@ import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import '../components/waterfall.ts';
 import { channelLabel, lineCategoryLabel, outcomeLabel, policyStatusLabel, problemLabel, ruleStatusLabel } from './labels.ts';
+import '../components/pv-date.ts';
 
 type Assessment = components['schemas']['Assessment'];
 
@@ -370,9 +371,9 @@ export class ClaimRegister extends LitElement {
                   <wa-option value="clinic_direct">${channelLabel('clinic_direct')}</wa-option>
                 </wa-select>
                 ${life
-                  ? html`<wa-input type="date" label=${msg('The day the animal died', { id: 'register.deathDate' })} .value=${this.form.treatmentFrom} @input=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></wa-input>`
-                  : html`<wa-input type="date" label=${msg('First day of treatment', { id: 'register.from' })} .value=${this.form.treatmentFrom} @input=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></wa-input>
-                      <wa-input type="date" label=${msg('Last day of treatment', { id: 'register.to' })} .value=${this.form.treatmentTo} @input=${(e: Event) => this.set('treatmentTo', (e.target as HTMLInputElement).value)}></wa-input>`}
+                  ? html`<pv-date label=${msg('The day the animal died', { id: 'register.deathDate' })} .value=${this.form.treatmentFrom} @change=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></pv-date>`
+                  : html`<pv-date label=${msg('First day of treatment', { id: 'register.from' })} .value=${this.form.treatmentFrom} @change=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></pv-date>
+                      <pv-date label=${msg('Last day of treatment', { id: 'register.to' })} .value=${this.form.treatmentTo} @change=${(e: Event) => this.set('treatmentTo', (e.target as HTMLInputElement).value)}></pv-date>`}
                 <wa-input
                   label=${msg('Diagnosis', { id: 'claims.col.diagnosis' })}
                   hint=${msg('Code, e.g. ORT-KORSBAND-V', { id: 'register.diagnosisHint' })}
