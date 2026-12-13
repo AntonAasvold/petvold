@@ -7644,7 +7644,7 @@ export interface components {
         };
         RetentionRunRequest: {
             /**
-             * @description Only list the parties that are due.
+             * @description Only list the parties and offers that are due.
              * @default false
              */
             dryRun: boolean;

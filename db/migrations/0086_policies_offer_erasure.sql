@@ -15,7 +15,9 @@ alter table policies.offer
         and recipient_name is null and recipient_email is null and not (animal ? 'name'))
   ),
   drop constraint offer_check1,
-  add constraint offer_recipient check (erased_at is not null or (party_id is null) = (recipient_email is not null));
+  -- Not valid: the rule it replaces held for every row, and a row erased before a
+  -- rollback has neither party nor email address, so it cannot be checked again.
+  add constraint offer_recipient check (erased_at is not null or (party_id is null) = (recipient_email is not null)) not valid;
 
 -- The only change to an offer: its erasure, once.
 create function policies.check_offer_update() returns trigger language plpgsql as $$
