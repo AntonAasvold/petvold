@@ -27,7 +27,7 @@ import type { Column } from '../components/data-grid.ts';
 import type { LogEntry } from '../components/event-log.ts';
 import { partyFields } from '../components/party-fields.ts';
 import { IdempotencyKeys } from '../decide.ts';
-import { formatDate, formatDateTime } from '../format.ts';
+import { formatDate, formatDateTime, formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
 import { changeBody, displayName, partyProblems, partyToForm, type IdentifierForm, type PartyForm } from '../party-logic.ts';
 import type { Me } from '../permissions.ts';
@@ -35,7 +35,7 @@ import { versionOn } from '../policy-logic.ts';
 import { insuredFrom } from '../policy-form.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
-import { groupKindLabel, policyStatusLabel, problemLabel } from './labels.ts';
+import { groupKindLabel, offerStatusLabel, policyStatusLabel, problemLabel } from './labels.ts';
 import '../components/pv-date.ts';
 
 type Party = components['schemas']['PartyRecord'];
@@ -43,6 +43,7 @@ type Policy = components['schemas']['PolicyRecord'];
 type Revision = components['schemas']['Party'];
 type Animal = components['schemas']['AnimalRecord'];
 type Group = components['schemas']['PolicyGroup'];
+type Offer = components['schemas']['Offer'];
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -53,6 +54,7 @@ export class PartyDetail extends LitElement {
   @property({ attribute: 'party-id' }) partyId = '';
   @state() private party: Party | null = null;
   @state() private policies: Policy[] = [];
+  @state() private offers: Offer[] = [];
   @state() private revisions: Revision[] = [];
   @state() private animals: Animal[] = [];
   @state() private groups: Group[] = [];
@@ -185,7 +187,7 @@ export class PartyDetail extends LitElement {
     this.problem = null;
     const path = { params: { path: { partyId: this.partyId } } };
     try {
-      const [party, revisions, policies, animals, groups] = await Promise.all([
+      const [party, revisions, policies, animals, groups, offers] = await Promise.all([
         unwrap(this.api.GET('/v1/parties/{partyId}', path)),
         unwrap(this.api.GET('/v1/parties/{partyId}/revisions', path)),
         // Only for whoever may read policies; otherwise the card is not shown.
@@ -198,7 +200,12 @@ export class PartyDetail extends LitElement {
         this.may('policies:read')
           ? this.api.GET('/v1/policy-groups', { params: { query: { policyholderPartyId: this.partyId } } }).then((r) => r.data?.items ?? [], () => [])
           : Promise.resolve([]),
+        // The customer's offers (ADR 0047): to the customer, tied to them, or taken out by them.
+        this.may('offers:read')
+          ? this.api.GET('/v1/offers', { params: { query: { partyId: this.partyId } } }).then((r) => r.data?.items ?? [], () => [])
+          : Promise.resolve([]),
       ]);
+      this.offers = offers;
       this.animals = animals;
       // Which animal is insured today, by any policyholder: an animal is insured once at a time (ADR 0029).
       if (this.may('policies:read')) {
@@ -219,6 +226,26 @@ export class PartyDetail extends LitElement {
     } catch (e) {
       this.problem = e as Problem;
     }
+  }
+
+  private offersCard() {
+    const lang = getLocale();
+    const columns: Column<Offer>[] = [
+      { key: 'id', header: msg('Offer', { id: 'offer.title' }), value: (o) => o.id },
+      { key: 'product', header: msg('Product', { id: 'policy.product' }), value: (o) => o.productVersion },
+      { key: 'validUntil', header: msg('Valid until', { id: 'offer.validUntil' }), value: (o) => formatDate(o.validUntil, lang) },
+      { key: 'status', header: msg('Status', { id: 'claims.col.status' }), value: (o) => offerStatusLabel(o.status) },
+      { key: 'premium', header: msg('Premium', { id: 'policy.premium' }), align: 'end', value: (o) => formatMoney(o.premium.amount, o.premium.currency, lang) },
+    ];
+    return html`<section class="pv-card" aria-labelledby="offers">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="offers">${msg('Offers', { id: 'offers.title' })}</h2></div>
+      <pv-data-grid
+        .columns=${columns}
+        .rows=${this.offers}
+        label=${msg('Offers', { id: 'offers.title' })}
+        @pv-row-activate=${(e: CustomEvent<{ row: Offer }>) => navigate(`/offers/${encodeURIComponent(e.detail.row.id)}`)}
+      ></pv-data-grid>
+    </section>`;
   }
 
   private may(p: string): boolean {
@@ -268,6 +295,7 @@ export class PartyDetail extends LitElement {
             ></pv-data-grid>
           </section>`
             : nothing}
+          ${this.may('offers:read') && this.offers.length ? this.offersCard() : nothing}
           ${this.may('billing:read') ? html`<pv-party-accounts .api=${this.api} party-id=${this.partyId}></pv-party-accounts>` : nothing}
           ${this.may('payments:read') && !p.anonymized ? html`<pv-payee-accounts .api=${this.api} .me=${this.me} party-id=${this.partyId} market=${p.market}></pv-payee-accounts>` : nothing}
           ${this.may('payments:read') && !p.anonymized && p.market === 'SE' ? html`<pv-mandates .api=${this.api} .me=${this.me} party-id=${this.partyId}></pv-mandates>` : nothing}

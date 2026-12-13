@@ -15,6 +15,7 @@ Ett gränssnitt för handläggare och back office, byggt på Petvolds API (ADR 0
 | Rätta | Rätta behandlingsdagar, diagnos, fakturarader och kanal, med skäl. Ärendet får en ny revision. | `claims:register` |
 | Komplettera | Begär underlag av kunden eller kliniken, registrera att det kommit in, eller återkalla begäran | `claims:request-information`, och `claims:register` för att registrera svaret |
 | Policyer | Sök på policy-, djur- eller part-id, personnummer eller chipnummer. Policyn med termer, förbehåll, versioner över tid och historik. | `policies:read`, och `parties:read` eller `animals:read` för personnummer och chip |
+| Offerter | Offerter till blivande kunder (ADR 0047), först de öppna, med flikar per status och sök på e-postadress eller offertnummer. Offertens sida visar det som erbjöds, priset, mottagaren, giltighetstiden, mejlet och om kunden öppnat PDF:en. Till höger finns Teckna, Knyt till kund, Dra tillbaka, Radera personuppgifter och historiken. | `offers:read`, `offers:write` för att knyta och dra tillbaka, `policies:write` för att teckna, `parties:erase` för att radera |
 | Ansökningar | Kön för manuell prövning, och godkända och avslagna ansökningar. Ansökans sida är byggd som skadans: rubriken "Ansökan för Rocky", djuret och sökanden som länkar, reglernas kontroller, svaren och uppgifterna till vänster. Till höger finns prövningen (godkänn eller avslå, som val med en rad om vad som händer, och motivering), beslutet när det är fattat, återkallelse och historiken. | `policies:read`, `policies:underwrite` för att pröva, `policies:write` för att återkalla |
 | Ägarbyten och dödsfall | Förslag som väntar på svar: överlåtelse till ny ägare och avslut när djuret dött. Godkänns eller avböjs från policyn. | `policies:read`, `policies:write` för att svara |
 | Kundbrev | Det som behöver en person: misslyckade, försenade och de som saknar en text som lagen kräver. Meddelandets sida är byggd som skadans: typen som rubrik med id, status och flaggor, mottagaren, policyn, ansökan eller skadan som länkar, och sista dag att skicka. Till vänster innehållet med schemat, lagrummet, utskicken och uppgifterna. Till höger PDF:en från Petvold, rapporten om ett utskick (skickat eller misslyckat som val med en rad om vad som händer) och historiken. | `notices:read`, `notices:deliver` för att rapportera |
@@ -54,7 +55,7 @@ Startsidan är **Översikt**, för alla som är inloggade. Den visar det som vä
   | Grupp | Avsnitt |
   | --- | --- |
   | | Översikt, startsidan, och under den **Ny försäkring** för den som får teckna (`policies:write`) |
-  | Dagligt arbete | Skador, Policyer, Kunder och Djur |
+  | Dagligt arbete | Skador, Policyer, Offerter, Kunder och Djur |
   | Att hantera | Ansökningar, Ägarbyten och dödsfall, Kundbrev och Radering av personuppgifter |
   | Ekonomi | Betalningar och Bokföring |
   | Produkt | Produkter, Regler och tariffer, och Arter och raser |
@@ -106,9 +107,13 @@ En anonymiserad part kan inte ändras.
   8. **Resultat:** policyn, eller ansökan som godkänd, till manuell prövning med sista dag för svar, eller avslagen.
 
   **Fortsätt** stannar på det första steget där något saknas och säger vad. Inget sparas förrän kunden eller djuret registreras, eller försäkringen tecknas.
+
+  **Skicka som offert** (rätten `offers:write`) finns i prissteget när en produkt med tariff har ett pris. Steget frågar efter namn, e-postadress, språk, hur personen bad om offerten och djurets namn. Har kunden redan valts går offerten till kunden. **Skicka offerten** gör offerten och PDF:en, och dokumentsystemet mejlar den (ADR 0047). Ingen kund och inget djur registreras. Kvittot visar offertens nummer och sista giltiga dag, eller att PDF:en inte kunde göras.
+
+  **Teckna från offert:** knappen **Teckna** på offertens sida öppnar Ny försäkring med `?offer=`. Produkten, valen, startdagen och djurets art, ras och födelsedag är ifyllda, och kunden om offerten har en. Kundtjänst hittar eller registrerar kunden och djuret och går vidare som vanligt. Sammanfattningen säger om offertens pris gäller, eller vad som skiljer (en annan produktversion, andra val, ett annat djur eller en annan zon) så att tariffens pris gäller. API:t avgör när försäkringen tecknas.
 - **Policyns sida** är byggd som skadans sida (se [Designsystemet](../teknik/designsystem.md#detaljsidan)):
   - **rubriken** "Policy för Bella", med id, status och Registrera skada
-  - **en rad med fakta:** djuret och försäkringstagaren som länkar, marknad, sedan när och terminen
+  - **en rad med fakta:** djuret och försäkringstagaren som länkar, marknad, sedan när och terminen, och offerten den tecknades från
   - **terminen som gäller**, med produkt, premie, självrisk och försäkringsbelopp, livförsäkringen när terminen har den (belopp, från och till, andel efter ålder och karens), och för den som har `limits:read` hur mycket som betalats ut detta försäkringsår, hur mycket som återstår och en stapel som visar det
   - **skadorna på policyn**, med status och ersättning, för den som har `claims:read`
   - förbehåll, terminer och versioner över tid
@@ -126,6 +131,20 @@ Avsnittet Radering av personuppgifter (rätten `parties:privacy`) är kön för 
 - **Begäran** görs från partens sida, med ett skäl utan personuppgifter, eller av körningen för gallring.
 - **Godkänna** (rätten `parties:erase`) anonymiserar parten för alltid. Den som begärde kan aldrig godkänna, utan ser "Någon annan måste godkänna din begäran".
 - **Avslå** (rätten `parties:privacy`) när uppgifterna måste sparas, till exempel för en pågående skada (GDPR artikel 17.3). En begäran från personen själv kräver då ett datum som uppgifterna är begränsade till (artikel 18).
+
+## Offerter
+
+Avsnittet Offerter (rätten `offers:read`) under Dagligt arbete listar offerterna till blivande kunder (ADR 0047, se [Offerter](offerter.md)).
+
+- **Listan** börjar med de öppna. Flikarna visar antagna, utgångna, tillbakadragna och alla. Sök med en e-postadress för att se en persons offerter med alla statusar, eller med ett offertnummer (`ofr_…`) för att öppna offerten.
+- **Offertens sida** har rubriken "Offert för Rex", med id och status. Raden med fakta visar mottagaren eller kunden, sista giltiga dag, hur offerten begärdes, när den gjordes och policyn eller ansökan den blev. Till vänster finns det som erbjöds (premie, betalningsintervall, period, försäkringsbelopp, självrisk, livbelopp, kampanjkod, djuret och zonen) och mejlet: meddelandets status, när kunden först öppnade PDF:en och **Öppna PDF:en** med en intern länk.
+- **Åtgärderna** till höger visas bara för en öppen offert, efter rättigheterna:
+  - **Teckna** öppnar Ny försäkring med offerten.
+  - **Gör PDF:en** när offerten saknar en.
+  - **Knyt till kund** söker kunden med personnummer och sparar hur kunden identifierades. Offerten knyts aldrig till en kund på e-postadressen.
+  - **Dra tillbaka** med ett skäl.
+- **Radera personuppgifter** (rätten `parties:erase`) är för den som inte blev kund och ber om radering. Den dataskyddsansvariga söker personens e-postadress på sidan Offerter och raderar varje offert med ett skäl. Namnet, e-postadressen och djurets namn tas bort och PDF:en raderas. En öppen offert dras först tillbaka. En antagen offert raderas med kunden.
+- **Kundens sida** visar kundens offerter för den som har `offers:read`.
 
 ## Grupper
 

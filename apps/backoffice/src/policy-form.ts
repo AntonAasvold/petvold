@@ -44,6 +44,8 @@ export interface IssueForm {
   acceptedAt: string;
   /** Documents shown, as "type:language". */
   documents: string[];
+  /** The offer it is taken out from (ADR 0047). Empty: none. */
+  offerId: string;
 }
 
 export const CHANNELS = ['phone', 'paper', 'web', 'app'] as const;
@@ -64,6 +66,7 @@ export const emptyIssue = (today: string, now: string, o: { animalId?: string; h
   reference: '',
   acceptedAt: now,
   documents: [],
+  offerId: '',
 });
 
 /** The product's choices as the form's defaults. */
@@ -161,6 +164,7 @@ export function issueBody(f: IssueForm, p: ProductLike) {
     ...(premium !== null ? { premium: { amount: premium, currency: p.content.currency } } : {}),
     ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
     ...(f.paymentInterval ? { paymentInterval: f.paymentInterval as 'year' | 'half-year' | 'quarter' | 'month' } : {}),
+    ...(f.offerId ? { offerId: f.offerId } : {}),
     acceptance: {
       channel: f.channel.trim(),
       ...(f.reference.trim() ? { reference: f.reference.trim() } : {}),

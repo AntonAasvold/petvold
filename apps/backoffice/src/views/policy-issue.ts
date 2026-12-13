@@ -48,15 +48,36 @@ import {
 } from '../policy-form.ts';
 import { labelOf, loadReferences, type References } from '../reference.ts';
 import { navigate } from '../router.ts';
-import { emptyProspect, firstOpen, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type Prospect, type SalesState, type Step } from '../sales-logic.ts';
+import {
+  REQUESTED_VIA,
+  emptyOfferForm,
+  emptyProspect,
+  firstOpen,
+  fromOffer,
+  offerBody,
+  offerDifferences,
+  offerFormProblems,
+  priceChanged,
+  prospectProblems,
+  salesQuoteBody,
+  stepProblems,
+  stepsFor,
+  type OfferForm,
+  type OfferToTake,
+  type Prospect,
+  type SalesState,
+  type Step,
+} from '../sales-logic.ts';
+import type { Me } from '../permissions.ts';
 import { pvComponents } from '../styles/pv-components.ts';
-import { channelLabelFor, documentLabel, paymentIntervalLabel, problemLabel, underwritingLabel } from './labels.ts';
+import { channelLabelFor, documentLabel, offerDifferenceLabel, paymentIntervalLabel, problemLabel, requestedViaLabel, underwritingLabel } from './labels.ts';
 
 type Product = components['schemas']['ProductVersion'];
 type Quote = components['schemas']['Quote'];
 type Question = components['schemas']['ApplicationQuestions']['questions'][number];
 type PartyRecord = components['schemas']['PartyRecord'];
 type Application = components['schemas']['Application'];
+type Offer = components['schemas']['Offer'];
 type AnimalPolicy = { id: string; versions: { validFrom: string; validTo: string; status: string; sysTo?: string }[] };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -77,6 +98,7 @@ interface Compared {
 @customElement('pv-policy-issue')
 export class PolicyIssue extends LitElement {
   @property({ attribute: false }) api!: Api;
+  @property({ attribute: false }) me: Me | null = null;
   @state() private step: Step = 'price';
   @state() private form: IssueForm = emptyIssue(today(), nowLocal());
   @state() private prospect: Prospect = emptyProspect();
@@ -102,6 +124,12 @@ export class PolicyIssue extends LitElement {
   @state() private answers: AnswerForm[] = [];
   @state() private application: Application | null = null;
   @state() private policyId = '';
+
+  /** Send as offer (ADR 0047): the recipient's details while they are given, and the offer once sent. */
+  @state() private offering: OfferForm | null = null;
+  @state() private sent: { offer: Offer; pdfProblem?: string } | null = null;
+  /** The offer being taken out (?offer=), to fill in and compare with. */
+  @state() private taking: OfferToTake | null = null;
 
   @state() private shown: string[] = [];
   @state() private notice: Notice | null = null;
@@ -254,6 +282,11 @@ export class PolicyIssue extends LitElement {
         gap: var(--space-3);
         justify-content: space-between;
       }
+      .nav-end {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+      }
       .read {
         font-size: 16px;
         line-height: 1.6;
@@ -276,11 +309,33 @@ export class PolicyIssue extends LitElement {
     const q = new URLSearchParams(location.search);
     const animalId = q.get('animal') ?? '';
     const holder = q.get('holder') ?? '';
+    const offerId = q.get('offer') ?? '';
     void (async () => {
+      if (/^ofr_/.test(offerId)) return this.takeOffer(offerId);
       if (/^pty_/.test(holder)) await this.chooseHolder(holder);
       if (/^ani_/.test(animalId)) await this.chooseAnimal(animalId);
       if (this.animal) await this.compare();
     })();
+  }
+
+  /** Fills in New policy from an open offer: its product, choices and animal; and its customer, if it has one. */
+  private async takeOffer(offerId: string) {
+    const { data, error } = await this.api.GET('/v1/offers/{offerId}', { params: { path: { offerId } } });
+    if (!data) {
+      this.notice = { variant: 'danger', text: (error as { title?: string } | undefined)?.title ?? msg('Something went wrong.', { id: 'common.error' }) };
+      return;
+    }
+    if (data.status !== 'open' || data.erasure) {
+      this.notice = { variant: 'warning', text: msg('The offer is no longer open, so its price does not hold.', { id: 'sales.offerClosed' }) };
+      return;
+    }
+    const o = data as unknown as OfferToTake;
+    const filled = fromOffer(o, this.form);
+    this.taking = o;
+    this.form = filled.form;
+    this.prospect = filled.prospect;
+    if (o.partyId) await this.chooseHolder(o.partyId);
+    await this.compare();
   }
 
   private product(): ProductLike | null {
@@ -458,12 +513,12 @@ export class PolicyIssue extends LitElement {
       </ol>
       <div class="cols">
         <div class="main">
-          ${this.body()}
+          ${this.sent ? this.offerSentStep() : this.offering ? this.offerStep() : this.body()}
           ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((x) => html`<div>${problemLabel(x)}</div>`)}</wa-callout>` : nothing}
           ${this.notice ? html`<wa-callout variant=${this.notice.variant} role="alert">${this.notice.text}</wa-callout>` : nothing}
-          ${this.step === 'result' ? nothing : this.navigation()}
+          ${this.step === 'result' || this.sent ? nothing : this.offering ? this.offerNavigation() : this.navigation()}
         </div>
-        ${this.step === 'result' ? nothing : html`<div class="side">${this.priceCard()}</div>`}
+        ${this.step === 'result' || this.sent ? nothing : html`<div class="side">${this.priceCard()}</div>`}
       </div>
     `;
   }
@@ -519,8 +574,24 @@ export class PolicyIssue extends LitElement {
         ? html`<wa-button variant="brand" ?loading=${this.busy === 'issue'} @click=${() => this.submit()}
             >${needsApplication(p) ? msg('Send the application', { id: 'policy.submitApplication' }) : msg('Issue the policy', { id: 'policy.submitIssue' })}</wa-button
           >`
-        : html`<wa-button variant="brand" @click=${() => this.next()}>${msg('Continue', { id: 'sales.continue' })}</wa-button>`}
+        : html`<span class="nav-end">
+            ${this.mayOffer() ? html`<wa-button appearance="outlined" @click=${() => this.startOffer()}>${msg('Send as offer', { id: 'sales.sendOffer' })}</wa-button>` : nothing}
+            <wa-button variant="brand" @click=${() => this.next()}>${msg('Continue', { id: 'sales.continue' })}</wa-button>
+          </span>`}
     </div>`;
+  }
+
+  /** After the price: a product with a tariff, priced, and not taken from an offer already. */
+  private mayOffer(): boolean {
+    const p = this.product();
+    return this.step === 'price' && !this.taking && !!p?.content.tariffSeries && !!this.quote && !!this.me?.permissions.includes('offers:write');
+  }
+
+  private startOffer() {
+    this.shown = stepProblems('price', this.state(), today(), nowLocal());
+    if (this.shown.length) return;
+    this.notice = null;
+    this.offering = { ...emptyOfferForm(), requestedVia: 'phone' };
   }
 
   private money(m: number) {
@@ -672,6 +743,9 @@ export class PolicyIssue extends LitElement {
                   ${q.underwriting ? html`<div class="pv-dl__row"><dt>${msg('The answers would give', { id: 'policy.wouldGive' })}</dt><dd>${underwritingLabel(q.underwriting.outcome)}</dd></div>` : nothing}
                 </dl>`
               : html`<p>–</p>`}
+        ${this.taking
+          ? html`<p class="pv-note">${msg('The offer', { id: 'sales.theOffer' })} <span class="pv-mono">${this.taking.id}</span>: ${this.money(this.taking.premium.amount)} ${msg('for the first term', { id: 'sales.offerFirstTerm' })}</p>`
+          : nothing}
         ${this.form.animalId ? nothing : html`<p class="pv-note">${msg('A price indication: the price is counted again for the customer and the animal before the policy is issued.', { id: 'sales.indicationNote' })}</p>`}
       </div>
     </section>`;
@@ -983,6 +1057,7 @@ export class PolicyIssue extends LitElement {
               ${msg('per year', { id: 'policy.perYear' })}. ${msg('Tell the customer before issuing.', { id: 'sales.tellCustomer' })}</wa-callout
             >`
           : nothing}
+        ${this.taking ? this.offerHolds() : nothing}
         <dl class="pv-dl">
           ${row(msg('Customer', { id: 'sales.customer' }), displayName(this.holder))}
           ${row(msg('Animal', { id: 'sales.animal' }), this.animal ? `${this.animal.name}, ${labelOf(this.refs?.species ?? [], this.animal.species)}` : '–')}
@@ -1042,6 +1117,9 @@ export class PolicyIssue extends LitElement {
 
   private restart() {
     history.replaceState(null, '', '/policies/new');
+    this.offering = null;
+    this.sent = null;
+    this.taking = null;
     this.step = 'price';
     this.form = emptyIssue(today(), nowLocal());
     this.prospect = emptyProspect();
@@ -1060,6 +1138,109 @@ export class PolicyIssue extends LitElement {
     this.policyId = '';
     this.notice = null;
     this.keys = new IdempotencyKeys();
+  }
+
+  // Send as offer (ADR 0047): the price from the first step, to a customer or to a name and email address.
+  private offerStep() {
+    const o = this.offering!;
+    const p = this.product()!;
+    const set = (patch: Partial<OfferForm>) => (this.offering = { ...o, ...patch });
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    const languages = [...new Set((p.content.documents ?? []).map((d) => d.language))];
+    return html`<section class="pv-card pv-card--strong" aria-labelledby="offer">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="offer">${msg('Send as offer', { id: 'sales.sendOffer' })}</h2></div>
+      <div class="pv-card__body">
+        <p class="pv-note">
+          ${msg('The price holds until the offer\'s last day. The document system mails it with a link to the PDF. No customer and no animal are registered.', { id: 'sales.offerNote' })}
+        </p>
+        ${this.holder
+          ? html`<p>${msg('To the customer', { id: 'sales.offerToCustomer' })} <strong>${displayName(this.holder)}</strong>, ${msg('at the customer\'s email address.', { id: 'sales.offerCustomerEmail' })}</p>`
+          : html`<div class="row">
+              <wa-input label=${msg('Name', { id: 'sales.offerName' })} autocomplete="off" .value=${o.name} @input=${(e: Event) => set({ name: value(e) })}></wa-input>
+              <wa-input label=${msg('Email address', { id: 'sales.offerEmail' })} type="email" autocomplete="off" .value=${o.email} @input=${(e: Event) => set({ email: value(e) })}></wa-input>
+              <wa-select label=${msg('Language', { id: 'nav.language' })} value=${o.language} @change=${(e: Event) => set({ language: value(e) })}>
+                <wa-option value="">${msg('The market\'s', { id: 'sales.offerMarketLanguage' })}</wa-option>
+                ${languages.map((l) => html`<wa-option value=${l}>${l}</wa-option>`)}
+              </wa-select>
+            </div>`}
+        <div class="row">
+          <wa-select label=${msg('Asked for by', { id: 'offer.requestedVia' })} value=${o.requestedVia} @change=${(e: Event) => set({ requestedVia: value(e) as OfferForm['requestedVia'] })}>
+            ${REQUESTED_VIA.map((v) => html`<wa-option value=${v}>${requestedViaLabel(v)}</wa-option>`)}
+          </wa-select>
+          ${this.animal
+            ? nothing
+            : html`<wa-input label=${msg('The animal\'s name (optional)', { id: 'sales.offerAnimalName' })} .value=${o.animalName} @input=${(e: Event) => set({ animalName: value(e) })}></wa-input>`}
+        </div>
+      </div>
+    </section>`;
+  }
+
+  private offerNavigation() {
+    return html`<div class="nav">
+      <wa-button appearance="outlined" @click=${() => ((this.offering = null), (this.shown = []))}>${msg('Back', { id: 'sales.back' })}</wa-button>
+      <wa-button variant="brand" ?loading=${this.busy === 'offer'} @click=${() => this.sendOffer()}>${msg('Send the offer', { id: 'sales.sendOfferSubmit' })}</wa-button>
+    </div>`;
+  }
+
+  private async sendOffer() {
+    const p = this.product();
+    const o = this.offering!;
+    this.shown = offerFormProblems(o, !!this.holder);
+    if (this.shown.length || !p) return;
+    this.busy = 'offer';
+    let created: (Offer & { pdfProblem?: string }) | undefined;
+    const { ok, notice } = await act(
+      async () => {
+        const r = await this.api.POST('/v1/offers', {
+          params: { header: { 'Idempotency-Key': this.keys.for('offer') } },
+          body: offerBody(this.form, p, this.prospect, o, this.animal) as never,
+        });
+        created = r.data as (Offer & { pdfProblem?: string }) | undefined;
+        return r;
+      },
+      () => ({ variant: 'success', text: msg('The offer is sent.', { id: 'sales.offerSent' }) }),
+    );
+    this.busy = '';
+    if (!ok || !created) {
+      this.notice = notice;
+      return;
+    }
+    this.keys.done('offer');
+    this.notice = null;
+    this.sent = { offer: created, ...(created.pdfProblem ? { pdfProblem: created.pdfProblem } : {}) };
+  }
+
+  private offerSentStep() {
+    const { offer, pdfProblem } = this.sent!;
+    const path = `/offers/${encodeURIComponent(offer.id)}`;
+    return html`<section class="pv-card pv-card--strong" aria-labelledby="sent" role="status">
+      <div class="pv-card__head"><h2 class="pv-card__title" id="sent">${msg('The offer is made.', { id: 'sales.offerMade' })}</h2></div>
+      <div class="pv-card__body">
+        <p>
+          ${msg('Offer', { id: 'offer.title' })}: <a href=${path} class="pv-mono" @click=${(e: Event) => (e.preventDefault(), navigate(path))}>${offer.id}</a>.
+          ${msg('The price holds until', { id: 'sales.offerHoldsUntil' })} ${formatDate(offer.validUntil, getLocale())}.
+        </p>
+        ${pdfProblem
+          ? html`<wa-callout variant="warning">${msg('The PDF could not be made, so the mail waits. Make it on the offer\'s page.', { id: 'sales.offerNoPdf' })}</wa-callout>`
+          : html`<p>${msg('The document system sends the mail with a link to the PDF. The offer\'s page shows when it is sent and opened.', { id: 'sales.offerMail' })}</p>`}
+        <div><wa-button appearance="outlined" @click=${() => this.restart()}>${msg('Another new policy', { id: 'sales.again' })}</wa-button></div>
+      </div>
+    </section>`;
+  }
+
+  /** Whether the offer's price holds for what is about to be taken out, as the API will decide it. */
+  private offerHolds() {
+    const o = this.taking!;
+    const diff = offerDifferences(o, this.form, this.animal, this.quote?.price.facts.zone);
+    return diff.length
+      ? html`<wa-callout variant="warning" role="status"
+          >${msg('The offer\'s price does not hold', { id: 'sales.offerNotHeld' })} (${diff.map((d) => offerDifferenceLabel(d)).join(', ')}).
+          ${msg('The tariff\'s price applies.', { id: 'sales.offerTariff' })}</wa-callout
+        >`
+      : html`<wa-callout variant="neutral" role="status"
+          >${msg('From offer', { id: 'policy.fromOffer' })} <span class="pv-mono">${o.id}</span>: ${msg('its price holds', { id: 'sales.offerHeld' })},
+          ${this.money(o.premium.amount)} ${msg('for the first term', { id: 'sales.offerFirstTerm' })}.</wa-callout
+        >`;
   }
 
   private async submit() {

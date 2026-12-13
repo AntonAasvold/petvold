@@ -19,11 +19,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Offerter O3, PR #226: meddelandet `offer` till offertens mottagare, utan part och utan personuppgifter (migration 0084), med offertens PDF som dokument. `document-service` får `offers:read`. Demotjänstens brevlåda spelar dokumentsystemet och visar mejlet.
 - Offerter O4, PR #227: teckna med `offerId` till offertens premie när produkt, val, djur och zon stämmer, annars tariffens pris med skälen. Offerten antas i samma transaktion, och `POST /v1/offers/{id}/party-links` knyter den till en identifierad kund (migration 0085).
 - Offerter O5, PR #228: en offert som inte antogs tappar namn, e-postadress och djurets namn 90 dagar efter sista dagen, och PDF:en raderas (migration 0086). Detsamma sker på begäran med `POST /v1/offers/{id}/erasures` och när kunden anonymiseras. Lagringstiden `offerRetentionDays` sätts per marknad.
+- Offerter O6, PR #229: back office har Skicka som offert och Teckna från offert i Ny försäkring, sidan Offerter med sök på e-post och offertnummer, och offertens sida med mejlet, PDF:en, knyta till kund, dra tillbaka och radera. Kundens sida listar offerterna. ADR 0047 är klar.
 
 **Nästa steg**
 1. Besluta ADR 0045 (#214) och ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn och datumfälten på demoservern, och scenarierna för hand mot demotjänsten.
-3. ADR 0047, O6: back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna (`offers:*`, och `offers:read` för `document-service` och `privacy-officer`). Därefter ADR 0045, P1 till P6.
+3. Pröva offerterna på demoservern: skicka, läs mejlet i demotjänstens brevlåda, teckna och radera. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna (`offers:*`, och `offers:read` för `document-service` och `privacy-officer`). Därefter ADR 0045, P1 till P6.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

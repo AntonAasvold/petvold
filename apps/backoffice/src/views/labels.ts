@@ -144,6 +144,14 @@ export function recipientLabel(r: string): string {
 
 export function problemLabel(id: string): string {
   switch (id) {
+    case 'offer.needName':
+      return msg('Give the name of the person the offer is for.', { id: 'offer.needName' });
+    case 'offer.needEmail':
+      return msg('Give an email address the offer can be sent to.', { id: 'offer.needEmail' });
+    case 'offer.needRequestedVia':
+      return msg('Say how the person asked for the offer.', { id: 'offer.needRequestedVia' });
+    case 'offer.needCustomer':
+      return msg('Choose the customer the offer is for.', { id: 'offer.needCustomer' });
     case 'product.badMarket':
       return msg('The market is two capital letters, e.g. SE.', { id: 'product.badMarket' });
     case 'product.badCurrency':
@@ -701,5 +709,66 @@ export function payoutStatusLabel(s: string): string {
       return msg('Failed', { id: 'notice.failed' });
     default:
       return s;
+  }
+}
+
+export function offerStatusLabel(s: string): string {
+  switch (s) {
+    case 'open':
+      return msg('Open', { id: 'offer.status.open' });
+    case 'accepted':
+      return msg('Accepted', { id: 'offer.status.accepted' });
+    case 'expired':
+      return msg('Expired', { id: 'offer.status.expired' });
+    case 'withdrawn':
+      return msg('Withdrawn', { id: 'offer.status.withdrawn' });
+    default:
+      return s;
+  }
+}
+
+export function offerErasureBasisLabel(b: string): string {
+  switch (b) {
+    case 'retention':
+      return msg('Retention ended', { id: 'erasure.retention' });
+    case 'erasure-request':
+      return msg('The person asked', { id: 'erasure.subject' });
+    case 'party-anonymized':
+      return msg('The customer was anonymized', { id: 'offer.erasure.party' });
+    default:
+      return b;
+  }
+}
+
+export function requestedViaLabel(v: string): string {
+  switch (v) {
+    case 'phone':
+      return msg('Phone', { id: 'offer.via.phone' });
+    case 'email':
+      return msg('Email', { id: 'offer.via.email' });
+    case 'web':
+      return msg('Web', { id: 'offer.via.web' });
+    case 'other':
+      return msg('Other', { id: 'offer.via.other' });
+    default:
+      return v;
+  }
+}
+
+/** Why an offer's price does not hold (ADR 0047). */
+export function offerDifferenceLabel(d: string): string {
+  switch (d) {
+    case 'product-version':
+      return msg('another product version', { id: 'offer.diff.product' });
+    case 'choices':
+      return msg('other choices', { id: 'offer.diff.choices' });
+    case 'animal':
+      return msg('another animal', { id: 'offer.diff.animal' });
+    case 'zone':
+      return msg('another zone', { id: 'offer.diff.zone' });
+    case 'group':
+      return msg('a group', { id: 'offer.diff.group' });
+    default:
+      return d;
   }
 }
