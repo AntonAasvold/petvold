@@ -7,6 +7,7 @@
  * migration 0018 adds litters (ADR 0027), and migration 0024 the outbox (ADR 0029).
  */
 import type pg from 'pg';
+import { sortedFieldValues } from '@petvold/common';
 import {
   AnimalConflictError,
   IdentifierTakenError,
@@ -24,7 +25,7 @@ import {
 
 const UNIQUE_VIOLATION = '23505';
 const REVISION = `animal_id, revision, market, species, breed, sex, neutered, name, birth_date::text as birth_date,
-  deceased_on::text as deceased_on, allow_lookup, changed_by, changed_at, reason`;
+  deceased_on::text as deceased_on, allow_lookup, changed_by, changed_at, reason, fields`;
 
 export class PostgresAnimalStore implements AnimalStore {
   constructor(private readonly pool: pg.Pool) {}
@@ -133,8 +134,8 @@ export class PostgresAnimalStore implements AnimalStore {
     await this.tx(async (db) => {
       const res = await db
         .query(
-        `insert into animals.animal_revision (animal_id, revision, market, species, breed, sex, neutered, name, birth_date, deceased_on, allow_lookup, changed_by, changed_at, reason)
-         select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+        `insert into animals.animal_revision (animal_id, revision, market, species, breed, sex, neutered, name, birth_date, deceased_on, allow_lookup, changed_by, changed_at, reason, fields)
+         select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
          where $2 = (select max(revision) + 1 from animals.animal_revision where animal_id = $1)`,
         revisionParams(animal),
         )
@@ -205,6 +206,7 @@ function revisionParams(a: Animal) {
     a.changedBy,
     a.changedAt,
     a.reason ?? null,
+    a.fields ? JSON.stringify(a.fields) : null,
   ];
 }
 
@@ -223,8 +225,8 @@ async function insertEvents(db: Db, events: AnimalEvent[]) {
 async function insertRevision(db: Db, a: Animal) {
   await db
     .query(
-      `insert into animals.animal_revision (animal_id, revision, market, species, breed, sex, neutered, name, birth_date, deceased_on, allow_lookup, changed_by, changed_at, reason)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      `insert into animals.animal_revision (animal_id, revision, market, species, breed, sex, neutered, name, birth_date, deceased_on, allow_lookup, changed_by, changed_at, reason, fields)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       revisionParams(a),
     )
     .catch(conflict(`Animal ${a.id} exists`));
@@ -288,6 +290,7 @@ function toAnimal(r: Record<string, any>): Animal {
     name: r.name,
     birthDate: r.birth_date,
     ...(r.deceased_on === null ? {} : { deceasedOn: r.deceased_on }),
+    ...(r.fields === null || r.fields === undefined ? {} : { fields: sortedFieldValues(r.fields) }),
     allowLookup: r.allow_lookup,
     changedBy: r.changed_by,
     changedAt: iso(r.changed_at),

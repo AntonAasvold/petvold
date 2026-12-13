@@ -30,7 +30,7 @@ Modulerna talar med varandra genom portar som `composition.ts` kopplar ihop, och
 
 | Modul | Ansvar | Beror på |
 | --- | --- | --- |
-| `common` | Värdetyper: `Money`, `MinorUnits`, `BasisPoints`, `ISODate`, `DateRange`, marknad och valuta (ADR 0011) | inget |
+| `common` | Värdetyper: `Money`, `MinorUnits`, `BasisPoints`, `ISODate`, `DateRange`, marknad och valuta (ADR 0011), och de egna fälten för priset med kontrollerna `priceFieldDefinitionProblems` och `priceFieldValueProblems` (ADR 0045) | inget |
 | `claims-core` | Domänen: regler, beräkning, tjänsten `ClaimsService`, portar, ledgerns kontonamn, reläet | `common` |
 | `claims-store-memory` | Lagring i minnet och exempeldata, för tester och snabb utveckling | `claims-core` |
 | `claims-store-postgres` | Lagring i Postgres med ren SQL (ADR 0015) och idempotensnycklar | `claims-core`, `pg` |
@@ -38,7 +38,7 @@ Modulerna talar med varandra genom portar som `composition.ts` kopplar ihop, och
 | `catalog` | Produktkatalogen: referensdata (`CatalogService`, porten `ReferenceDataStore`, ADR 0022) och produktversioner (`ProductService`, porten `ProductStore`, `vetCareTermsFor`, ADR 0023), lagring i minnet och i Postgres (schemat `catalog`), och `labelFor` som väljer etikett efter språk | `claims-core` (typer och kontrollsumma), `pg` |
 | `animals` | Djurregistret: `AnimalService`, porten `AnimalStore`, lagring i minnet och i Postgres (schemat `animals`), `ownerOn` och `normalizeIdentifier` (ADR 0024). Läser referensdata via porten `ReferencePort` och parter via porten `PartyPort`. | `pg` |
 | `parties` | Parter: `PartyService`, porten `PartyStore`, lagring i minnet och i Postgres (schemat `parties`), `normalizePartyIdentifier` med kontroll av svenska nummer, och `publicView` som maskerar personnummer (ADR 0026) | `pg` |
-| `pricing-core` | Priset som en ren funktion: `price(tariff, input, prisvillkor)`, `validateTariff`, `validatePriceTerms`, `tariffCoverage`, `zoneFor` och `ageInYears` (ADR 0030). Ingen I/O. | inga |
+| `pricing-core` | Priset som en ren funktion: `price(tariff, input, prisvillkor)`, `validateTariff`, `validatePriceTerms`, `tariffCoverage`, `zoneFor` och `ageInYears` (ADR 0030), och uppgiftskatalogen `BUILT_IN_FACTS` och `factCatalog` (ADR 0045). Ingen I/O. | inga |
 | `billing-core` | Räkningen för pengar som rena funktioner (ADR 0040): `premiumPlan` (modellen `premium-plan.v1`) och `replayPlan`, `allocatePayment`, `distributeAdjustment`, `settleCancellation`, och betalningsreferenserna `ocrReference` och `rfReference`. Ingen I/O. | inga |
 | `underwriting-core` | Teckningsreglerna som en ren funktion: `underwrite(rules, input)`, `questionsFor`, `validateUnderwriting` och `underwritingCoverage` (ADR 0031). Ingen I/O. | inga |
 | `policies` | Policyer: `PolicyService` (också skademotorns `PolicyPort`), porten `PolicyStore`, lagring i minnet och i Postgres (schemat `policies`), `MARKET_PROFILES` och `toSnapshot` (ADR 0029). Ansökan med teckningsregler (ADR 0031). Läser produkter, djur, parter, tariffer och teckningsregler via portar. | `claims-core` (typer), `pricing-core`, `underwriting-core`, `pg` |
@@ -76,7 +76,8 @@ Kärnorna (`claims-core`, `pricing-core`, `underwriting-core`, `billing-core`) �
 | `policies` | `PartyPort` | Partens marknad och postnummer | `PartyService` direkt |
 | `policies` | `TariffPort`, `UnderwritingPort` | Tariff, prisvillkor och teckningsregler som gäller | `DecisioningService` direkt |
 | `catalog` | `ProductDeps` | Om arter, regelserier, tariffer och teckningsregler täcker produkten | Funktioner i `composition.ts` |
-| `animals` | `ReferencePort`, `PartyPort` | Referensdata och att ägaren finns | `ReferenceDataStore`, `PartyService` |
+| `animals` | `ReferencePort`, `PartyPort` | Referensdata, de egna fälten för priset (`priceFields`) och att ägaren finns | `ReferenceDataStore` och `priceFieldsFrom`, `PartyService` |
+| `policies` | `priceFields` i `PolicyDeps` | De egna fälten för priset (ADR 0045) | `priceFieldsFrom(referenceStore)` |
 | `parties` | `ActivitySource` | När en part senast hade en relation, för gallringen | `animals`, `policies` och `claimsActivity` |
 | `parties` | `OfferRetention` | Raderar offerter vars lagringstid har gått ut, i gallringskörningen | `offerRetention` i `api/src/offer-erasure.ts` |
 | `communications` | `PolicySource`, `PartySource` | Policyer, transaktioner, ansökningar, förslag, offerter och partens språk | `policySource`, `partySource` |
@@ -183,6 +184,7 @@ Varje beslut sparas med sitt underlag i `claims.decision_evidence` (ADR 0018), i
 - **Databasen upprätthåller reglerna:** en ras har en art som finns, och arten ändras aldrig (trigger). Andra sorter har ingen förälder, och en ändring har en motivering (check-constraints).
 - **Upprepning är säker.** Skickas samma ändring igen returnerar tjänsten den sparade revisionen och skapar ingen ny. Därför behöver `PUT` ingen `Idempotency-Key`.
 - **Språk.** `labelFor(labels, acceptLanguage)` är ren: exakt tagg, sedan språket utan region, sedan engelska, sedan första taggen i bokstavsordning. API-lagret lägger till `label` i svaret.
+- **Egna fält för priset** (ADR 0045, migration 0087) är sorten `price-field` med kolumnen `definition` (jsonb). Bara den sorten har en definition (check-constraint), och triggern vägrar en revision som byter `appliesTo` eller `type` eller tar bort en kod. Den rena kontrollen av definitioner och värden finns i `common` (`price-fields.ts`), eftersom både `catalog`, `animals` och `policies` använder den. Värdena sparas i `animals.animal_revision.fields` (migration 0088) och i `policies.term.fields` och `policies.term_change.fields` (migration 0089). Modulerna läser fälten genom porten `priceFields` (`ReferencePort` i `animals`, `PolicyDeps` i `policies`), som `composition.ts` fyller med `priceFieldsFrom(referenceStore)`. Uppgiftskatalogen (`BUILT_IN_FACTS`, `factCatalog`) är ren data i `pricing-core/src/facts.ts`.
 
 **Produktversioner (ADR 0023):**
 - **Tabell.** `catalog.product_version` (migration 0014), med primärnyckeln `(product, version)` och samma optimistiska låsning som regeluppsättningar (`revision`).

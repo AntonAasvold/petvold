@@ -21,7 +21,7 @@
  * clinic. A lookup returns a summary without owners or change history.
  */
 
-import { marketDate } from '@petvold/common';
+import { marketDate, priceFieldValueProblems, sortedFieldValues, type PriceField, type PriceFieldValues } from '@petvold/common';
 
 export type ISODate = string;
 
@@ -44,6 +44,8 @@ export interface Animal {
   name: string;
   birthDate: ISODate;
   deceasedOn?: ISODate;
+  /** The insurer's price fields about the animal (ADR 0045), field -> value. Omitted: none. */
+  fields?: PriceFieldValues;
   /** Whether a lookup by identifier, e.g. by a clinic, finds the animal (ADR 0025). */
   allowLookup: boolean;
   changedBy: string;
@@ -189,6 +191,8 @@ export class AnimalError extends Error {
 /** Reads reference data, e.g. the catalog's ReferenceDataStore. */
 export interface ReferencePort {
   get(kind: 'species' | 'breed' | 'sex', code: string): Promise<{ active: boolean; parent?: string } | null>;
+  /** The price fields (ADR 0045). Omitted: no animal can have fields. */
+  priceFields?(): Promise<PriceField[]>;
 }
 
 /** Reads parties, e.g. PartyService.marketOf in the module `parties`. */
@@ -219,6 +223,8 @@ export interface RegisterInput {
   neutered?: boolean;
   name: string;
   birthDate: ISODate;
+  /** Price fields about the animal (ADR 0045). */
+  fields?: PriceFieldValues;
   /** Default false: the animal is not found by a lookup until someone opens it. */
   allowLookup?: boolean;
   identifiers?: IdentifierInput[];
@@ -255,6 +261,8 @@ export interface CorrectionInput {
   birthDate: ISODate;
   deceasedOn?: ISODate;
   allowLookup: boolean;
+  /** Price fields about the animal (ADR 0045): all of them. Omitted: as before. */
+  fields?: PriceFieldValues;
 }
 
 const PARTY = /^pty_[A-Za-z0-9]{1,64}$/;
@@ -345,6 +353,7 @@ export class AnimalService {
     if (!/^[A-Z]{2}$/.test(input.market)) throw new AnimalError('validation', `Invalid market '${input.market}'`);
     await this.reference('species', input.species);
     await this.checkDetails(input.market, input.species, input);
+    const fields = await this.checkFields(input.species, input.fields);
     if (!PARTY.test(input.owner?.partyId ?? '')) throw new AnimalError('validation', `Invalid party id '${input.owner?.partyId}'`);
     await this.checkOwner(input.owner.partyId, input.market);
     if (!isDate(input.owner.from) || input.owner.from < input.birthDate) {
@@ -362,6 +371,7 @@ export class AnimalService {
       neutered: input.neutered ?? false,
       name: input.name.trim(),
       birthDate: input.birthDate,
+      ...(fields ? { fields } : {}),
       allowLookup: input.allowLookup ?? false,
       changedBy: by,
       changedAt: now,
@@ -466,6 +476,7 @@ export class AnimalService {
     const reason = (input.reason ?? '').trim();
     if (!reason) throw new AnimalError('validation', 'A reason is required');
     await this.checkDetails(cur.market, cur.species, input);
+    const fields = input.fields === undefined ? cur.fields : await this.checkFields(cur.species, input.fields, cur.fields);
     if (input.deceasedOn !== undefined) {
       if (!isDate(input.deceasedOn) || input.deceasedOn < input.birthDate || input.deceasedOn > this.today(cur.market)) {
         throw new AnimalError('validation', 'deceasedOn must be a date from the birth date up to today');
@@ -484,6 +495,7 @@ export class AnimalService {
       name: input.name.trim(),
       birthDate: input.birthDate,
       ...(input.deceasedOn ? { deceasedOn: input.deceasedOn } : {}),
+      ...(fields ? { fields } : {}),
       allowLookup: input.allowLookup,
       changedBy: by,
       changedAt: this.d.clock.now(),
@@ -559,6 +571,18 @@ export class AnimalService {
     if ((await this.d.parties.marketOf(partyId)) !== market) {
       throw new AnimalError('validation', `The party ${partyId} does not exist in market ${market}`);
     }
+  }
+
+  /**
+   * The price fields as stored: each a field for animals of the species with a
+   * value of its type (ADR 0045). A stored value may keep an inactive field or code.
+   */
+  private async checkFields(species: string, values: PriceFieldValues | undefined, stored?: PriceFieldValues): Promise<PriceFieldValues | undefined> {
+    if (values === undefined || (typeof values === 'object' && values !== null && Object.keys(values).length === 0)) return undefined;
+    const fields = new Map((await (this.d.references.priceFields?.() ?? Promise.resolve([]))).map((f) => [f.code, f]));
+    const problems = priceFieldValueProblems(values, fields, 'animal', { species, ...(stored ? { stored } : {}) });
+    if (problems.length > 0) throw new AnimalError('validation', problems.join('; '));
+    return sortedFieldValues(values);
   }
 
   private async reference(kind: 'species' | 'breed' | 'sex', code: string) {

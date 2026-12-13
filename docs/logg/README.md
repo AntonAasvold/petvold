@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-13 | [Generell prissättning, P1: uppgiftskatalogen och egna fält](2026-12-13-prissattning-p1.md) | #NNN |
 | 2026-12-13 | [Offerter, O4: teckna från offerten, och knyta den till en kund](2026-12-13-offerter-o4.md) | #227 |
 | 2026-12-13 | [Offerter, O5: gallring och radering av offerter](2026-12-13-offerter-o5.md) | #228 |
 | 2026-12-13 | [Offerter, O6: offerterna i back office](2026-12-13-offerter-o6.md) | #229 |

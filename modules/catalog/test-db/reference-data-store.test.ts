@@ -40,3 +40,18 @@ test('the database refuses a breed without an existing species, and a changed sp
   await assert.rejects(store.append({ ...breed, revision: 2, parent: 'cat', reason: 'Wrong' }), /cannot change/);
   await assert.rejects(store.append(item({ kind: 'sex', code: 'male', parent: 'dog', labels: { en: 'Male' } })), /reference_item_parent/);
 });
+
+test('the database keeps what a price field applies to, its type and its codes (ADR 0045)', async () => {
+  await owner.query('truncate catalog.reference_item');
+  const store = new PostgresReferenceDataStore(pool);
+  const definition = { appliesTo: 'animal' as const, type: 'code' as const, codes: [{ code: 'family', labels: { en: 'Family' }, active: true }] };
+  const field = item({ kind: 'price-field', code: 'horse-use', labels: { en: 'Use' }, definition });
+  await store.append(field);
+  await assert.rejects(store.append({ ...field, revision: 2, reason: 'x', definition: { ...definition, appliesTo: 'policy' } }), /cannot change/);
+  await assert.rejects(store.append({ ...field, revision: 2, reason: 'x', definition: { ...definition, codes: [] } }), /cannot be removed/);
+  await assert.rejects(store.append(item({ code: 'wolf', labels: { en: 'Wolf' }, definition })), /reference_item_definition/);
+  await assert.rejects(store.append(item({ kind: 'price-field', code: 'bare', labels: { en: 'Bare' } })), /reference_item_definition/);
+  const codes = [...definition.codes, { code: 'competition', labels: { en: 'Competition' }, active: true }];
+  await store.append({ ...field, revision: 2, reason: 'Competition', definition: { ...definition, codes } });
+  assert.deepEqual((await store.get('price-field', 'horse-use'))?.definition?.codes?.map((c) => c.code), ['family', 'competition']);
+});

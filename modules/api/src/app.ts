@@ -20,7 +20,7 @@ import { InMemoryPaymentsStore, PaymentsError, PaymentsService, ProviderNotifica
 import { AccountingError, AccountingService, InMemoryAccountingStore } from '@petvold/accounting';
 import { InMemoryWebhookStore, SecretBox, WebhookError, WebhookService, type Subscription } from '@petvold/webhooks';
 import { animalPort, billingPolicySource, billingProductSource, claimSource, claimsActivity, partySource, policySource, productPort } from './wiring.ts';
-import { tariffCoverage } from '@petvold/pricing-core';
+import { factCatalog, tariffCoverage } from '@petvold/pricing-core';
 import { questionsFor, underwritingCoverage } from '@petvold/underwriting-core';
 import { marketDate } from '@petvold/common';
 import { InMemorySchedulingStore, JobError, Scheduler, nextDailyRun } from '@petvold/scheduling';
@@ -32,6 +32,7 @@ import {
   InMemoryProductStore,
   InMemoryReferenceDataStore,
   labelFor,
+  priceFieldsFrom,
   ProductService,
   productVersionId,
   vetCareTermsFor,
@@ -622,6 +623,7 @@ export function createApp(d: AppDeps) {
   // Reference data (ADR 0022). `label` is resolved from Accept-Language; `labels` has every language.
   const catalog = d.catalog ?? new CatalogService({ references: new InMemoryReferenceDataStore(), clock: d.clock });
   const withLabel = (c: Context, i: ReferenceItem) => ({ ...i, label: labelFor(i.labels, c.req.header('accept-language')) });
+  const priceFieldsOf = (cat: CatalogService) => priceFieldsFrom({ list: (kind) => cat.listReferences(kind) });
   const reference = '/v1/reference-data/:kind/:code';
 
   app.get('/v1/reference-data/:kind', async (c) => {
@@ -647,6 +649,29 @@ export function createApp(d: AppDeps) {
     if (!r.ok) return r.res;
     const { item, created } = await catalog.putReference(c.req.param('kind'), c.req.param('code'), r.body, c.get('principal').subject);
     return send(c, withLabel(c, item), created ? 201 : 200);
+  });
+
+  // The fact catalog (ADR 0045): what a price may depend on, the built-in facts and the price fields.
+  app.get('/v1/price-facts', async (c) => {
+    const fields = await catalog.listReferences('price-field');
+    const byKey = new Map(fields.map((f) => [`${f.definition!.appliesTo}.field.${f.code}`, f]));
+    const lang = c.req.header('accept-language');
+    const items = factCatalog(fields.map((f) => ({ code: f.code, active: f.active, definition: f.definition! }))).map((fact) => {
+      const f = byKey.get(fact.key);
+      if (!f) return fact;
+      const d = f.definition!;
+      return {
+        ...fact,
+        label: labelFor(f.labels, lang),
+        labels: f.labels,
+        active: f.active,
+        ...(d.type === 'code' ? { codes: { values: d.codes!.map((x) => x.code) }, values: d.codes!.map((x) => ({ ...x, label: labelFor(x.labels, lang) })) } : {}),
+        ...(d.min !== undefined ? { min: d.min } : {}),
+        ...(d.max !== undefined ? { max: d.max } : {}),
+        ...(d.species ? { species: d.species } : {}),
+      };
+    });
+    return sendPage(c, items);
   });
 
   // Products (ADR 0023). The catalog checks species itself and asks decisioning
@@ -751,7 +776,7 @@ export function createApp(d: AppDeps) {
     d.animals ??
     new AnimalService({
       store: new InMemoryAnimalStore(),
-      references: { get: (kind, code) => catalog.getReference(kind, code).catch(() => null) },
+      references: { get: (kind, code) => catalog.getReference(kind, code).catch(() => null), priceFields: () => priceFieldsOf(catalog) },
       parties,
       clock: d.clock,
       ids: { next: (prefix) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}` },
@@ -948,6 +973,7 @@ export function createApp(d: AppDeps) {
       parties,
       tariffs: decisioning,
       underwriting: decisioning,
+      priceFields: () => priceFieldsOf(catalog),
       clock: d.clock,
       ids: { next: (prefix) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}` },
     });

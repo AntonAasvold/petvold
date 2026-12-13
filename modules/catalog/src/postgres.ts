@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { ProductConflictError, ReferenceConflictError, type ProductStore, type ProductVersion, type ReferenceDataStore, type ReferenceItem, type ReferenceKind } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
-const COLUMNS = 'kind, code, revision, parent, labels, active, changed_by, changed_at, reason';
+const COLUMNS = 'kind, code, revision, parent, labels, active, changed_by, changed_at, reason, definition';
 
 export class PostgresReferenceDataStore implements ReferenceDataStore {
   constructor(private readonly pool: pg.Pool) {}
@@ -42,9 +42,9 @@ export class PostgresReferenceDataStore implements ReferenceDataStore {
     const res = await this.pool
       .query(
         `insert into catalog.reference_item (${COLUMNS})
-         select $1, $2, $3, $4, $5, $6, $7, $8, $9
+         select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
          where $3 = (select coalesce(max(revision), 0) + 1 from catalog.reference_item where kind = $1 and code = $2)`,
-        [i.kind, i.code, i.revision, i.parent ?? null, JSON.stringify(i.labels), i.active, i.changedBy, i.changedAt, i.reason ?? null],
+        [i.kind, i.code, i.revision, i.parent ?? null, JSON.stringify(i.labels), i.active, i.changedBy, i.changedAt, i.reason ?? null, i.definition ? JSON.stringify(i.definition) : null],
       )
       .catch((e: { code?: string; message?: string }) => {
         if (e.code === UNIQUE_VIOLATION) throw new ReferenceConflictError(`${i.kind} '${i.code}' has changed`);
@@ -61,6 +61,7 @@ function toItem(r: Record<string, any>): ReferenceItem {
     ...(r.parent === null ? {} : { parent: r.parent }),
     labels: r.labels,
     active: r.active,
+    ...(r.definition === null ? {} : { definition: r.definition }),
     revision: r.revision,
     changedBy: r.changed_by,
     changedAt: new Date(r.changed_at).toISOString(),

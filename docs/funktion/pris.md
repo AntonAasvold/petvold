@@ -98,6 +98,24 @@ En policy med livförsäkring (ADR 0043) betalar en andel av livbeloppet per år
 
 **Exempel med exempeltariffen:** en hund på två år med 20 000 kr i liv betalar 3 % av beloppet, alltså 600 kr om året utöver veterinärvården. En hund på sju år betalar 4,5 %, alltså 900 kr.
 
+## Uppgifterna priset kan bero på
+
+`GET /v1/price-facts` (rättigheten `catalog:read`) listar uppgiftskatalogen i ADR 0045: allt ett pris får bero på. Varje uppgift har nyckel, typ, ägande modul och tillfällen (`quote`, `issue`, `change`, `renewal`).
+
+- **Inbyggda uppgifter** om djuret (`animal.species`, `animal.neutered`, `animal.ageYears` …), valen (`cover.*`), termen (`term.*`), försäkringstagarens förhållande till bolaget (`holder.zone`, `holder.tenureYears`, `holder.otherActivePolicies`, `holder.paymentMethod`), gruppen och försäljningen.
+- **Egna fält** från referensdatan, med nycklarna `animal.field.<kod>` och `policy.field.<kod>`, etiketter och koder.
+- **Aldrig** försäkringstagarens kön, ålder, medborgarskap eller språk.
+
+Svaret för ett eget fält (utdrag):
+
+```json
+{ "key": "animal.field.horse-use", "type": "code", "owner": "animals", "field": true,
+  "label": "Användning", "species": ["horse"],
+  "values": [{ "code": "family", "label": "Familj", "active": true }, { "code": "competition", "label": "Tävling", "active": true }] }
+```
+
+*Inte byggt än:* tariffen och prisvillkoren läser ännu inte katalogen. Det kommer med `tariff.v2` (P2), `price-terms.v2` (P3) och uppgifterna som samlas vid prissättningen (P4).
+
 ## Vad priset sparar
 
 Priset sparar inte postnumret, bara zonen (GDPR artikel 5.1 c). Svaret har:

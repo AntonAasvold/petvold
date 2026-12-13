@@ -74,6 +74,15 @@ export function animalStoreSuite(name: string, factory: AnimalStoreFactory): voi
       assert.equal((await store.get('ani_rex'))!.neutered, true);
     });
 
+    it('price fields are kept per revision (ADR 0045)', async (store) => {
+      await store.register(animal({ fields: { 'weight-kg': 14, 'working-dog': 'police' } }), [], owner());
+      const next = animal({ revision: 2, fields: { retired: true }, reason: 'Retired', changedAt: '2026-11-16T10:00:00.000Z' });
+      await store.appendRevision(next);
+      const [first, second] = await store.revisions('ani_rex');
+      assert.deepEqual(first!.fields, { 'weight-kg': 14, 'working-dog': 'police' });
+      assert.deepEqual(second!.fields, { retired: true });
+    });
+
     it('a litter is stored with all its animals, all or nothing', async (store) => {
       const pup = (n: number, chipValue?: string) => ({
         animal: animal({ id: `ani_pup${n}`, name: `Pup ${n}`, birthDate: '2026-09-01' }),

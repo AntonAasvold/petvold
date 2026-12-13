@@ -90,3 +90,47 @@ test('the label follows the caller languages, with English and then the first ta
   assert.equal(labelFor(labels, undefined), 'Dog');
   assert.equal(labelFor({ sv: 'Hund', da: 'Hund (da)' }, 'fi'), 'Hund (da)');
 });
+
+const use = {
+  appliesTo: 'animal' as const,
+  type: 'code' as const,
+  codes: [
+    { code: 'family', labels: { en: 'Family' }, active: true },
+    { code: 'competition', labels: { en: 'Competition' }, active: true },
+  ],
+  species: ['horse'],
+};
+
+test('a price field has a definition; appliesTo and type never change and codes are never removed (ADR 0045)', async () => {
+  const s = setup();
+  await s.putReference('species', 'horse', { labels: { en: 'Horse' } }, by);
+  const r = await s.putReference('price-field', 'horse-use', { labels: { en: 'Use' }, definition: use }, by);
+  assert.equal(r.created, true);
+  assert.deepEqual(r.item.definition, use);
+  // A retry with the keys in another order is the same field.
+  const again = await s.putReference('price-field', 'horse-use', { labels: { en: 'Use' }, definition: { species: ['horse'], codes: use.codes, type: 'code', appliesTo: 'animal' } }, by);
+  assert.equal(again.item.revision, 1);
+
+  const change = (definition: object) => s.putReference('price-field', 'horse-use', { labels: { en: 'Use' }, definition: definition as typeof use, basedOnRevision: 1, reason: 'x' }, by);
+  await rejects(change({ ...use, appliesTo: 'policy', species: undefined }), 'validation', /appliesTo cannot change/);
+  await rejects(change({ ...use, type: 'integer', codes: undefined }), 'validation', /type cannot change/);
+  await rejects(change({ ...use, codes: [use.codes[0]] }), 'validation', /'competition' cannot be removed/);
+  const off = await change({ ...use, codes: [use.codes[0], { ...use.codes[1]!, active: false }, { code: 'breeding', labels: { en: 'Breeding' }, active: true }] });
+  assert.equal(off.item.revision, 2);
+  assert.deepEqual(off.item.definition!.codes!.map((c) => [c.code, c.active]), [['family', true], ['competition', false], ['breeding', true]]);
+});
+
+test('only a price field has a definition, and it is checked', async () => {
+  const s = setup();
+  await rejects(s.putReference('species', 'dog', { labels: { en: 'Dog' }, definition: use }, by), 'validation', /no definition/);
+  await rejects(s.putReference('price-field', 'service-dog', { labels: { en: 'Service dog' } }, by), 'validation', /needs a definition/);
+  await rejects(s.putReference('price-field', 'horse-use', { labels: { en: 'Use' }, definition: use }, by), 'validation', /species 'horse' does not exist/);
+  await rejects(
+    s.putReference('price-field', 'channel', { labels: { en: 'Channel' }, definition: { appliesTo: 'holder' as 'animal', type: 'boolean' } }, by),
+    'validation',
+    /appliesTo must be one of animal, policy/,
+  );
+  await rejects(s.putReference('price-field', 'km', { labels: { en: 'km' }, definition: { appliesTo: 'policy', type: 'integer', min: 5, max: 1 } }, by), 'validation', /min must not be above max/);
+  const r = await s.putReference('price-field', 'service-dog', { labels: { en: 'Service dog' }, definition: { appliesTo: 'policy', type: 'boolean' } }, by);
+  assert.deepEqual(r.item.definition, { appliesTo: 'policy', type: 'boolean' });
+});

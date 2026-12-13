@@ -65,6 +65,7 @@ Termens längd kommer från produkten (`policy.termMonths`, förval 12 månader)
 - **Valen ska finnas i termens produktversion.**
 - **Premien gäller en hel term med de nya valen.** Dagarna som är kvar räknas med den nya premien, och `change.premiumAdjustment` visar vad ändringen kostar (positivt) eller ger tillbaka (negativt) för resten av termen. Premien anges av anroparen tills tariffen finns (M4).
 - **Termen ändras inte.** Ändringen sparas med termen, och versionerna från ändringsdagen pekar på den. Skademotorn bedömer skador före dagen med de gamla valen och skador från dagen med de nya.
+- **Egna fält för priset** (`fields`, ADR 0045) anges vid tecknande och ändras med samma anrop: `fields` med alla fält från dagen. Utelämnat: som förut. En ändring av bara fälten är en ändring. Fälten sparas på termen och på ändringen, och följer med vid förnyelse.
 - **Förnyelse** behåller de ändrade valen och premien.
 - **Avslut senare** räknar premien tillbaka med den premie som gällde för varje dag.
 
