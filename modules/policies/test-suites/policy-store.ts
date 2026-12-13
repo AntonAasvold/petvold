@@ -75,7 +75,7 @@ function app(id: string, o: Partial<Application> = {}): Application {
   return a;
 }
 
-function ofr(id: string, o: Partial<Offer> = {}): Offer {
+export function ofr(id: string, o: Partial<Offer> = {}): Offer {
   return {
     id,
     market: 'SE',
@@ -473,6 +473,30 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       await assert.rejects(store.addApplication(app('app_10'), [], { offerId: 'ofr_2', end: byApp }), PolicyConflictError);
       assert.equal(await store.getApplication('app_10'), null);
       await assert.rejects(store.linkOffer('ofr_2', link, []), PolicyConflictError, 'not open');
+    });
+
+    it("an ended offer's personal data is erased once; what was offered stays (ADR 0047, O5)", async (store) => {
+      const eva = ofr('ofr_1');
+      await store.addOffer(eva, []);
+      await store.addOffer(ofr('ofr_2', { recipient: { partyId: 'pty_anna' } }), []);
+      await store.addOffer(ofr('ofr_3'), []);
+      const erasure = { basis: 'erasure-request' as const, reason: 'Asked by email', erasedBy: 'dpo', erasedAt: at };
+      await assert.rejects(store.eraseOffer('ofr_1', erasure, []), PolicyConflictError, 'open');
+      await assert.rejects(store.eraseOffer('ofr_none', erasure, []), PolicyConflictError);
+      const end = { outcome: 'expired' as const, endedBy: 'job', endedAt: at };
+      await store.endOffer('ofr_1', end, []);
+      await store.endOffer('ofr_2', end, []);
+      await store.eraseOffer('ofr_1', erasure, [{ id: 'pev_e1', type: 'offer.erased', offerId: 'ofr_1', occurredAt: at, data: { basis: 'erasure-request' } }]);
+      const { name: _name, ...animal } = eva.animal;
+      assert.deepEqual(await store.getOffer('ofr_1'), { ...eva, recipient: { language: 'sv', erased: true }, animal, status: 'expired', end, erasure });
+      await assert.rejects(store.eraseOffer('ofr_1', { ...erasure, basis: 'retention' }, []), PolicyConflictError, 'erased already');
+      // A customer's offer keeps the party: the name is in the party.
+      await store.eraseOffer('ofr_2', { ...erasure, basis: 'retention' }, []);
+      assert.deepEqual((await store.getOffer('ofr_2'))?.recipient, { partyId: 'pty_anna' });
+      assert.deepEqual((await store.listOffers({ email: 'eva@example.test' })).map((x) => x.id), ['ofr_3']);
+      assert.deepEqual((await store.listOffers({ erased: true })).map((x) => x.id), ['ofr_1', 'ofr_2']);
+      assert.deepEqual((await store.listOffers({ erased: false })).map((x) => x.id), ['ofr_3']);
+      assert.deepEqual((await store.pendingEvents(10)).map((e) => [e.id, e.type, e.offerId]), [['pev_e1', 'offer.erased', 'ofr_1']]);
     });
   });
 }

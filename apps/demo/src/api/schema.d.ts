@@ -2225,6 +2225,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/offers/{offerId}/erasures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase an offer's personal data on request
+         * @description Requires the permission `parties:erase` (ADR 0047, ADR 0028). For an erasure request from someone who did not become a customer: find their offers with GET /v1/offers?email=, then erase each. The recipient's name and email address and the animal's name are removed and the PDFs deleted; an open offer is withdrawn first. Cannot be undone. An offer erased already is returned as it is. 409 for an accepted offer: it belongs to its policy or application and is erased with the customer's erasure request.
+         */
+        post: operations["eraseOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/offers/{offerId}/withdrawals": {
         parameters: {
             query?: never;
@@ -7327,7 +7347,11 @@ export interface components {
             };
             /** @description The product has health questions, answered when the customer applies; the answers may give riders or a decline. */
             hasUnderwriting: boolean;
-            recipient: components["schemas"]["OfferRecipient"];
+            recipient: components["schemas"]["OfferRecipient"] | {
+                language: string;
+                /** @enum {boolean} */
+                erased: true;
+            };
             /** @enum {string} */
             requestedVia: "phone" | "email" | "web" | "other";
             /** @description The last day the price holds. */
@@ -7354,6 +7378,14 @@ export interface components {
                 reason: string;
                 linkedBy: string;
                 linkedAt: components["schemas"]["DateTime"];
+            };
+            /** @description Its personal data erased (ADR 0047): the recipient's name and email address and the animal's name. The PDFs are deleted. What was offered, the price, the zone and the status stay. */
+            erasure?: {
+                /** @enum {string} */
+                basis: "retention" | "erasure-request" | "party-anonymized";
+                reason: string;
+                erasedBy: string;
+                erasedAt: components["schemas"]["DateTime"];
             };
             /** @description The customer the offer is for: the recipient party, the party it was tied to, or who accepted it. Only that customer may take it out. */
             partyId?: string;
@@ -7383,6 +7415,10 @@ export interface components {
         OfferPartyRequest: {
             partyId: string;
             /** @description How the customer was identified, e.g. by personal identity number on the phone. */
+            reason: string;
+        };
+        OfferErasureRequest: {
+            /** @description E.g. how the person asked, and when. */
             reason: string;
         };
         OfferWithdrawalRequest: {
@@ -7587,6 +7623,8 @@ export interface components {
                 [key: string]: {
                     /** @description Whole years after the last relation. */
                     years: number;
+                    /** @description Days after its last valid day that an offer which was not accepted keeps the recipient's name and email address and the animal's name (ADR 0047). Omitted: 90. */
+                    offerRetentionDays?: number;
                 };
             };
             changedBy: string;
@@ -7599,12 +7637,14 @@ export interface components {
             markets: {
                 [key: string]: {
                     years: number;
+                    /** @description Omitted: 90. */
+                    offerRetentionDays?: number;
                 };
             };
         };
         RetentionRunRequest: {
             /**
-             * @description Only list the parties that are due.
+             * @description Only list the parties and offers that are due.
              * @default false
              */
             dryRun: boolean;
@@ -7629,6 +7669,12 @@ export interface components {
             /** @description Parties skipped because they already have an undecided request. */
             pendingRequest: number;
             marketsWithoutRule: string[];
+            /** @description Offers that were not accepted and whose retention after validUntil has ended (ADR 0047). Erased, with their PDFs, unless it is a dry run: no one else approves. */
+            offers: {
+                offerId: string;
+                market: components["schemas"]["Market"];
+                retainedUntil: components["schemas"]["Date"];
+            }[];
         };
         ErasureRequestInput: {
             /**
@@ -11556,6 +11602,39 @@ export interface operations {
         };
         responses: {
             /** @description The offer with its customer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    eraseOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferErasureRequest"];
+            };
+        };
+        responses: {
+            /** @description The erased offer */
             201: {
                 headers: {
                     [name: string]: unknown;

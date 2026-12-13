@@ -291,6 +291,18 @@ export class DocumentService {
     return n;
   }
 
+  /** Deletes an offer's files when its personal data is erased (ADR 0047 §6). The records stay, marked erased. */
+  async eraseOfferDocuments(offerId: string): Promise<number> {
+    let n = 0;
+    for (const doc of await this.d.store.list({ offerId })) {
+      if (doc.erasedAt) continue;
+      // The file first: if the record below fails, the next run finds the document again.
+      await this.d.blobs.delete(doc.id);
+      if (await this.d.store.markErased(doc.id, this.d.clock.now())) n++;
+    }
+    return n;
+  }
+
   async get(id: string): Promise<StoredDocument> {
     const doc = await this.d.store.get(id);
     if (!doc) throw new DocumentError('not_found', `Document ${id} does not exist`);

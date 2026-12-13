@@ -2,7 +2,7 @@
 
 En offert är ett skriftligt erbjudande till någon som ännu inte är kund: en produkt med valda villkor och ett pris som gäller en tid. Beslutet bakom finns i ADR 0047.
 
-*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2) mejlet som ett meddelande (O3) och att teckna från offerten (O4). Gallringen och back office kommer i O5 och O6 (se [färdplanen](../roadmap.md)).
+*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2), mejlet som ett meddelande (O3), att teckna från offerten (O4) och gallringen och raderingen (O5). Back office kommer i O6 (se [färdplanen](../roadmap.md)).
 
 ## Vad en offert innehåller
 
@@ -16,6 +16,7 @@ En offert är ett skriftligt erbjudande till någon som ännu inte är kund: en 
 | `validUntil` | Sista dagen priset gäller: dagen offerten görs plus produktens `policy.offerValidDays` |
 | `hasUnderwriting` | Produkten har hälsofrågor. De besvaras när kunden tecknar, och svaren kan ge förbehåll eller avslag. |
 | `status` | `open`, `accepted`, `expired` eller `withdrawn`. Ett slut sparas med vem, när och skäl. |
+| `erasure` | Finns när personuppgifterna är raderade: grund, skäl, vem och när (se [Gallring och radering](#gallring-och-radering)) |
 
 **Priset räknas som en prisuppgift.** Offerten använder samma kontroller och samma tariff som `POST /v1/quotes`. En produkt utan tariff kan inte få en offert (`409`), eftersom dess premie sätts för hand.
 
@@ -40,6 +41,7 @@ Den sätts i produktversionen som de andra inställningarna under `policy` (se [
 | `POST /v1/offers/{id}/party-links` | `offers:write` och `parties:read` | Knyter en öppen offert till en identifierad kund, med skäl |
 | `POST /v1/policies`, `POST /v1/applications` med `offerId` | som förut | Tecknar från offerten |
 | `POST /v1/offers/{id}/documents` | `offers:write` | Gör offertens PDF, till exempel om den inte kunde göras med offerten |
+| `POST /v1/offers/{id}/erasures` | `parties:erase` | Raderar offertens personuppgifter när personen begär det, med skäl |
 | `POST /v1/offer-expiry-runs` | `policies:renew` | Avslutar öppna offerter vars sista dag passerat |
 
 Rollerna `policy-registrar` och `underwriter` har `offers:read` och `offers:write`. En roll som är bunden till en klinik eller till policyer gör och ser inga offerter, eftersom offerterna har namn och e-postadresser till personer som inte är kunder.
@@ -188,11 +190,42 @@ Offerten får `link` och `partyId`, syns med `GET /v1/offers?partyId=` och kan b
 
 Körningen `policies.offer-expiry` går varje dag 01:20 i marknadens tid (se [Körningar](korningar.md)). En öppen offert blir `expired` dagen efter `validUntil`. Sista dagen gäller hela dagen i marknadens tidszon. Historiken sparar antal och offertens id, aldrig namn eller e-postadress.
 
+## Gallring och radering
+
+En offert till någon som inte blev kund har uppgifter som personen gav för att få ett pris. De sparas bara så länge de behövs (ADR 0047 §6, ADR 0028).
+
+**Det som raderas** är mottagarens namn och e-postadress och djurets namn, och PDF:en i arkivet. Kvar finns produkt, val, pris med zon, giltighetstid och status, för statistik och för att kunna visa vad som erbjöds. Mottagaren blir `{ "language": "sv", "erased": true }`. En offert till en kund behåller `partyId`, eftersom namnet finns hos parten. Raderingen sker en gång och kan inte ångras.
+
+**Gallringen** tar offerter som gått ut eller dragits tillbaka när `offerRetentionDays` dagar har gått efter `validUntil`. Förvalet är 90 dagar. Antalet dagar sätts per marknad i lagringstiderna, bredvid `years` (se [Parter](parter.md#lagringstid-och-gallring-adr-0028)):
+
+```http
+POST /v1/settings/retention/versions
+
+{ "basedOnVersion": 2, "reason": "Offerter sparas 30 dagar", "markets": { "SE": { "years": 10, "offerRetentionDays": 30 } } }
+```
+
+Gallringskörningen `parties.retention` raderar dem direkt, utan att någon godkänner. Svaret har listan `offers` med offertens id, marknad och sista dag den sparas. Med `"dryRun": true` visas bara vilka som står på tur.
+
+**Exempel:** Cy fick en offert med sista dag 20 december 2026 och tackade nej. Med 90 dagar sparas uppgifterna till och med 20 mars 2027, och körningen 21 mars raderar dem. Skälet blir *Retention of 90 days after 2026-12-20 ended 2027-03-20 (settings version 2)*.
+
+**Begäran om radering:** när någon som inte är kund ber att bli raderad hittar den dataskyddsansvariga personens offerter med `GET /v1/offers?email=` och raderar var och en:
+
+```http
+POST /v1/offers/ofr_9k2…/erasures
+
+{ "reason": "Bad om radering per mejl 20 november" }
+```
+
+En öppen offert dras först tillbaka. En offert som redan är raderad kommer tillbaka som den är. En antagen offert hör till policyn eller ansökan och ger `409`: den raderas när kunden anonymiseras.
+
+**När en kund anonymiseras** raderas också alla kundens offerter, med grunden `party-anonymized`, även antagna. En kunds offerter är de där kunden är mottagare, som knutits till kunden eller som kunden tecknat.
+
+**Efter en återställning** från säkerhetskopia raderar `npm run erasures:reapply` de anonymiserade kundernas offerter igen och tar bort filerna till alla raderade offerter igen. Det kräver `POLICIES_DATABASE_URL`. Gallrade offerter tar nästa gallringskörning igen. En offert som raderats på begäran efter säkerhetskopian behöver raderas igen; händelsen `offer.erased` i bolagets system visar vilka.
+
 ## Händelser
 
-`offer.created`, `offer.accepted`, `offer.expired` och `offer.withdrawn` går som webhooks med offertens id som `subject` (se [Webhooks](webhooks.md)). De har produktversion, sista dag, premie och kundens part-id, men inget namn och ingen e-postadress. `offer.accepted` har kunden, policyn eller ansökan och `priceHeld`, och `policy.issued` har `offerId`. Den som behöver dem hämtar offerten med `offers:read`.
+`offer.created`, `offer.accepted`, `offer.expired`, `offer.withdrawn` och `offer.erased` går som webhooks med offertens id som `subject` (se [Webhooks](webhooks.md)). De har produktversion, sista dag, premie och kundens part-id, men inget namn och ingen e-postadress. `offer.accepted` har kunden, policyn eller ansökan och `priceHeld`, och `policy.issued` har `offerId`. `offer.erased` har grunden (`retention`, `erasure-request` eller `party-anonymized`), så att ett system som sparat en kopia av mejlet kan radera den. Den som behöver dem hämtar offerten med `offers:read`.
 
 ## Vad som kommer
 
-- **O5:** gallring av offerter som inte antas, efter `offerRetentionDays`, och radering per e-postadress.
 - **O6:** back office: Skicka som offert, sidan Offerter och offerterna på kundens sida.

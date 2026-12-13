@@ -615,6 +615,33 @@ test('an offer keeps the price and the zone, never the postal code, until its la
   assert.deepEqual(await s.expireOffers('*', 'job'), []);
   assert.deepEqual((await s.listOffers({ status: 'open' })).length, 0);
   await rejects(s.getOffer('ofr_none'), 'not_found');
+
+  // Retention (ADR 0047 §6): 90 days after the last valid day, the personal data goes; the rest stays.
+  const days = () => 90;
+  assert.deepEqual(await s.offersDueForErasure('*', days), []);
+  now = '2026-06-28T22:30:00.000Z'; // 29 June in Stockholm
+  assert.deepEqual((await s.offersDueForErasure('*', days)).map((x) => [x.offer.id, x.retainedUntil]), [[toAnna.id, '2026-06-28']]);
+  assert.deepEqual(await s.offersDueForErasure(new Set(['DE']), days), []);
+  const erasedAnna = await s.eraseOffer(toAnna.id, { basis: 'retention', reason: 'Retention ended' }, 'job');
+  assert.deepEqual(
+    [erasedAnna.recipient, erasedAnna.animal, erasedAnna.erasure?.basis, erasedAnna.premium, erasedAnna.status],
+    [{ partyId: 'pty_anna' }, { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-03-14' }, 'retention', toAnna.premium, 'expired'],
+  );
+  // On request, found by the email address: erased at once. Asked again, it is returned as it is.
+  await rejects(s.eraseOffer(o.id, { basis: 'erasure-request', reason: ' ' }, 'dpo'), 'validation', /reason/);
+  const erasedEva = await s.eraseOffer(o.id, { basis: 'erasure-request', reason: 'Asked by email on 29 June' }, 'dpo');
+  assert.deepEqual([erasedEva.recipient, erasedEva.animal.name, erasedEva.erasure?.erasedBy, erasedEva.status], [{ language: 'sv', erased: true }, undefined, 'dpo', 'withdrawn']);
+  assert.ok(!/Eva|Bella/.test(JSON.stringify(await s.getOffer(o.id))), 'no name or email address left');
+  assert.deepEqual(await s.listOffers({ email: 'eva@example.test' }), []);
+  assert.deepEqual((await s.listOffers({ erased: true })).map((x) => x.id), [o.id, toAnna.id]);
+  assert.equal((await s.eraseOffer(o.id, { basis: 'retention', reason: 'Again' }, 'job')).erasure?.erasedBy, 'dpo');
+  assert.deepEqual(await s.offersDueForErasure('*', days), []);
+  // An open offer is withdrawn first.
+  const open = await s.createOffer({ ...base, startDate: '2026-07-15', recipient: { name: 'Per Holm', email: 'per@example.test' } }, 'cs');
+  const erasedOpen = await s.eraseOffer(open.id, { basis: 'erasure-request', reason: 'Asked on the phone' }, 'dpo');
+  assert.deepEqual([erasedOpen.status, erasedOpen.end?.reason, erasedOpen.recipient], ['withdrawn', 'Erased: Asked on the phone', { language: 'sv', erased: true }]);
+  const erasedEvents = (await store.pendingEvents(100)).filter((e) => e.type === 'offer.erased');
+  assert.deepEqual(erasedEvents.map((e) => [e.offerId, e.data.basis]), [[toAnna.id, 'retention'], [o.id, 'erasure-request'], [open.id, 'erasure-request']]);
 });
 
 test('a product with a tariff is priced at issue, change and renewal; a manual premium needs the right and a reason (ADR 0030)', async () => {

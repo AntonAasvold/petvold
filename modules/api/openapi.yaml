@@ -3314,6 +3314,34 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /v1/offers/{offerId}/erasures:
+    post:
+      tags: [policies]
+      operationId: eraseOffer
+      x-permission: parties:erase
+      summary: Erase an offer's personal data on request
+      description: |
+        Requires the permission `parties:erase` (ADR 0047, ADR 0028). For an erasure request from someone who did not become a customer: find their offers with GET /v1/offers?email=, then erase each. The recipient's name and email address and the animal's name are removed and the PDFs deleted; an open offer is withdrawn first. Cannot be undone. An offer erased already is returned as it is. 409 for an accepted offer: it belongs to its policy or application and is erased with the customer's erasure request.
+      parameters:
+        - { name: offerId, in: path, required: true, schema: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferErasureRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '201':
+          description: The erased offer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/offers/{offerId}/withdrawals:
     post:
       tags: [policies]
@@ -10141,7 +10169,16 @@ components:
             amount: { $ref: '#/components/schemas/NonNegativeMoney' }
             currency: { $ref: '#/components/schemas/Currency' }
         hasUnderwriting: { type: boolean, description: 'The product has health questions, answered when the customer applies; the answers may give riders or a decline.' }
-        recipient: { $ref: '#/components/schemas/OfferRecipient' }
+        recipient:
+          oneOf:
+            - $ref: '#/components/schemas/OfferRecipient'
+            - type: object
+              additionalProperties: false
+              required: [language, erased]
+              description: 'Erased: the name and email address are gone (ADR 0047).'
+              properties:
+                language: { type: string }
+                erased: { type: boolean, enum: [true] }
         requestedVia: { type: string, enum: [phone, email, web, other] }
         validUntil: { $ref: '#/components/schemas/Date', description: The last day the price holds. }
         status: { type: string, enum: [open, accepted, expired, withdrawn] }
@@ -10169,6 +10206,15 @@ components:
             reason: { type: string }
             linkedBy: { type: string }
             linkedAt: { $ref: '#/components/schemas/DateTime' }
+        erasure:
+          type: object
+          required: [basis, reason, erasedBy, erasedAt]
+          description: "Its personal data erased (ADR 0047): the recipient's name and email address and the animal's name. The PDFs are deleted. What was offered, the price, the zone and the status stay."
+          properties:
+            basis: { type: string, enum: [retention, erasure-request, party-anonymized] }
+            reason: { type: string }
+            erasedBy: { type: string }
+            erasedAt: { $ref: '#/components/schemas/DateTime' }
         partyId: { type: string, description: 'The customer the offer is for: the recipient party, the party it was tied to, or who accepted it. Only that customer may take it out.' }
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
@@ -10208,6 +10254,13 @@ components:
       properties:
         partyId: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' }
         reason: { type: string, minLength: 1, maxLength: 500, description: 'How the customer was identified, e.g. by personal identity number on the phone.' }
+
+    OfferErasureRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 2000, description: 'E.g. how the person asked, and when.' }
 
     OfferWithdrawalRequest:
       type: object
@@ -10490,6 +10543,7 @@ components:
             required: [years]
             properties:
               years: { type: integer, minimum: 1, maximum: 100, description: Whole years after the last relation. }
+              offerRetentionDays: { type: integer, minimum: 1, maximum: 3650, description: "Days after its last valid day that an offer which was not accepted keeps the recipient's name and email address and the animal's name (ADR 0047). Omitted: 90." }
         changedBy: { type: string }
         changedAt: { $ref: '#/components/schemas/DateTime' }
         reason: { type: string }
@@ -10510,16 +10564,17 @@ components:
             required: [years]
             properties:
               years: { type: integer, minimum: 1, maximum: 100 }
+              offerRetentionDays: { type: integer, minimum: 1, maximum: 3650, description: 'Omitted: 90.' }
 
     RetentionRunRequest:
       type: object
       additionalProperties: false
       properties:
-        dryRun: { type: boolean, default: false, description: Only list the parties that are due. }
+        dryRun: { type: boolean, default: false, description: Only list the parties and offers that are due. }
 
     RetentionRunResult:
       type: object
-      required: [onDate, dryRun, settingsVersion, checked, due, ongoing, withinRetention, pendingRequest, marketsWithoutRule]
+      required: [onDate, dryRun, settingsVersion, checked, due, ongoing, withinRetention, pendingRequest, marketsWithoutRule, offers]
       properties:
         onDate: { $ref: '#/components/schemas/Date' }
         dryRun: { type: boolean }
@@ -10540,6 +10595,16 @@ components:
         withinRetention: { type: integer }
         pendingRequest: { type: integer, description: Parties skipped because they already have an undecided request. }
         marketsWithoutRule: { type: array, items: { type: string } }
+        offers:
+          type: array
+          description: "Offers that were not accepted and whose retention after validUntil has ended (ADR 0047). Erased, with their PDFs, unless it is a dry run: no one else approves."
+          items:
+            type: object
+            required: [offerId, market, retainedUntil]
+            properties:
+              offerId: { type: string }
+              market: { $ref: '#/components/schemas/Market' }
+              retainedUntil: { $ref: '#/components/schemas/Date' }
 
     ErasureRequestInput:
       type: object

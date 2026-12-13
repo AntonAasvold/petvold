@@ -48,7 +48,7 @@ En roll som inte finns i inställningarna ger inga rättigheter. Det finns ingen
 | `catalog:write` | Skapa och ändra referensdata. Skriva produktutkast och skicka dem till granskning. | `PUT /v1/reference-data/{sort}/{kod}`, `POST`/`PUT /v1/products/{p}/versions…`, `.../submissions` |
 | `catalog:publish` | Publicera eller skicka tillbaka produktversioner, aldrig den egna inskickade, och avsluta försäljning | `.../publications`, `.../returns`, `.../sales-endings` |
 | `parties:privacy` | Se begränsade parter, registrera och avslå begäranden om radering (ADR 0028) | `POST /v1/parties/{id}/erasure-requests`, `GET /v1/erasure-requests`, `.../rejections` |
-| `parties:erase` | Godkänna någon annans begäran om radering, vilket anonymiserar parten, och ändra lagringstider | `POST /v1/erasure-requests/{id}/approvals`, `POST /v1/settings/retention/versions` |
+| `parties:erase` | Godkänna någon annans begäran om radering, vilket anonymiserar parten, och ändra lagringstider. Radera personuppgifterna i en offert till någon som inte är kund (ADR 0047). | `POST /v1/erasure-requests/{id}/approvals`, `POST /v1/settings/retention/versions`, `POST /v1/offers/{id}/erasures` |
 | `parties:retention` | Köra gallringen, som begär anonymisering av parter vars lagringstid har gått ut | `POST /v1/retention-runs` |
 | `animals:read` | Läsa djurregistret: djur, id-nummer, ägare och historik (ADR 0024) | `GET /v1/animals`, `.../{id}`, `.../{id}/revisions` |
 | `animals:write` | Registrera djur, rätta uppgifter, lägga till id-nummer och byta ägare | `POST /v1/animals`, `PUT .../{id}`, `.../identifiers`, `.../ownerships` |
@@ -112,7 +112,7 @@ Petvold levereras med de här rollerna som utgångspunkt:
 | `operations` | `jobs:read`, `jobs:operate`, `jobs:configure`, `webhooks:read` | – | Driften: följer och styr körningarna och reläet (ADR 0037) |
 | `communications-manager` | `notices:read`, `notices:configure` | – | Skriver bolagets texter i meddelandena och ändrar inställningarna, till exempel compliance eller kundkommunikation |
 | `renewal-job` | `policies:renew` | – | Schemalagd förnyelse, avslut av överlåtelser som inte godkändes i tid och utgång av ansökningar och offerter |
-| `privacy-officer` | `parties:read`, `parties:privacy`, `parties:erase`, `parties:retention` | – | Dataskyddsansvarig. Två personer behövs för att anonymisera. |
+| `privacy-officer` | `parties:read`, `parties:privacy`, `parties:erase`, `parties:retention`, `documents:read`, `offers:read` | – | Dataskyddsansvarig. Två personer behövs för att anonymisera. Hittar och raderar offerter med en persons e-postadress. |
 | `retention-job` | `parties:retention` | – | Schemalagd gallringskörning. Begär bara, och en dataskyddsansvarig godkänner. |
 | `bank-file-job` | `payments:import`, `payments:export`, `payments:read` | – | En integration som hämtar bankens filer och lämnar utbetalningsfilerna, till exempel över SFTP. |
 | `catalog-manager` | `catalog:read`, `catalog:write` | – | Underhåller referensdata och skriver produktutkast |

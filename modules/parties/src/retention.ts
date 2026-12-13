@@ -12,6 +12,24 @@ import { PartyConflictError, PartyError, type ISODate, type PartyService } from 
 export interface RetentionRule {
   /** Whole years after the last relation. */
   years: number;
+  /**
+   * Days after its last valid day that an offer which was not accepted keeps
+   * the recipient's name and email address and the animal's name (ADR 0047 §6).
+   * Omitted: DEFAULT_OFFER_RETENTION_DAYS.
+   */
+  offerRetentionDays?: number;
+}
+
+/** Petvold's suggestion for offers that were not accepted (ADR 0047 §6). */
+export const DEFAULT_OFFER_RETENTION_DAYS = 90;
+
+/**
+ * Offers to people who did not become customers (ADR 0047). Another module
+ * keeps them; the run asks it to erase those whose retention has ended.
+ */
+export interface OfferRetention {
+  /** Offers due in `markets`, with `days(market)` days after their last valid day. Erases them unless dryRun. */
+  eraseOffers(input: { markets: '*' | ReadonlySet<string>; days: (market: string) => number; dryRun: boolean; settingsVersion: number }, by: string): Promise<{ offerId: string; market: string; retainedUntil: ISODate }[]>;
 }
 
 export interface RetentionSettings {
@@ -68,12 +86,16 @@ export interface RetentionRunResult {
   pendingRequest: number;
   /** Markets with parties but no retention rule. */
   marketsWithoutRule: string[];
+  /** Offers that were not accepted and whose retention has ended (ADR 0047 §6). With dryRun false, each is erased. */
+  offers: { offerId: string; market: string; retainedUntil: ISODate }[];
 }
 
 export interface RetentionDeps {
   parties: PartyService;
   settings: RetentionStore;
   sources: ActivitySource[];
+  /** Omitted: the run erases no offers. */
+  offers?: OfferRetention;
   clock: { now(): string };
   /** Version 1 when nothing is stored. Defaults to DEFAULT_RETENTION. */
   defaults?: Record<string, RetentionRule>;
@@ -127,6 +149,9 @@ export class RetentionService {
       if (!Number.isInteger(rule?.years) || rule.years < 1 || rule.years > 100) {
         throw new PartyError('validation', `Retention for ${market} must be 1-100 whole years`);
       }
+      if (rule.offerRetentionDays !== undefined && (!Number.isInteger(rule.offerRetentionDays) || rule.offerRetentionDays < 1 || rule.offerRetentionDays > 3650)) {
+        throw new PartyError('validation', `Offer retention for ${market} must be 1-3650 whole days`);
+      }
     }
     const next: RetentionSettings = {
       version: cur.version + 1,
@@ -168,6 +193,7 @@ export class RetentionService {
       withinRetention: 0,
       pendingRequest: 0,
       marketsWithoutRule: [],
+      offers: [],
     };
     const without = new Set<string>();
     for (const id of await this.d.parties.partyIds()) {
@@ -206,6 +232,18 @@ export class RetentionService {
       result.due.push(due);
     }
     result.marketsWithoutRule = [...without].sort();
+    // Offers are erased outright: they hold what the person gave to get a price, and no one else decides (ADR 0047 §6).
+    if (this.d.offers) {
+      result.offers = await this.d.offers.eraseOffers(
+        {
+          markets: input.markets,
+          days: (market) => settings.markets[market]?.offerRetentionDays ?? DEFAULT_OFFER_RETENTION_DAYS,
+          dryRun: input.dryRun,
+          settingsVersion: settings.version,
+        },
+        by,
+      );
+    }
     return result;
   }
 }

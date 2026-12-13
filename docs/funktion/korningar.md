@@ -10,7 +10,7 @@ Petvold har arbete som ska ske varje dag utan att någon trycker på en knapp: f
 | `policies.proposal-expiry` | En överlåtelse som inte accepterats i tid avslutar policyn från försäljningsdagen (ADR 0029) | 01:15 |
 | `policies.offer-expiry` | Öppna offerter vars sista dag passerat blir `expired` (ADR 0047, se [Offerter](offerter.md)) | 01:20 |
 | `policies.renewal` | Policyer vars term slutar inom produktens framförhållning förnyas. Det som inte kan förnyas hamnar under "behöver beslut" (ADR 0029). | 02:00 |
-| `parties.retention` | Parter vars lagringstid har gått ut får en begäran om anonymisering, som en dataskyddsansvarig beslutar om (ADR 0028) | 03:00 |
+| `parties.retention` | Parter vars lagringstid har gått ut får en begäran om anonymisering, som en dataskyddsansvarig beslutar om (ADR 0028). Offerter som inte antogs raderas när deras lagringstid har gått ut (ADR 0047). | 03:00 |
 | `billing.invoicing` | Delbetalningar som förfaller inom framförhållningen hamnar på en faktura per betalarkonto (ADR 0040, se [Premier och betalningar](premier.md#fakturor)) | 04:00 |
 | `billing.credits` | Tillgodohavanden betalar kontots obetalda fakturor, eller betalas tillbaka när kontot inte har mer att fakturera (ADR 0040, se [Premier och betalningar](premier.md#tillgodohavanden)) | 04:30 |
 | `billing.dunning` | Påminnelse om en förfallen faktura, och uppsägning för obetald premie när påminnelsen inte hjälpt (ADR 0040, se [Premier och betalningar](premier.md#obetald-premie)) | 05:00 |
@@ -41,7 +41,7 @@ Resultatet har bara antal och id:n, aldrig personuppgifter. En ansökans svar om
 | `policies.proposal-expiry` | `expired`, `proposalIds` |
 | `policies.offer-expiry` | `expired`, `offerIds` |
 | `policies.renewal` | `checked`, `renewed`, `cancelled`, `notYet`, `needsDecision` (policy och skäl), `renewedPolicyIds` |
-| `parties.retention` | `settingsVersion`, `checked`, `due`, `ongoing`, `withinRetention`, `pendingRequest`, `requestIds` |
+| `parties.retention` | `settingsVersion`, `checked`, `due`, `ongoing`, `withinRetention`, `pendingRequest`, `requestIds`, `offers` (antal raderade offerter) |
 | `billing.invoicing` | `checked`, `invoiced`, `invoiceIds` |
 | `billing.credits` | `checked`, `applied`, `refunded`, `refundIds` |
 | `billing.dunning` | `checked`, `reminded`, `noticed`, `invoiceIds` |

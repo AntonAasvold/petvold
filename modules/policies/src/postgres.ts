@@ -20,6 +20,7 @@ import {
   type Offer,
   type OfferEnd,
   type OfferFilter,
+  type OfferErasure,
   type OfferLink,
   type ISODate,
   type Policy,
@@ -398,8 +399,9 @@ export class PostgresPolicyStore implements PolicyStore {
       `${OFFERS} where ($1::text is null or coalesce(e.outcome, 'open') = $1) and ($2::text is null or o.market = $2)
          and ($3::text is null or lower(o.recipient_email) = lower($3)) and ($4::text is null or coalesce(o.party_id, l.party_id, e.party_id) = $4)
          and ($5::date is null or (o.created_at at time zone 'UTC')::date >= $5::date - 1)
+         and ($6::boolean is null or (o.erased_at is not null) = $6)
        order by o.created_at, o.offer_id`,
-      [f.status ?? null, f.market ?? null, f.email ?? null, f.partyId ?? null, f.from ?? null],
+      [f.status ?? null, f.market ?? null, f.email ?? null, f.partyId ?? null, f.from ?? null, f.erased ?? null],
     );
     // The day an offer was made is the market's day: the query takes a day more, and this keeps the right ones.
     return rows.map(toOffer).filter((o) => !f.from || marketDate(o.market, o.createdAt) >= f.from);
@@ -428,6 +430,19 @@ export class PostgresPolicyStore implements PolicyStore {
         link.linkedBy,
         link.linkedAt,
       ]);
+      await insertEvents(db, events);
+    }, offerId);
+  }
+
+  async eraseOffer(offerId: string, erasure: OfferErasure, events: PolicyEvent[]): Promise<void> {
+    await this.tx(async (db) => {
+      const { rowCount } = await db.query(
+        `update policies.offer o set recipient_name = null, recipient_email = null, animal = o.animal - 'name',
+           erasure_basis = $2, erasure_reason = $3, erased_by = $4, erased_at = $5
+         where o.offer_id = $1 and o.erased_at is null and exists (select 1 from policies.offer_end e where e.offer_id = o.offer_id)`,
+        [offerId, erasure.basis, erasure.reason, erasure.erasedBy, erasure.erasedAt],
+      );
+      if (!rowCount) throw new PolicyConflictError(`Offer ${offerId} is open or erased already`);
       await insertEvents(db, events);
     }, offerId);
   }
@@ -600,7 +615,7 @@ const iso = (d: Date | string) => new Date(d).toISOString();
 
 const OFFERS = `select o.offer_id, o.market, o.product_version, o.start_date::text as start_date, o.end_date::text as end_date, o.choices, o.animal,
   o.price, o.premium, o.currency, o.party_id, o.recipient_name, o.recipient_email, o.language, o.requested_via, o.valid_until::text as valid_until,
-  o.created_by, o.created_at, e.outcome, e.reason, e.ended_by, e.ended_at, e.party_id as end_party_id, e.policy_id as end_policy_id,
+  o.created_by, o.created_at, o.erasure_basis, o.erasure_reason, o.erased_by, o.erased_at, e.outcome, e.reason, e.ended_by, e.ended_at, e.party_id as end_party_id, e.policy_id as end_policy_id,
   e.application_id as end_application_id, l.party_id as link_party_id, l.reason as link_reason, l.linked_by, l.linked_at
   from policies.offer o left join policies.offer_end e using (offer_id) left join policies.offer_link l using (offer_id)`;
 
@@ -627,7 +642,12 @@ function toOffer(r: Record<string, any>): Offer {
     price: r.price,
     premium: { amount: Number(r.premium), currency: r.currency },
     hasUnderwriting: hasUnderwriting === true,
-    recipient: r.party_id === null ? { name: r.recipient_name, email: r.recipient_email, language: r.language } : { partyId: r.party_id },
+    recipient:
+      r.party_id !== null
+        ? { partyId: r.party_id }
+        : r.erased_at !== null
+          ? { language: r.language, erased: true }
+          : { name: r.recipient_name, email: r.recipient_email, language: r.language },
     requestedVia: r.requested_via,
     validUntil: r.valid_until,
     status: r.outcome ?? 'open',
@@ -645,6 +665,7 @@ function toOffer(r: Record<string, any>): Offer {
             endedAt: iso(r.ended_at),
           },
         }),
+    ...(r.erased_at === null ? {} : { erasure: { basis: r.erasure_basis, reason: r.erasure_reason, erasedBy: r.erased_by, erasedAt: iso(r.erased_at) } }),
     ...(r.link_party_id === null ? {} : { link: { partyId: r.link_party_id, reason: r.link_reason, linkedBy: r.linked_by, linkedAt: iso(r.linked_at) } }),
     createdBy: r.created_by,
     createdAt: iso(r.created_at),

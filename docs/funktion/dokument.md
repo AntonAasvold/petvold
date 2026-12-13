@@ -111,6 +111,7 @@ En sparad rollinställning behöver `npm run roles:sync -- --apply` för att få
 Dokumenten gallras när parten de gäller anonymiseras ([Parter](parter.md#radering-och-begränsning-adr-0028), ADR 0028). Det gäller mottagaren av ett meddelande, och försäkringstagaren för en policy eller ett ärende.
 - **Filen tas bort** ur lagringen. Uppgifterna om dokumentet finns kvar med typ, datum och kontrollsumma, så att det går att visa att dokumentet fanns och att det gallrats.
 - **En länk till dokumentet** slutar fungera (`410`), och nya länkar går inte att skapa.
+- **En offerts PDF** tas bort när offertens personuppgifter raderas: efter lagringstiden, på begäran eller när kunden anonymiseras (ADR 0047, se [Offerter](offerter.md#gallring-och-radering)).
 - **Gallringen av parter** räknar policyer och skador som relationer. Ett dokument gallras därför inte förrän det det hör till har passerat lagringstiden.
 - **Efter en återställning** från säkerhetskopia tar `npm run erasures:reapply` bort filerna igen. Det kräver `DOCUMENTS_DATABASE_URL` och `PETVOLD_DOCUMENTS_BUCKET`.
 

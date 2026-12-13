@@ -61,6 +61,7 @@ channels:
       offerAccepted: { $ref: '#/components/messages/offerAccepted' }
       offerExpired: { $ref: '#/components/messages/offerExpired' }
       offerWithdrawn: { $ref: '#/components/messages/offerWithdrawn' }
+      offerErased: { $ref: '#/components/messages/offerErased' }
       proposalCreated: { $ref: '#/components/messages/proposalCreated' }
       noticeCreated: { $ref: '#/components/messages/noticeCreated' }
       noticeDocumentMade: { $ref: '#/components/messages/noticeDocumentMade' }
@@ -124,6 +125,7 @@ operations:
       - { $ref: '#/channels/subscription/messages/offerAccepted' }
       - { $ref: '#/channels/subscription/messages/offerExpired' }
       - { $ref: '#/channels/subscription/messages/offerWithdrawn' }
+      - { $ref: '#/channels/subscription/messages/offerErased' }
       - { $ref: '#/channels/subscription/messages/proposalCreated' }
       - { $ref: '#/channels/subscription/messages/noticeCreated' }
       - { $ref: '#/channels/subscription/messages/noticeDocumentMade' }
@@ -578,6 +580,18 @@ components:
             properties:
               type: { const: petvold.offer.withdrawn.v1 }
               data: { $ref: '#/components/schemas/OfferWithdrawnData' }
+    offerErased:
+      name: petvold.offer.erased.v1
+      title: offer.erased
+      summary: "An offer's personal data was erased and its PDFs deleted (ADR 0047). A system that keeps a copy of the offer's name, email address or mail erases it too."
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.offer.erased.v1 }
+              data: { $ref: '#/components/schemas/OfferErasedData' }
     proposalCreated:
       name: petvold.proposal.created.v1
       title: proposal.created
@@ -1268,6 +1282,13 @@ components:
       properties:
         offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
         reason: { type: string }
+    OfferErasedData:
+      type: object
+      additionalProperties: false
+      required: [offerId, basis]
+      properties:
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
+        basis: { type: string, enum: [retention, erasure-request, party-anonymized] }
     ProposalCreatedData:
       type: object
       additionalProperties: false

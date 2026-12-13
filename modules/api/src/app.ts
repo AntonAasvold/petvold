@@ -62,6 +62,7 @@ import {
 import { DocumentError, DocumentService, InMemoryBlobStore, InMemoryDocumentStore, MAX_UPLOAD_BYTES, sha256, type StoredDocument } from '@petvold/documents';
 import { makeNoticePdf } from './notice-pdf.ts';
 import { makeOfferPdf } from './offer-pdf.ts';
+import { eraseOfferWithDocuments, offerRetention } from './offer-erasure.ts';
 import { localizeDeep, localizeExplanation, pickLocale, renderRule, type Locale } from './messages.ts';
 
 /**
@@ -1106,6 +1107,18 @@ export function createApp(d: AppDeps) {
     return idempotent(c, r.body, async () => ({ status: 201, body: await offerView(await policies.withdrawOffer(o.id, r.body.reason, c.get('principal').subject)) }));
   });
 
+  // An erasure request (ADR 0028) from someone who did not become a customer: found by
+  // GET /v1/offers?email=, and erased at once with its PDF (ADR 0047 §6).
+  app.post('/v1/offers/:offerId/erasures', async (c) => {
+    const o = await visibleOffer(c);
+    const r = await readJson(c, 'OfferErasureRequest');
+    if (!r.ok) return r.res;
+    return idempotent(c, r.body, async () => ({
+      status: 201,
+      body: await offerView(await eraseOfferWithDocuments({ policies, documents: () => documents }, o.id, { basis: 'erasure-request', reason: r.body.reason }, c.get('principal').subject)),
+    }));
+  });
+
   // An offer tied to an identified customer (ADR 0047). Needs parties:read too: the caller names a party.
   app.post('/v1/offers/:offerId/party-links', async (c) => {
     const o = await visibleOffer(c);
@@ -1120,7 +1133,7 @@ export function createApp(d: AppDeps) {
     const o = await visibleOffer(c);
     const r = await readJson(c, 'Empty');
     if (!r.ok) return r.res;
-    if (o.status !== 'open') return problem(c, 409, `Offer ${o.id} is ${o.status}`, 'A PDF is made only of an open offer');
+    if (o.status !== 'open' || o.erasure) return problem(c, 409, `Offer ${o.id} is ${o.erasure ? 'erased' : o.status}`, 'A PDF is made only of an open offer');
     return idempotent(c, { offerId: o.id }, async () => ({ status: 201, body: await makeOfferPdf(offerPdfDeps(), o, c.get('principal').subject) }));
   });
 
@@ -1995,6 +2008,7 @@ export function createApp(d: AppDeps) {
         { name: 'policies', activityOf: (id) => policies.activityOf(id) },
         claimsActivity(policies, d.service),
       ],
+      offers: offerRetention({ policies, documents: () => documents }),
       clock: d.clock,
     });
 

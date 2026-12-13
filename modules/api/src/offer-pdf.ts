@@ -10,7 +10,7 @@ import { marketDayStart, marketLanguage, addDays } from '@petvold/common';
 import { CommunicationsError, type CommunicationsService } from '@petvold/communications';
 import type { DocumentService, StoredDocument } from '@petvold/documents';
 import type { PartyService } from '@petvold/parties';
-import type { Offer } from '@petvold/policies';
+import { PolicyError, type Offer } from '@petvold/policies';
 
 export interface OfferPdfDeps {
   documents: DocumentService;
@@ -49,6 +49,7 @@ export const offerLinksUntil = (o: Pick<Offer, 'market' | 'validUntil'>): string
 /** The recipient's name and language: the offer's, or the party's when it is a customer. */
 async function recipientOf(d: OfferPdfDeps, o: Offer): Promise<{ name: string; language: string }> {
   if ('email' in o.recipient) return { name: o.recipient.name, language: o.recipient.language };
+  if (!('partyId' in o.recipient)) return { name: '', language: o.recipient.language };
   const p = await d.parties.get(o.recipient.partyId).catch(() => null);
   const name = p ? (p.name ?? [p.givenName, p.familyName].filter(Boolean).join(' ')) : '';
   return { name, language: p?.language ?? marketLanguage(o.market) ?? 'en' };
@@ -56,6 +57,7 @@ async function recipientOf(d: OfferPdfDeps, o: Offer): Promise<{ name: string; l
 
 /** Makes the offer's PDF. Throws the documents module's 'unavailable' without a renderer. */
 export async function makeOfferPdf(d: OfferPdfDeps, o: Offer, by: string): Promise<StoredDocument> {
+  if (o.erasure) throw new PolicyError('conflict', `Offer ${o.id} is erased; it has no PDF`);
   const { name, language } = await recipientOf(d, o);
   const [product, version] = o.productVersion.split('@');
   const pv = await d.products.get(product!, version!).catch(() => null);

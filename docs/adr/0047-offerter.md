@@ -93,11 +93,12 @@ Offerten blir `accepted` när policyn eller ansökan skapas, och kan bara antas 
 | `POST /v1/offers` | `offers:write` | Skapar offerten, PDF:en och meddelandet |
 | `GET /v1/offers/{id}` | `offers:read` | Offerten med status, dokument och meddelande |
 | `GET /v1/offers?status=&email=&partyId=&from=` | `offers:read` | Offerter, till exempel en kunds eller de som snart går ut |
-| `POST /v1/offers/{id}/party` | `offers:write` och `parties:read` | Knyter en offert till en identifierad kund, med skäl |
+| `POST /v1/offers/{id}/party-links` | `offers:write` och `parties:read` | Knyter en offert till en identifierad kund, med skäl |
+| `POST /v1/offers/{id}/erasures` | `parties:erase` | Raderar offertens personuppgifter när personen begär det (O5) |
 | `POST /v1/offers/{id}/withdrawals` | `offers:write` | Drar tillbaka en öppen offert, med skäl |
 | `POST /v1/policies`, `POST /v1/applications` med `offerId` | som förut | Tecknar från offerten |
 
-- **Händelser:** `offer.created`, `offer.accepted`, `offer.expired` och `offer.withdrawn`.
+- **Händelser:** `offer.created`, `offer.accepted`, `offer.expired`, `offer.withdrawn` och `offer.erased`.
 - **Körningen** `policies.offer-expiry` sätter `expired` dagen efter `validUntil` och spärrar länkarna (ADR 0037).
 - **Gallringen** av offerter körs med den befintliga gallringskörningen.
 - **Rättigheterna** `offers:read` och `offers:write` ges till `policy-registrar`. Rollen `customer-channel` är bunden till försäkringar (`bindsTo: policies`) och kan inte läsa en offert utan försäkring; en webbplats som gör offerter själv får en egen roll eller bindning i ett senare steg.
