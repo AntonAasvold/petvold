@@ -4,7 +4,7 @@
  * Petvold makes the notices' documents.
  */
 import type { AnimalService } from '@petvold/animals';
-import type { CommunicationsService, Notice } from '@petvold/communications';
+import { CommunicationsError, type CommunicationsService, type Notice } from '@petvold/communications';
 import type { DocumentService, StoredDocument } from '@petvold/documents';
 import type { PartyService } from '@petvold/parties';
 import { renderRule, type Locale } from './messages.ts';
@@ -23,7 +23,9 @@ export interface NoticePdfDeps {
  * the first PDF as its document.
  */
 export async function makeNoticePdf(d: NoticePdfDeps, n: Notice, by: string): Promise<StoredDocument> {
-  const recipient = await d.parties.get(n.recipientPartyId).catch(() => null);
+  // An offer's notice sends the offer's PDF, made from the offer (ADR 0047).
+  if (n.offerId) throw new CommunicationsError('conflict', `Notice ${n.id} sends offer ${n.offerId}: make its PDF with POST /v1/offers/${n.offerId}/documents`);
+  const recipient = n.recipientPartyId ? await d.parties.get(n.recipientPartyId).catch(() => null) : null;
   const name = recipient ? (recipient.name ?? [recipient.givenName, recipient.familyName].filter(Boolean).join(' ')) : '';
   const address = recipient?.address ? [recipient.address.street, `${recipient.address.postalCode} ${recipient.address.city}`] : [];
   const animalId = typeof n.content.animalId === 'string' ? n.content.animalId : undefined;
@@ -43,7 +45,7 @@ export async function makeNoticePdf(d: NoticePdfDeps, n: Notice, by: string): Pr
         reason: (x) => renderRule(x, locale),
       },
       owner: { noticeId: n.id, ...(n.policyId ? { policyId: n.policyId } : {}), ...(typeof n.content.claimId === 'string' ? { claimId: n.content.claimId } : {}) },
-      partyIds: [n.recipientPartyId],
+      partyIds: n.recipientPartyId ? [n.recipientPartyId] : [],
     },
     by,
   );
@@ -59,6 +61,14 @@ export async function makeNoticePdf(d: NoticePdfDeps, n: Notice, by: string): Pr
 export async function ensureNoticePdf(d: NoticePdfDeps, noticeId: string): Promise<StoredDocument | null> {
   const n = await d.communications.get(noticeId);
   if (n.documentMaker !== 'petvold' || n.document) return null;
+  // An offer's notice gets the offer's latest PDF. None yet: makeOfferPdf adds it when it is made.
+  if (n.offerId) {
+    const pdf = (await d.documents.list({ offerId: n.offerId }))
+      .filter((x) => x.kind === 'generated')
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (pdf) await d.communications.addDocument(n.id, { id: pdf.id, sha256: pdf.sha256 }, 'petvold');
+    return pdf ?? null;
+  }
   const earlier = (await d.documents.list({ noticeId })).find((x) => x.kind === 'generated');
   if (earlier) {
     await d.communications.addDocument(n.id, { id: earlier.id, sha256: earlier.sha256 }, 'petvold');

@@ -20,6 +20,8 @@ export interface Config {
   startBalance: number;
   /** Starts Petvold's runs from the bank's page (DEMO_OPERATIONS_TOKEN). */
   operationsToken: string;
+  /** The mailbox as the insurer's document system, role document-service with offers:read (DEMO_DOCUMENTS_TOKEN). */
+  documentsToken: string;
   /** How long a check waits for an object's next event before it fails (DEMO_CHECK_WAIT_SECONDS). */
   checkWaitMs: number;
 }
@@ -46,6 +48,7 @@ export function configFromEnv(env: Record<string, string | undefined>): Config {
     bankSecret: env.DEMO_BANK_SECRET?.trim() || `whsec_${Buffer.alloc(32, 'petvold-dev-fake-bank').toString('base64')}`,
     startBalance: start,
     operationsToken: env.DEMO_OPERATIONS_TOKEN?.trim() || 'dev-operations',
+    documentsToken: env.DEMO_DOCUMENTS_TOKEN?.trim() || 'dev-documents',
     checkWaitMs: wait * 1000,
   };
 }

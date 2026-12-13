@@ -255,6 +255,15 @@ Låtsasbanken spelar både banken och kunden, så att pengarna i Petvold kan jä
 - **Token:** knapparna använder `DEMO_OPERATIONS_TOKEN` (förval `dev-operations`).
 - **Svaret** visas överst på sidan, till exempel hur många fakturor som gjordes.
 
+## Brevlådan
+
+Brevlådan spelar bolagets dokumentsystem för offerter (ADR 0047, O3). Den finns på `/mail` (`src/mail.ts`, `src/mail-views.ts`).
+
+- **När:** efter `notice.created` eller `notice.document_made` för ett meddelande av typen `offer`, när svaret till Petvold är skickat. Dessutom en gång i minuten och med knappen **Skicka väntande**, för en PDF som gjordes senare eller ett anrop som misslyckades. Ett utskick i taget, så att ingen offert skickas två gånger.
+- **Så:** brevlådan läser meddelandet och väntar om det saknar dokument. Den läser offerten och skickar bara en offert som är `open`. Den tar namn och e-postadress från offerten, eller från parten. Kundens länk gäller till dokumentets `customerLinksUntil`. Till sist rapporterar den utskicket med `channel: email`, eller att det misslyckades med skälet.
+- **Mejlet** visas som kunden skulle se det, på svenska eller engelska efter meddelandets språk, med länken till PDF:en och när länken slutar gälla. Det sparas i demons inställning `mailbox`, de senaste 200. Petvold sparar inte länken, men brevlådan gör det, som ett riktigt mejl.
+- **Token:** `DEMO_DOCUMENTS_TOKEN`, rollen `document-service`. Den behöver `offers:read`, så kör `npm run roles:sync -- --apply` på en installation där rollerna är sparade.
+
 ## Data och teknik
 
 Samma stack som Petvold, så att den är lätt att läsa för den som känner kärnan, men utan gemensam kod.
@@ -289,6 +298,7 @@ Samma stack som Petvold, så att den är lätt att läsa för den som känner k�
 | `DEMO_DATABASE_URL` | `petvold_demo` i dev-containern | `petvold_demo` i demons Postgres, med rollen `demo_service` |
 | `DEMO_INTEGRATION_TOKEN`, `DEMO_READ_TOKEN`, `DEMO_OPERATIONS_TOKEN` | `dev-integration`, `dev-all`, `dev-operations` | Samma |
 | `DEMO_BANK_SECRET` | Dev-serverns hemlighet för låtsasbanken | `PETVOLD_FAKE_BANK_SECRET` ur `.env` |
+| `DEMO_DOCUMENTS_TOKEN` | `dev-documents` | Samma |
 | `DEMO_CHECK_WAIT_SECONDS` | `120` | `120` |
 | `DEMO_START_BALANCE` | `1000000` (10 000 kr i öre) | Samma |
 

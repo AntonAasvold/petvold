@@ -5693,9 +5693,10 @@ export interface components {
          *     - invoice: the demand for premium (ADR 0040; SE: FAL 5 kap. 1 §), invoice.v1. To be sent on its issue date, since the time to pay counts from it.
          *     - payment-reminder: a reminder of an overdue invoice (ADR 0040), payment-reminder.v1. Not required by law.
          *     - credit-note: a credit note that takes something off an invoice (ADR 0040), credit-note.v1. Not required by law; a write-off gives none.
+         *     - offer: an offer to someone who asked for one (ADR 0047), offer.v1, with the offer's PDF from Petvold. Not required by law. The recipient is the offer's: read name, email address and status from GET /v1/offers/{offerId}, and do not send an offer that is no longer open.
          * @enum {string}
          */
-        NoticeType: "policy-confirmation" | "renewal-notice" | "insurer-termination" | "cancellation-confirmation" | "application-declined" | "transfer-offer" | "claim-decision" | "claim-information-request" | "claim-information-reminder" | "claim-information-expired" | "invoice" | "payment-reminder" | "credit-note";
+        NoticeType: "policy-confirmation" | "renewal-notice" | "insurer-termination" | "cancellation-confirmation" | "application-declined" | "transfer-offer" | "claim-decision" | "claim-information-request" | "claim-information-reminder" | "claim-information-expired" | "invoice" | "payment-reminder" | "credit-note" | "offer";
         WebhookSubscriptionRequest: {
             /** @description https, e.g. https://hooks.example.com/petvold. Not a local or private address. */
             url: string;
@@ -6663,10 +6664,12 @@ export interface components {
             /** @description The content schema, e.g. renewal-notice.v1. A new legal requirement gives a new version. */
             schema: string;
             market: components["schemas"]["Market"];
-            /** @description The party the notice is for. Read name and address from the party when sending. */
-            recipientPartyId: string;
-            /** @description The party's language, else the market's. Choose the template by it. */
+            /** @description The party the notice is for. Read name and address from the party when sending. Omitted only for an offer to someone who is not a party: then read the recipient from the offer. */
+            recipientPartyId?: string;
+            /** @description The offer's or the party's language, else the market's. Choose the template by it. */
             language: string;
+            /** @description An offer (ADR 0047): the notice sends it. Read the recipient's name and email address from GET /v1/offers/{offerId}, which needs offers:read. */
+            offerId?: string;
             policyId?: string;
             applicationId?: string;
             /** @description An invoice (ADR 0040). It may hold several policies, so the notice has no policyId. */
@@ -6693,6 +6696,7 @@ export interface components {
              *     - invoice.v1: invoiceId, invoiceNo, issueDate, dueDate, total, reference (type and value), lines (policyId, periodStart, periodEnd, premium, tax, fee, amount), and payment from the settings. With Autogiro also collection (method autogiro, paymentDate): the notice of the draw (ADR 0042).
              *     - payment-reminder.v1: invoiceId, invoiceNo, dueDate, open (amount and currency), reference (type and value), and payment from the settings.
              *     - credit-note.v1: creditNoteId, creditNoteNo, invoiceId, invoiceNo, issueDate, total (amount and currency), cause (the policy event that made it, e.g. policy.cancelled, or manual or credit-proposal), and lines (policyId, amount). Never the person's reason, which may be an internal note.
+             *     - offer.v1: offerId, productVersion, startDate, validUntil, premium (amount and currency), paymentInterval, deductibleOption, vetCare, life (sum), campaignCode, animal (species, breed, birthDate, never the name) and hasUnderwriting. The document is the offer's PDF; give the customer a link with POST /v1/documents/{id}/links, which may last until the end of validUntil.
              *     Every type gets sender from the settings when it is set.
              */
             content: {
@@ -14053,6 +14057,7 @@ export interface operations {
                 applicationId?: string;
                 invoiceId?: string;
                 recipientPartyId?: string;
+                offerId?: string;
                 attention?: boolean;
                 overdue?: boolean;
                 late?: boolean;

@@ -207,12 +207,23 @@ test('with the setting petvold the relay makes the PDF when the notice is made; 
 test("an offer's PDF is made with the offer; the customer's link lasts as long as the offer and stops when it is withdrawn (ADR 0047)", async () => {
   const html: string[] = [];
   let now = '2026-11-20T10:00:00.000Z';
+  let rendererDown = false;
   const clock = { now: () => now };
   const inst = await compose({
     databases: {},
     engineVersion: 'test',
     clock,
-    documents: { key: Buffer.alloc(32, 1).toString('base64'), publicBaseUrl: 'https://petvold.example.test', renderer: { render: async (i) => (html.push(i.html), new TextEncoder().encode('%PDF-1.7 offer')) } },
+    documents: {
+      key: Buffer.alloc(32, 1).toString('base64'),
+      publicBaseUrl: 'https://petvold.example.test',
+      renderer: {
+        render: async (i) => {
+          if (rendererDown) throw new Error('Gotenberg is down');
+          html.push(i.html);
+          return new TextEncoder().encode('%PDF-1.7 offer');
+        },
+      },
+    },
   });
   await seedSampleData(inst, clock);
   while ((await inst.relay.tick()) > 0);
@@ -254,6 +265,37 @@ test("an offer's PDF is made with the offer; the customer's link lasts as long a
   assert.doesNotMatch(html[0]!, /111 22/, 'no postal code');
   assert.equal((await call('GET', `/v1/documents/${pdf.id}`, 'handler')).status, 404, 'offers:read is needed');
   assert.equal((await call('GET', `/v1/documents?offerId=${created.body.id}`, 'seller')).body.items.length, 1);
+
+  // The relay makes the notice that sends the offer (O3): to the offer, not a party, with the offer's PDF.
+  while ((await inst.relay.tick()) > 0);
+  const notices = await call('GET', `/v1/notices?offerId=${created.body.id}`, 'sender');
+  assert.equal(notices.body.items.length, 1);
+  const notice = notices.body.items[0];
+  valid('Notice', notice);
+  assert.deepEqual([notice.type, notice.offerId, notice.recipientPartyId, notice.language, notice.documentMaker, notice.document?.id], ['offer', created.body.id, undefined, 'sv', 'petvold', pdf.id]);
+  assert.doesNotMatch(JSON.stringify(notice), /Eva|eva@|Rex/, 'no names or address in the notice');
+  assert.equal((await call('POST', `/v1/notices/${notice.id}/documents`, 'sender', {})).status, 409, "the offer's PDF is made from the offer");
+  const recipient = await call('GET', `/v1/offers/${notice.offerId}`, 'sender');
+  assert.deepEqual(recipient.body.recipient, { name: 'Eva Ek', email: 'eva@example.test', language: 'sv' });
+
+  // The notice before the PDF: the PDF, made later, becomes its document.
+  rendererDown = true;
+  const late = await call('POST', '/v1/offers', 'seller', {
+    market: 'SE',
+    productVersion: 'SE-HUND-PLUS@2026.1',
+    startDate: '2026-12-01',
+    animal: { species: 'dog', birthDate: '2024-03-01' },
+    recipient: { name: 'Bo Ek', email: 'bo@example.test' },
+    requestedVia: 'web',
+  });
+  assert.equal(late.body.pdfProblem, 'failed', JSON.stringify(late.body));
+  while ((await inst.relay.tick()) > 0);
+  const waiting = (await call('GET', `/v1/notices?offerId=${late.body.id}`, 'sender')).body.items[0];
+  assert.equal(waiting.document, undefined);
+  rendererDown = false;
+  const made = await call('POST', `/v1/offers/${late.body.id}/documents`, 'seller', {});
+  assert.equal(made.status, 201);
+  assert.equal((await call('GET', `/v1/notices/${waiting.id}`, 'sender')).body.document.id, made.body.id);
 
   // A customer's link for 20 days: longer than a week, as long as the offer.
   assert.equal((await call('POST', `/v1/documents/${pdf.id}/links`, 'sender', { audience: 'customer', seconds: 31 * 24 * 3600 })).status, 422);

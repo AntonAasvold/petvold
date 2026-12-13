@@ -10,6 +10,8 @@ import { streamSSE } from 'hono/streaming';
 import { accounts as bankAccounts, AUTO_SETTING, BANK_JOBS, BANK_KINDS, dueToPay, makePayments, send, type AutoMode, type BankApi, type BankJob, type BankKind } from './bank.ts';
 import { bankChecks, type PetvoldMoney } from './bank-checks.ts';
 import { bankPage } from './bank-views.ts';
+import { addMails, MAILBOX_SETTING, sendOffer, waitingOffers, type Mail } from './mail.ts';
+import { mailPage } from './mail-views.ts';
 import { BANK_CHECK_IDS, runChecks } from './checks.ts';
 import { moneyChecks } from './money-checks.ts';
 import { policiesOfParty, policyStory } from './objects.ts';
@@ -37,6 +39,8 @@ export interface AppDeps {
   readApi?: PetvoldApi;
   /** The fake bank: where it sends payments, and each customer's start balance in minor units. */
   bank?: { api: BankApi; startBalance: number; /** Starts Petvold's runs from the bank's page, e.g. dev-operations. */ operations?: PetvoldApi };
+  /** The mailbox: Petvold's API as the insurer's document system (role document-service), to send offers. */
+  documentsApi?: PetvoldApi;
 }
 
 /** The day in Stockholm, as the bank books a payment. */
@@ -161,6 +165,10 @@ export function createApp(d: AppDeps) {
       return c.json({ title: 'Not a CloudEvent', detail: event }, 400);
     }
     await d.store.receive(event, { webhookId: webhookId!, receivedAt, headers, bodySha256: contentHash(event) });
+    // An offer's notice or its PDF: the mailbox sends it after the answer, so the receiver never waits for it.
+    if (/^petvold\.notice\.(created|document_made)\./.test(event.type) && (event.data as Record<string, unknown> | undefined)?.noticeType === 'offer') {
+      setTimeout(() => void sendMail().catch((err) => console.error(`The mailbox failed: ${err instanceof Error ? err.message : err}`)), 0);
+    }
     if (drop > 0) {
       drop--;
       changed();
@@ -264,6 +272,42 @@ export function createApp(d: AppDeps) {
     return due.length;
   }
 
+  // One sending at a time, so an offer is never sent twice.
+  let sending: Promise<number> = Promise.resolve(0);
+  /** The mailbox: sends the offers whose notices have their PDF; how many it handled. */
+  function sendMail(): Promise<number> {
+    sending = sending.catch(() => 0).then(async () => {
+      const api = d.documentsApi;
+      if (!api) return 0;
+      const mailbox = (await d.store.setting<Mail[]>(MAILBOX_SETTING)) ?? [];
+      const handled: Mail[] = [];
+      for (const w of waitingOffers(await d.store.all(), mailbox)) {
+        const m = await got(sendOffer(api, w.noticeId, d.now()));
+        if (!m.ok) console.error(`The mailbox could not send ${w.noticeId}: ${m.message}`);
+        else if (m.value) handled.push(m.value);
+      }
+      if (handled.length) {
+        await d.store.setSetting(MAILBOX_SETTING, addMails(mailbox, handled), d.now().toISOString());
+        changed();
+      }
+      return handled.length;
+    });
+    return sending;
+  }
+
+  async function showMail(error?: string) {
+    const mails = (await d.store.setting<Mail[]>(MAILBOX_SETTING)) ?? [];
+    return mailPage(ctx, { mails, waiting: waitingOffers(await d.store.all(), mails).length, api: !!d.documentsApi, error });
+  }
+
+  app.get('/mail', async (c) => c.html(await showMail()));
+
+  app.post('/mail/send', async (c) => {
+    if (!d.documentsApi) return c.html(await showMail(T.mailNoApi), 409);
+    await sendMail();
+    return c.redirect(`${base}mail`, 303);
+  });
+
   app.get('/bank', async (c) => {
     const ran = c.req.query('ran');
     return c.html(await showBank(undefined, ran ? { job: ran, status: c.req.query('status') ?? '', summary: c.req.query('summary') ?? '' } : undefined));
@@ -363,5 +407,5 @@ export function createApp(d: AppDeps) {
     }),
   );
 
-  return Object.assign(app, { autoPay });
+  return Object.assign(app, { autoPay, sendMail });
 }

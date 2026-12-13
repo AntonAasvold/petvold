@@ -56,6 +56,17 @@ export function noticeStoreSuite(name: string, make: () => Promise<{ store: Noti
       assert.deepEqual((await store.list({ invoiceId: 'inv_7' })).map((n) => n.id), ['ntc_7']);
     });
 
+    test("an offer's notice may have the offer and no party (ADR 0047, O3)", async () => {
+      const { store } = await make();
+      const o = notice(8, { type: 'offer', schema: 'offer.v1', offerId: 'ofr_8', language: 'en', documentMaker: 'petvold', content: { offerId: 'ofr_8' } });
+      delete (o as { policyId?: string }).policyId;
+      delete (o as { recipientPartyId?: string }).recipientPartyId;
+      assert.equal(await store.add(o, []), true);
+      assert.deepEqual(await store.get('ntc_8'), o);
+      assert.deepEqual((await store.list({ offerId: 'ofr_8' })).map((n) => n.id), ['ntc_8']);
+      assert.deepEqual(await store.list({ offerId: 'ofr_other' }), []);
+    });
+
     test('a notice is stored once per event and type, and read back as it was', async () => {
       const { store } = await make();
       assert.equal(await store.add(notice(), []), true);

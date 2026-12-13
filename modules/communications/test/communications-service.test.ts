@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CommunicationsError, CommunicationsService, InMemoryNoticeSettingsStore, InMemoryNoticeStore, NOTICE_RULES, type ClaimSource, type InvoiceSource, type InvoiceView, type PolicyView, type SourceEvent, type TermView, type TransactionView } from '../src/index.ts';
+import { CommunicationsError, CommunicationsService, InMemoryNoticeSettingsStore, InMemoryNoticeStore, NOTICE_RULES, type ClaimSource, type InvoiceSource, type InvoiceView, type OfferView, type PolicyView, type SourceEvent, type TermView, type TransactionView } from '../src/index.ts';
 
 const vetCare = { code: 'vet_care', annualLimit: 6_000_000, waitingPeriodDays: 30 };
 const term = (termNo: number, o: Partial<TermView> = {}): TermView => ({
@@ -43,6 +43,7 @@ function setup(o: { language?: string; policy?: Partial<PolicyView>; transaction
           : null,
       proposal: async (id) =>
         id === 'ppr_1' ? { id, kind: 'transfer', fromPartyId: 'pty_anna', toPartyId: 'pty_bo', from: '2027-06-01', deadline: '2027-07-10' } : null,
+      offer: async (id) => (id === 'ofr_1' ? structuredClone(offer) : id === 'ofr_party' ? { ...structuredClone(offer), id, recipient: { partyId: 'pty_anna' } } : null),
     },
     settings: new InMemoryNoticeSettingsStore(),
     ...(o.claims ? { claims: o.claims } : {}),
@@ -54,6 +55,22 @@ function setup(o: { language?: string; policy?: Partial<PolicyView>; transaction
   });
   return { s, store, at: (iso: string) => (now = iso) };
 }
+
+const offer: OfferView = {
+  id: 'ofr_1',
+  market: 'SE',
+  recipient: { language: 'en' },
+  productVersion: 'SE-HUND@1',
+  startDate: '2026-12-01',
+  validUntil: '2026-12-16',
+  premium: { amount: 480_000, currency: 'SEK' },
+  paymentInterval: 'month',
+  deductibleOption: 'standard',
+  vetCare,
+  campaignCode: 'WELCOME',
+  animal: { species: 'dog', breed: 'labrador', birthDate: '2024-05-01' },
+  hasUnderwriting: true,
+};
 
 const event = (type: string, data: Record<string, unknown> = {}, o: Partial<SourceEvent> = {}): SourceEvent => ({
   id: `pev_${type}`,
@@ -371,4 +388,47 @@ test('an invoice drawn by Autogiro is the notice of the draw: it says the paymen
   const { s } = setup({ invoices: { invoice: async () => structuredClone(drawn) } });
   const n = (await s.handleBillingEvent(issuedEvent))!;
   assert.deepEqual(n.content.collection, { method: 'autogiro', paymentDate: '2026-12-28' });
+});
+
+test('an offer gives a notice to the offer, not to a party, with what was offered and no names (ADR 0047, O3)', async () => {
+  const { s, store } = setup();
+  const n = (await s.handlePolicyEvent(event('offer.created', {}, { id: 'pev_offer', offerId: 'ofr_1', policyId: undefined })))!;
+  assert.equal(n.recipientPartyId, undefined);
+  assert.deepEqual([n.type, n.schema, n.offerId, n.language, n.dueBy, n.documentMaker], ['offer', 'offer.v1', 'ofr_1', 'en', '2026-11-19', 'petvold']);
+  assert.deepEqual(n.legalBasis, NOTICE_RULES.SE!.types.offer.legalBasis);
+  assert.deepEqual(n.content, {
+    offerId: 'ofr_1',
+    productVersion: 'SE-HUND@1',
+    startDate: '2026-12-01',
+    validUntil: '2026-12-16',
+    premium: { amount: 480_000, currency: 'SEK' },
+    paymentInterval: 'month',
+    deductibleOption: 'standard',
+    vetCare,
+    campaignCode: 'WELCOME',
+    animal: { species: 'dog', breed: 'labrador', birthDate: '2024-05-01' },
+    hasUnderwriting: true,
+  });
+  const [created] = await store.pendingEvents(10);
+  assert.equal(created!.data.offerId, 'ofr_1');
+  assert.equal('recipientPartyId' in created!.data, false);
+  assert.deepEqual((await s.list({ offerId: 'ofr_1' })).map((x) => x.id), [n.id]);
+  // Again: nothing new.
+  assert.equal(await s.handlePolicyEvent(event('offer.created', {}, { id: 'pev_offer', offerId: 'ofr_1', policyId: undefined })), null);
+});
+
+test("an offer to a party goes to the party, in the party's language", async () => {
+  const { s } = setup({ language: 'sv' });
+  const n = (await s.handlePolicyEvent(event('offer.created', {}, { id: 'pev_offer2', offerId: 'ofr_party', policyId: undefined })))!;
+  assert.deepEqual([n.recipientPartyId, n.offerId, n.language], ['pty_anna', 'ofr_party', 'sv']);
+});
+
+test("an offer's notice takes the offer's PDF, and the insurer may turn offers off", async () => {
+  const { s } = setup();
+  const n = (await s.handlePolicyEvent(event('offer.created', {}, { id: 'pev_offer3', offerId: 'ofr_1', policyId: undefined })))!;
+  const withDoc = await s.addDocument(n.id, { id: 'doc_1', sha256: 'b'.repeat(64) }, 'petvold');
+  assert.equal(withDoc.document!.id, 'doc_1');
+  const cur = await s.settings();
+  await s.changeSettings({ markets: { SE: { disabledTypes: ['offer'] } }, basedOnVersion: cur.version, reason: 'Offers by our own system' }, 'admin');
+  assert.equal(await s.handlePolicyEvent(event('offer.created', {}, { id: 'pev_offer4', offerId: 'ofr_1', policyId: undefined })), null);
 });

@@ -106,8 +106,8 @@ export class NoticesQueue extends LitElement {
     const lang = getLocale();
     return [
       { key: 'type', header: msg('Notice', { id: 'notices.notice' }), value: (n) => noticeTypeLabel(n.type) },
-      { key: 'recipient', header: msg('Recipient', { id: 'notices.recipient' }), value: (n) => n.recipientPartyId },
-      { key: 'about', header: msg('About', { id: 'notices.about' }), value: (n) => n.policyId ?? n.applicationId ?? '–' },
+      { key: 'recipient', header: msg('Recipient', { id: 'notices.recipient' }), value: (n) => n.recipientPartyId ?? n.offerId ?? '–' },
+      { key: 'about', header: msg('About', { id: 'notices.about' }), value: (n) => n.policyId ?? n.applicationId ?? n.invoiceId ?? n.offerId ?? '–' },
       { key: 'dueBy', header: msg('Send by', { id: 'notices.dueBy' }), value: (n) => formatDate(n.dueBy, lang) },
       { key: 'status', header: msg('Status', { id: 'claims.col.status' }), value: (n) => noticeStatusLabel(n.status) },
       {

@@ -30,7 +30,13 @@ const app = createApp({ store, secret: () => secret, status: () => status, now: 
     startBalance: config.startBalance,
     operations: { baseUrl: config.petvoldApiUrl, token: config.operationsToken },
   },
+  documentsApi: { baseUrl: config.petvoldApiUrl, token: config.documentsToken },
 });
+
+// The mailbox, once a minute as well, for an offer whose PDF was made later or a call that failed.
+setInterval(() => {
+  app.sendMail().catch((err) => console.error(`The mailbox failed: ${err instanceof Error ? err.message : err}`));
+}, 60_000).unref();
 
 // The bank's automatic mode, once a minute when it is on.
 setInterval(() => {
