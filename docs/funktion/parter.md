@@ -95,6 +95,8 @@ Motiveringarna får inte innehålla personuppgifter. De sparas för att visa vad
 
 **Lagringstiden** anges per marknad som ett antal hela år efter partens sista relation. Petvold föreslår tio år för Sverige, eftersom den som vill ha försäkringsersättning har tio år på sig att väcka talan (försäkringsavtalslagen 7 kap. 4 §). Det täcker också bokföringslagens sju år. Försäkringsbolaget ansvarar för värdena. En marknad utan regel gallras aldrig automatiskt.
 
+**Offerter** som inte antogs har en egen lagringstid i samma regel: `offerRetentionDays`, dagar efter offertens sista giltiga dag, med förvalet 90 (ADR 0047, se [Offerter](offerter.md#gallring-och-radering)). Den gäller också i en marknad utan regel.
+
 | Anrop | Rättighet | Gör |
 | --- | --- | --- |
 | `GET /v1/settings/retention` | `parties:privacy` | Gällande lagringstider |
@@ -113,11 +115,11 @@ Motiveringarna får inte innehålla personuppgifter. De sparas för att visa vad
 - en försäkring som gäller
 - en skada som inte är färdigbeslutad, alltså utan beslut, med ett beslutsförslag som väntar på attest, eller med en begäran om omprövning
 
-**Gallringskörningen** går igenom alla parter i anroparens marknader. För varje part vars lagringstid har gått ut skapas en begäran om anonymisering med `basis: retention-expired`. En dataskyddsansvarig godkänner eller avslår varje begäran, precis som när någon själv har bett om radering. Körningen är tänkt att schemaläggas med rollen `retention-job`, till exempel en gång i veckan.
+**Gallringskörningen** går igenom alla parter i anroparens marknader. För varje part vars lagringstid har gått ut skapas en begäran om anonymisering med `basis: retention-expired`. En dataskyddsansvarig godkänner eller avslår varje begäran, precis som när någon själv har bett om radering. Körningen är tänkt att schemaläggas med rollen `retention-job`, till exempel en gång i veckan. Samma körning raderar offerter vars lagringstid har gått ut, direkt och utan godkännande, och listar dem i `offers`.
 
 **Exempel:** Anna sålde sin sista hund 1 juni 2015. Med tio år går lagringstiden ut 1 juni 2025. Nästa körning skapar en begäran, och `dev-privacy` godkänner den.
 
-**Efter en återställning från säkerhetskopia** körs `npm run erasures:reapply` innan systemet öppnas. Det kör alla godkända anonymiseringar igen, i ordning, och raderar de parternas betaluppgifter igen när `PAYMENTS_DATABASE_URL` är satt, och går att köra flera gånger.
+**Efter en återställning från säkerhetskopia** körs `npm run erasures:reapply` innan systemet öppnas. Det kör alla godkända anonymiseringar igen, i ordning, och raderar de parternas betaluppgifter igen när `PAYMENTS_DATABASE_URL` är satt, och deras offerter när `POLICIES_DATABASE_URL` är satt, och går att köra flera gånger.
 
 ## Vem ser vad
 

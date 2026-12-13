@@ -58,7 +58,10 @@ export const PERMISSIONS = [
    * reject them, and list them.
    */
   'parties:privacy',
-  /** Approve an erasure request someone else made, which anonymizes the party, and change retention settings. */
+  /**
+   * Approve an erasure request someone else made, which anonymizes the party, and
+   * change retention settings. Also erases an offer to someone who is not a customer (ADR 0047).
+   */
   'parties:erase',
   /** Run retention: ask for anonymization of every party whose retention has ended (ADR 0028). */
   'parties:retention',
@@ -231,7 +234,7 @@ export const DEFAULT_ROLES: RoleDefinitions = {
   /** Writes the insurer's texts in notices and their settings, e.g. compliance or customer communications. */
   'communications-manager': { permissions: ['notices:read', 'notices:configure'] },
   /** Handles erasure and restriction of personal data (ADR 0028). Two people are needed to anonymize. */
-  'privacy-officer': { permissions: ['parties:read', 'parties:privacy', 'parties:erase', 'parties:retention', 'documents:read'] },
+  'privacy-officer': { permissions: ['parties:read', 'parties:privacy', 'parties:erase', 'parties:retention', 'documents:read', 'offers:read'] },
   /** The scheduled retention run. Only asks; a privacy officer approves each request. */
   'retention-job': { permissions: ['parties:retention'] },
   /** Reads the bank's files into payments, e.g. an integration that fetches them over SFTP (ADR 0040, punkt 12). */

@@ -86,6 +86,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'offer.accepted': { source: 'policies', subject: 'offerId', fields: ['partyId', 'policyId', 'applicationId', 'priceHeld'] },
   'offer.expired': { source: 'policies', subject: 'offerId', fields: ['validUntil'] },
   'offer.withdrawn': { source: 'policies', subject: 'offerId', fields: ['reason'] },
+  'offer.erased': { source: 'policies', subject: 'offerId', fields: ['basis'] },
   'proposal.created': { source: 'policies', subject: 'policyId', fields: ['proposalId', 'kind', 'fromPartyId', 'toPartyId', 'from', 'deadline', 'deceasedOn'] },
 };
 

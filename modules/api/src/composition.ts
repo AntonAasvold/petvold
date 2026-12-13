@@ -29,6 +29,7 @@ import { AnimalService, InMemoryAnimalStore, type AnimalStore } from '@petvold/a
 import { PostgresAnimalStore } from '@petvold/animals/postgres';
 import { InMemoryPartyStore, InMemoryRetentionStore, PartyService, RetentionService, displayName, type ErasureHook, type PartyStore } from '@petvold/parties';
 import { PostgresPartyStore, PostgresRetentionStore } from '@petvold/parties/postgres';
+import { offerErasureHook, offerRetention } from './offer-erasure.ts';
 import { InMemoryPolicyStore, PolicyService, type PolicyStore } from '@petvold/policies';
 import { CommunicationsService, InMemoryNoticeSettingsStore, InMemoryNoticeStore, type NoticeStore } from '@petvold/communications';
 import { PostgresNoticeSettingsStore, PostgresNoticeStore } from '@petvold/communications/postgres';
@@ -446,6 +447,8 @@ export async function compose(config: InstallationConfig): Promise<Installation>
       { name: 'billing', activityOf: (id) => billing.activityOf(id) },
       { name: 'payments', activityOf: (id) => payments.activityOf(id) },
     ],
+    // The documents service is made below; the run only calls this later.
+    offers: offerRetention({ policies, documents: () => documents }),
     clock,
   });
 
@@ -623,6 +626,8 @@ export async function compose(config: InstallationConfig): Promise<Installation>
   });
   // The documents about the party go with it: the file, not the record (ADR 0038 point 9).
   erasureHooks.push({ name: 'documents', blocker: async () => null, erase: async (id) => void (await documents.erasePartyDocuments(id)) });
+  // The customer's offers, with their PDFs (ADR 0047 §6).
+  erasureHooks.push(offerErasureHook({ policies, documents: () => documents }));
 
   return {
     deps: { service, clock, idempotency, access, decisioning, catalog, products, animals, parties, retention, policies, communications, webhooks, scheduler, relay, documents, billing, payments, accounting },

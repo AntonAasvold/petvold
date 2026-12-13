@@ -92,6 +92,7 @@ export function jobRunners(s: JobServices) {
       withinRetention: r.withinRetention,
       pendingRequest: r.pendingRequest,
       requestIds: r.due.flatMap((d) => (d.requestId ? [d.requestId] : [])),
+      offers: r.offers.length,
     }),
     join: (fulls, ctx): RetentionRunResult => ({
       onDate: fulls[0]?.onDate ?? ctx.onDate,
@@ -103,6 +104,7 @@ export function jobRunners(s: JobServices) {
       withinRetention: sum(fulls, (r) => r.withinRetention),
       pendingRequest: sum(fulls, (r) => r.pendingRequest),
       marketsWithoutRule: [...new Set(fulls.flatMap((r) => r.marketsWithoutRule))].sort(),
+      offers: fulls.flatMap((r) => r.offers ?? []),
     }),
   };
   // Reminders and expiry of requests for information (ADR 0036). In the morning,

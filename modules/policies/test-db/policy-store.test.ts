@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { PostgresPolicyStore } from '../src/postgres.ts';
-import { issued, policyStoreSuite } from '../test-suites/policy-store.ts';
+import { issued, ofr, policyStoreSuite } from '../test-suites/policy-store.ts';
 
 const ownerUrl = process.env.TEST_DATABASE_URL;
 const serviceUrl = process.env.POLICIES_TEST_DATABASE_URL;
@@ -32,4 +32,25 @@ test('the database keeps terms and versions', async () => {
   await assert.rejects(pool.query(`update policies.policy_version set sys_to = sys_from`), /check/);
   await pool.query(`update policies.policy_version set sys_to = sys_from + interval '1 day'`);
   await assert.rejects(pool.query(`update policies.policy_version set sys_to = sys_from + interval '2 days'`), /Only the end of a version/);
+});
+
+test("an offer changes only to have its personal data erased, once (ADR 0047, O5)", async () => {
+  await clean();
+  const store = new PostgresPolicyStore(pool);
+  const at = '2026-11-15T10:00:00.000Z';
+  await store.addOffer(ofr('ofr_1'), []);
+  await assert.rejects(pool.query(`update policies.offer set premium = 1`), /permission denied/);
+  await assert.rejects(pool.query(`update policies.offer set recipient_name = 'Someone else'`), /never changes, except to be erased once/);
+  await assert.rejects(
+    pool.query(`update policies.offer set recipient_name = null, recipient_email = null, erasure_basis = 'retention', erasure_reason = 'r', erased_by = 'job', erased_at = now()`),
+    /offer_erasure/,
+    "the animal's name must go too",
+  );
+  await assert.rejects(
+    pool.query(`update policies.offer set recipient_name = null, recipient_email = null, animal = animal - 'name' || '{"species":"cat"}', erasure_basis = 'retention', erasure_reason = 'r', erased_by = 'job', erased_at = now()`),
+    /Only the erasure/,
+  );
+  await store.endOffer('ofr_1', { outcome: 'expired', endedBy: 'job', endedAt: at }, []);
+  await store.eraseOffer('ofr_1', { basis: 'retention', reason: 'Retention ended', erasedBy: 'job', erasedAt: at }, []);
+  await assert.rejects(pool.query(`update policies.offer set erasure_reason = 'Changed'`), /never changes, except to be erased once/);
 });

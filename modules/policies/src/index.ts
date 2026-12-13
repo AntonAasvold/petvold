@@ -425,7 +425,7 @@ export type OfferRequestedVia = 'phone' | 'email' | 'web' | 'other';
 export const OFFER_REQUESTED_VIA: readonly OfferRequestedVia[] = ['phone', 'email', 'web', 'other'];
 
 /** Who an offer is for: a party, or someone who is not a customer (ADR 0047). */
-export type OfferRecipient = { partyId: string } | { name: string; email: string; language: string };
+export type OfferRecipient = { partyId: string } | { name: string; email: string; language: string } | { language: string; erased: true };
 /** As given: the language may be left out for the market's first. */
 export type OfferRecipientInput = { partyId: string } | { name: string; email: string; language?: string };
 
@@ -484,6 +484,8 @@ export interface Offer {
   end?: OfferEnd;
   /** Tied to a customer after it was made (POST /v1/offers/{id}/party-links). */
   link?: OfferLink;
+  /** Its personal data erased (ADR 0047 §6): the recipient's name and email address and the animal's name. */
+  erasure?: OfferErasure;
   createdBy: string;
   createdAt: Timestamp;
 }
@@ -499,6 +501,21 @@ export interface OfferEnd {
   endedAt: Timestamp;
 }
 
+/**
+ * Why an offer's personal data was erased (ADR 0047 §6): its retention after
+ * validUntil ended, the person asked for it (found by email address), or its
+ * customer was anonymized (ADR 0028).
+ */
+export type OfferErasureBasis = 'retention' | 'erasure-request' | 'party-anonymized';
+export const OFFER_ERASURE_BASES: readonly OfferErasureBasis[] = ['retention', 'erasure-request', 'party-anonymized'];
+
+export interface OfferErasure {
+  basis: OfferErasureBasis;
+  reason: string;
+  erasedBy: string;
+  erasedAt: Timestamp;
+}
+
 export interface OfferFilter {
   status?: OfferStatus;
   market?: string;
@@ -507,6 +524,8 @@ export interface OfferFilter {
   partyId?: string;
   /** Made on or after this day. */
   from?: ISODate;
+  /** Only offers whose personal data is erased (true) or kept (false). */
+  erased?: boolean;
 }
 
 /** An offer tied to a customer by a person who identified them (ADR 0047), with the reason. Never changes. */
@@ -586,7 +605,8 @@ export interface PolicyEvent {
     | 'offer.created'
     | 'offer.accepted'
     | 'offer.expired'
-    | 'offer.withdrawn';
+    | 'offer.withdrawn'
+    | 'offer.erased';
   /** Omitted for an application that has not led to a policy, and for an offer. */
   policyId?: string;
   applicationId?: string;
@@ -636,6 +656,12 @@ export interface PolicyStore {
   endOffer(offerId: string, end: OfferEnd, events: PolicyEvent[]): Promise<void>;
   /** Ties an offer to a customer. PolicyConflictError if it has a customer already. */
   linkOffer(offerId: string, link: OfferLink, events: PolicyEvent[]): Promise<void>;
+  /**
+   * Erases an ended offer's personal data once (ADR 0047 §6): the recipient's
+   * name and email address and the animal's name. PolicyConflictError if it is
+   * open or erased already.
+   */
+  eraseOffer(offerId: string, erasure: OfferErasure, events: PolicyEvent[]): Promise<void>;
   /**
    * Ends `supersede` in system time at tx.requestedAt and adds `add`, all or
    * nothing. Throws PolicyConflictError if any of them is no longer current.
@@ -2594,6 +2620,44 @@ export class PolicyService implements PolicyPort {
     return out;
   }
 
+  /**
+   * Erases an offer's personal data (ADR 0047 §6): the recipient's name and
+   * email address and the animal's name. An open offer is withdrawn first. An
+   * accepted offer belongs to its policy or application and is erased only with
+   * its customer. An offer erased already is returned as it is.
+   */
+  async eraseOffer(id: string, input: { basis: OfferErasureBasis; reason: string }, by: string): Promise<Offer> {
+    const reason = (input.reason ?? '').trim();
+    if (!reason) throw new PolicyError('validation', 'A reason is required');
+    if (!OFFER_ERASURE_BASES.includes(input.basis)) throw new PolicyError('validation', `basis must be one of ${OFFER_ERASURE_BASES.join(', ')}`);
+    let o = await this.getOffer(id);
+    if (o.erasure) return o;
+    if (o.status === 'accepted' && input.basis !== 'party-anonymized') {
+      throw new PolicyError('conflict', `Offer ${id} is accepted; it belongs to its policy or application and is erased with its customer`);
+    }
+    if (o.status === 'open') o = await this.withdrawOffer(id, `Erased: ${reason}`, by);
+    const now = this.d.clock.now();
+    const erasure: OfferErasure = { basis: input.basis, reason, erasedBy: by, erasedAt: now };
+    await this.d.store.eraseOffer(id, erasure, [this.offerEvent('offer.erased', id, now, { market: o.market, basis: input.basis })]).catch(this.translate);
+    return this.getOffer(id);
+  }
+
+  /**
+   * Offers that were not accepted and whose retention has ended (ADR 0047 §6):
+   * `days(market)` days after validUntil, counted to the market's date today.
+   */
+  async offersDueForErasure(markets: '*' | ReadonlySet<string>, days: (market: string) => number): Promise<{ offer: Offer; retainedUntil: ISODate }[]> {
+    const now = this.d.clock.now();
+    const out: { offer: Offer; retainedUntil: ISODate }[] = [];
+    for (const o of await this.d.store.listOffers({ erased: false })) {
+      if (o.status !== 'expired' && o.status !== 'withdrawn') continue;
+      if (markets !== '*' && !markets.has(o.market)) continue;
+      const retainedUntil = addDays(o.validUntil, days(o.market));
+      if (retainedUntil < marketDate(o.market, now)) out.push({ offer: o, retainedUntil });
+    }
+    return out;
+  }
+
   /** A referred application that has not been decided, withdrawn or expired. */
   private async waitingApplication(id: string): Promise<Application> {
     const a = await this.getApplication(id);
@@ -2957,6 +3021,16 @@ export class InMemoryPolicyStore implements PolicyStore {
     return structuredClone({ ...o, ...(end ? { status: end.outcome, end } : {}), ...(link ? { link } : {}) });
   }
 
+  async eraseOffer(offerId: string, erasure: OfferErasure, events: PolicyEvent[]) {
+    const o = this.offers.find((x) => x.id === offerId);
+    if (!o || !this.offerEnds.has(offerId) || o.erasure) throw new PolicyConflictError(`Offer ${offerId} is open or erased already`);
+    const { name: _name, ...animal } = o.animal;
+    o.animal = animal;
+    if (!('partyId' in o.recipient)) o.recipient = { language: o.recipient.language, erased: true };
+    o.erasure = structuredClone(erasure);
+    this.outbox.push(...structuredClone(events));
+  }
+
   async getOffer(id: string) {
     const o = this.offers.find((x) => x.id === id);
     return o ? this.offerView(o) : null;
@@ -2970,7 +3044,8 @@ export class InMemoryPolicyStore implements PolicyStore {
         (!f.market || o.market === f.market) &&
         (!email || ('email' in o.recipient && o.recipient.email.toLowerCase() === email)) &&
         (!f.partyId || offerPartyOf(o) === f.partyId) &&
-        (!f.from || marketDate(o.market, o.createdAt) >= f.from),
+        (!f.from || marketDate(o.market, o.createdAt) >= f.from) &&
+        (f.erased === undefined || (o.erasure !== undefined) === f.erased),
     );
   }
 
