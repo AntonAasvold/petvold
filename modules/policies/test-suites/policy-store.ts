@@ -438,5 +438,41 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       assert.deepEqual((await store.listOffers({ status: 'open' })).map((x) => x.id), ['ofr_2']);
       assert.deepEqual((await store.listOffers({ status: 'withdrawn' })).map((x) => x.id), ['ofr_1']);
     });
+
+    it('an offer is tied to a customer once, and accepted with the policy or application in one transaction, once (ADR 0047, O4)', async (store) => {
+      await store.addOffer(ofr('ofr_1'), []);
+      await store.addOffer(ofr('ofr_2'), []);
+      await store.addOffer(ofr('ofr_3', { recipient: { partyId: 'pty_anna' } }), []);
+      const link = { partyId: 'pty_bo', reason: 'Identified by personal identity number', linkedBy: 'cs', linkedAt: at };
+      await store.linkOffer('ofr_1', link, []);
+      assert.deepEqual((await store.getOffer('ofr_1'))?.link, link);
+      await assert.rejects(store.linkOffer('ofr_1', { ...link, partyId: 'pty_cy' }, []), PolicyConflictError);
+      await assert.rejects(store.linkOffer('ofr_3', link, []), PolicyConflictError, 'a party is the recipient');
+      assert.deepEqual((await store.listOffers({ partyId: 'pty_bo' })).map((x) => x.id), ['ofr_1']);
+
+      // Accepted with a policy: the policy names the offer, and the offer what it became.
+      const t = issued(1);
+      t.policy.offerId = 'ofr_1';
+      const end = { outcome: 'accepted' as const, partyId: 'pty_bo', acceptedAs: { policyId: t.policy.id }, endedBy: 'cs', endedAt: at };
+      await store.issue(t.policy, t.term, t.version, t.transaction, [{ id: 'pev_a1', type: 'offer.accepted', offerId: 'ofr_1', occurredAt: at, data: {} }], { offerEnd: { offerId: 'ofr_1', end } });
+      assert.equal((await store.get(t.policy.id))?.offerId, 'ofr_1');
+      const o1 = (await store.getOffer('ofr_1'))!;
+      assert.deepEqual([o1.status, o1.end, o1.link?.partyId], ['accepted', end, 'pty_bo']);
+      // Twice: nothing is stored.
+      const u = issued(2, { animalId: 'ani_other' });
+      await assert.rejects(store.issue(u.policy, u.term, u.version, u.transaction, [], { offerEnd: { offerId: 'ofr_1', end } }), PolicyConflictError);
+      assert.equal(await store.get(u.policy.id), null);
+
+      // Accepted with an application; the customer is found by the party who accepted.
+      const a = app('app_9', { status: 'referred', offer: { offerId: 'ofr_2', priceHeld: false, differences: ['zone'] } });
+      const byApp = { outcome: 'accepted' as const, partyId: 'pty_cy', acceptedAs: { applicationId: 'app_9' }, endedBy: 'cs', endedAt: at };
+      await store.addApplication(a, [], { offerId: 'ofr_2', end: byApp });
+      assert.deepEqual((await store.getApplication('app_9'))?.offer, { offerId: 'ofr_2', priceHeld: false, differences: ['zone'] });
+      assert.deepEqual((await store.getOffer('ofr_2'))?.end, byApp);
+      assert.deepEqual((await store.listOffers({ partyId: 'pty_cy' })).map((x) => x.id), ['ofr_2']);
+      await assert.rejects(store.addApplication(app('app_10'), [], { offerId: 'ofr_2', end: byApp }), PolicyConflictError);
+      assert.equal(await store.getApplication('app_10'), null);
+      await assert.rejects(store.linkOffer('ofr_2', link, []), PolicyConflictError, 'not open');
+    });
   });
 }

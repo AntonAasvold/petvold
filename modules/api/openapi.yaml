@@ -3286,6 +3286,34 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/offers/{offerId}/party-links:
+    post:
+      tags: [policies]
+      operationId: linkOfferToParty
+      x-permission: offers:write
+      summary: Tie an offer to an identified customer
+      description: |
+        Requires the permission `offers:write`, and `parties:read` too (ADR 0047). For an open offer to someone who was not a customer, once the person is identified, e.g. by personal identity number. Never by the email address alone: two people may share one. The offer then has partyId, shows in GET /v1/offers?partyId=, and only that customer may take it out. 409 when the offer is not open or has a customer already.
+      parameters:
+        - { name: offerId, in: path, required: true, schema: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferPartyRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '201':
+          description: The offer with its customer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/offers/{offerId}/withdrawals:
     post:
       tags: [policies]
@@ -8251,7 +8279,12 @@ components:
         priceOverride: { $ref: '#/components/schemas/PriceOverride' }
         groupId: { type: string, pattern: '^pgr_[A-Za-z0-9]+$', description: A group the policy joins from its start; gives the group discount. }
         campaignCode: { type: string, maxLength: 32 }
-        paymentInterval: { allOf: [{ $ref: '#/components/schemas/PaymentInterval' }], description: "How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the product's default. Another gives 422." }
+        paymentInterval: { allOf: [{ $ref: '#/components/schemas/PaymentInterval' }], description: "How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the offer's, else the product's default. Another gives 422." }
+        offerId:
+          type: string
+          pattern: '^ofr_[A-Za-z0-9]+$'
+          description: |
+            The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once.
 
     NoticeType:
       type: string
@@ -9522,7 +9555,12 @@ components:
         priceOverride: { $ref: '#/components/schemas/PriceOverride' }
         groupId: { type: string, pattern: '^pgr_[A-Za-z0-9]+$', description: A group the policy joins from its start; gives the group discount. }
         campaignCode: { type: string, maxLength: 32 }
-        paymentInterval: { allOf: [{ $ref: '#/components/schemas/PaymentInterval' }], description: "How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the product's default. Another gives 422." }
+        paymentInterval: { allOf: [{ $ref: '#/components/schemas/PaymentInterval' }], description: "How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the offer's, else the product's default. Another gives 422." }
+        offerId:
+          type: string
+          pattern: '^ofr_[A-Za-z0-9]+$'
+          description: |
+            The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once.
         answers:
           type: array
           description: An answer to every question for the animal's species (GET /v1/application-questions).
@@ -9597,6 +9635,7 @@ components:
         groupId: { type: string }
         campaignCode: { type: string }
         paymentInterval: { $ref: '#/components/schemas/PaymentInterval' }
+        offer: { $ref: '#/components/schemas/OfferUse' }
         acceptance: { $ref: '#/components/schemas/Acceptance' }
         premium:
           type: object
@@ -9781,6 +9820,7 @@ components:
             acceptance: { $ref: '#/components/schemas/Acceptance' }
             applicationId: { type: string }
             paymentInterval: { allOf: [{ $ref: '#/components/schemas/PaymentInterval' }], description: 'How often the customer chose to pay (ADR 0040). Omitted: issued before the choice existed.' }
+            offer: { $ref: '#/components/schemas/OfferUse' }
         cancellation:
           type: object
           required: [reason, receivedOn, effectiveDate, refund]
@@ -10109,10 +10149,27 @@ components:
           type: object
           required: [outcome, endedBy, endedAt]
           properties:
-            outcome: { type: string, enum: [expired, withdrawn] }
+            outcome: { type: string, enum: [expired, withdrawn, accepted] }
             reason: { type: string }
+            partyId: { type: string, description: 'accepted: the customer who took it out.' }
+            acceptedAs:
+              type: object
+              description: 'accepted: what it became. An application accepted at once has its policy too.'
+              properties:
+                policyId: { type: string }
+                applicationId: { type: string }
             endedBy: { type: string }
             endedAt: { $ref: '#/components/schemas/DateTime' }
+        link:
+          type: object
+          required: [partyId, reason, linkedBy, linkedAt]
+          description: 'Tied to an identified customer after it was made (POST /v1/offers/{id}/party-links).'
+          properties:
+            partyId: { type: string }
+            reason: { type: string }
+            linkedBy: { type: string }
+            linkedAt: { $ref: '#/components/schemas/DateTime' }
+        partyId: { type: string, description: 'The customer the offer is for: the recipient party, the party it was tied to, or who accepted it. Only that customer may take it out.' }
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
         documents:
@@ -10130,6 +10187,27 @@ components:
           type: string
           enum: [unavailable, failed]
           description: 'Only when the offer was just made: its PDF was not. unavailable: no PDF renderer (PETVOLD_GOTENBERG_URL); failed: the renderer did not answer. Make it with POST /v1/offers/{id}/documents.'
+
+    OfferUse:
+      type: object
+      additionalProperties: false
+      required: [offerId, priceHeld]
+      description: 'How a policy or application used its offer (ADR 0047).'
+      properties:
+        offerId: { type: string }
+        priceHeld: { type: boolean, description: "The offer's premium was used, as a manual price with the offer as its reason." }
+        differences:
+          type: array
+          description: 'Why the price did not hold; the tariff priced it instead.'
+          items: { type: string, enum: [product-version, choices, animal, zone, group] }
+
+    OfferPartyRequest:
+      type: object
+      additionalProperties: false
+      required: [partyId, reason]
+      properties:
+        partyId: { type: string, pattern: '^pty_[A-Za-z0-9]{1,64}$' }
+        reason: { type: string, minLength: 1, maxLength: 500, description: 'How the customer was identified, e.g. by personal identity number on the phone.' }
 
     OfferWithdrawalRequest:
       type: object
@@ -10347,6 +10425,7 @@ components:
         market: { $ref: '#/components/schemas/Market' }
         animalId: { type: string }
         inceptionDate: { $ref: '#/components/schemas/Date', description: The waiting period counts from it. }
+        offerId: { type: string, description: 'The offer it was taken out from (ADR 0047).' }
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
         terms: { type: array, items: { $ref: '#/components/schemas/PolicyTerm' } }

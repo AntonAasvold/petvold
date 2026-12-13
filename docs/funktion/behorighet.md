@@ -60,7 +60,7 @@ En roll som inte finns i inställningarna ger inga rättigheter. Det finns ingen
 | `policies:renew` | Schemalagda körningar: förnyelse, avslut av överlåtelser som inte godkändes i tid, och utgång av ansökningar och offerter | `POST /v1/renewal-runs`, `POST /v1/policy-proposal-expiry-runs`, `POST /v1/application-expiry-runs`, `POST /v1/offer-expiry-runs` |
 | `policies:underwrite` | Besluta om en ansökan i kön för manuell prövning: godkänna, med eller utan förbehåll, eller avslå med skälskod (ADR 0031) | `POST /v1/applications/{id}/decisions` |
 | `offers:read` | Läsa offerter till blivande kunder, med mottagarens namn och e-postadress (ADR 0047) | `GET /v1/offers`, `GET /v1/offers/{id}` |
-| `offers:write` | Göra offerter och dra tillbaka dem (ADR 0047) | `POST /v1/offers`, `POST /v1/offers/{id}/withdrawals` |
+| `offers:write` | Göra offerter, dra tillbaka dem och knyta dem till en kund (ADR 0047). Att knyta kräver också `parties:read`. | `POST /v1/offers`, `POST /v1/offers/{id}/withdrawals`, `POST /v1/offers/{id}/documents`, `POST /v1/offers/{id}/party-links` |
 | `notices:read` | Läsa kundmeddelanden och deras utskick (ADR 0032), och bolagets inställningar för dem. Meddelandena har partens id, inte namn eller adress. | `GET /v1/notices`, `.../{id}`, `GET /v1/settings/notices`, `.../versions` |
 | `notices:deliver` | Rapportera att ett meddelande skickades, med dokumentets id och kontrollsumma, eller att utskicket misslyckades | `POST /v1/notices/{id}/deliveries` |
 | `notices:configure` | Ändra bolagets inställningar för meddelanden: texter, dagar för "snarast" och typer som stängs av | `POST /v1/settings/notices/versions` |

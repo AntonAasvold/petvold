@@ -58,6 +58,7 @@ channels:
       applicationWithdrawn: { $ref: '#/components/messages/applicationWithdrawn' }
       applicationExpired: { $ref: '#/components/messages/applicationExpired' }
       offerCreated: { $ref: '#/components/messages/offerCreated' }
+      offerAccepted: { $ref: '#/components/messages/offerAccepted' }
       offerExpired: { $ref: '#/components/messages/offerExpired' }
       offerWithdrawn: { $ref: '#/components/messages/offerWithdrawn' }
       proposalCreated: { $ref: '#/components/messages/proposalCreated' }
@@ -120,6 +121,7 @@ operations:
       - { $ref: '#/channels/subscription/messages/applicationWithdrawn' }
       - { $ref: '#/channels/subscription/messages/applicationExpired' }
       - { $ref: '#/channels/subscription/messages/offerCreated' }
+      - { $ref: '#/channels/subscription/messages/offerAccepted' }
       - { $ref: '#/channels/subscription/messages/offerExpired' }
       - { $ref: '#/channels/subscription/messages/offerWithdrawn' }
       - { $ref: '#/channels/subscription/messages/proposalCreated' }
@@ -540,6 +542,18 @@ components:
             properties:
               type: { const: petvold.offer.created.v1 }
               data: { $ref: '#/components/schemas/OfferCreatedData' }
+    offerAccepted:
+      name: petvold.offer.accepted.v1
+      title: offer.accepted
+      summary: 'An offer was taken out: a policy or an application was made from it (ADR 0047). Once per offer.'
+      traits: [{ $ref: '#/components/messageTraits/webhook' }]
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: petvold.offer.accepted.v1 }
+              data: { $ref: '#/components/schemas/OfferAcceptedData' }
     offerExpired:
       name: petvold.offer.expired.v1
       title: offer.expired
@@ -1063,6 +1077,7 @@ components:
         premium: { $ref: '#/components/schemas/Money' }
         paymentInterval: { type: string, enum: [year, half-year, quarter, month], description: 'How often the customer chose to pay (ADR 0040).' }
         applicationId: { type: string, pattern: '^app_[A-Za-z0-9]+$' }
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$', description: 'The offer it was taken out from (ADR 0047).' }
         life: { $ref: '#/components/schemas/LifeCover' }
     MandateActivatedData:
       type: object
@@ -1236,6 +1251,16 @@ components:
       properties:
         offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
         validUntil: { $ref: '#/components/schemas/Date' }
+    OfferAcceptedData:
+      type: object
+      additionalProperties: false
+      required: [offerId, partyId, priceHeld]
+      properties:
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$' }
+        partyId: { $ref: '#/components/schemas/PartyId' }
+        policyId: { type: string, pattern: '^pol_[A-Za-z0-9]+$' }
+        applicationId: { type: string, pattern: '^app_[A-Za-z0-9]+$' }
+        priceHeld: { type: boolean, description: "The offer's premium was used; otherwise the tariff priced it." }
     OfferWithdrawnData:
       type: object
       additionalProperties: false

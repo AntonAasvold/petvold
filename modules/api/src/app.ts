@@ -13,7 +13,7 @@ import {
   type ErasureRequest,
   type PartyRecord,
 } from '@petvold/parties';
-import { InMemoryPolicyStore, PolicyError, PolicyService, type Application, type ApplicationStatus, type Offer, type OfferStatus, type PolicyGroup, type PolicyRecord, type Proposal } from '@petvold/policies';
+import { InMemoryPolicyStore, offerPartyOf, PolicyError, PolicyService, type Application, type ApplicationStatus, type Offer, type OfferStatus, type PolicyGroup, type PolicyRecord, type Proposal } from '@petvold/policies';
 import { CommunicationsError, CommunicationsService, InMemoryNoticeSettingsStore, InMemoryNoticeStore, NOTICE_TYPES, type NoticeType, type NoticeView } from '@petvold/communications';
 import { BillingError, BillingService, InMemoryBillingStore, type Recovery } from '@petvold/billing';
 import { InMemoryPaymentsStore, PaymentsError, PaymentsService, ProviderNotificationError } from '@petvold/payments';
@@ -1068,6 +1068,7 @@ export function createApp(d: AppDeps) {
   /** An offer with the PDFs made of it, newest first (ADR 0047). */
   const offerView = async (o: Offer) => ({
     ...o,
+    ...(offerPartyOf(o) ? { partyId: offerPartyOf(o) } : {}),
     documents: (await documents.list({ offerId: o.id })).map((x) => ({ id: x.id, sha256: x.sha256, size: x.size, createdAt: x.createdAt })),
   });
 
@@ -1103,6 +1104,15 @@ export function createApp(d: AppDeps) {
     const r = await readJson(c, 'OfferWithdrawalRequest');
     if (!r.ok) return r.res;
     return idempotent(c, r.body, async () => ({ status: 201, body: await offerView(await policies.withdrawOffer(o.id, r.body.reason, c.get('principal').subject)) }));
+  });
+
+  // An offer tied to an identified customer (ADR 0047). Needs parties:read too: the caller names a party.
+  app.post('/v1/offers/:offerId/party-links', async (c) => {
+    const o = await visibleOffer(c);
+    if (!permissionsOf(c.get('principal').roles, c.get('roles')).has('parties:read')) return problem(c, 403, 'Not permitted', 'Tying an offer to a customer needs parties:read too');
+    const r = await readJson(c, 'OfferPartyRequest');
+    if (!r.ok) return r.res;
+    return idempotent(c, r.body, async () => ({ status: 201, body: await offerView(await policies.linkOffer(o.id, r.body, c.get('principal').subject)) }));
   });
 
   // The offer's PDF made again, e.g. when it could not be made with the offer. Only while the offer holds.

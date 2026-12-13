@@ -103,6 +103,8 @@ export interface Policy {
   animalId: string;
   /** The first day of the first term. The waiting period counts from it. */
   inceptionDate: ISODate;
+  /** The offer it was taken out from (ADR 0047). */
+  offerId?: string;
   createdBy: string;
   createdAt: Timestamp;
 }
@@ -228,7 +230,7 @@ export interface PolicyTransaction {
     premium: { amount: number; currency: string };
   };
   /** How the customer accepted at issue (ADR 0031), and the application it came from. Omitted: issued before ADR 0031. */
-  issue?: { acceptance: Acceptance; applicationId?: string; paymentInterval?: string };
+  issue?: { acceptance: Acceptance; applicationId?: string; paymentInterval?: string; offer?: OfferUse };
   transfer?: {
     fromPartyId: string;
     toPartyId: string;
@@ -383,6 +385,8 @@ export interface Application {
   campaignCode?: string;
   /** How often the customer chose to pay (ADR 0040). */
   paymentInterval?: string;
+  /** The offer it was applied for from (ADR 0047), and whether its price held. */
+  offer?: OfferUse;
   acceptance: Acceptance;
   /** The premium for the term the customer applied at. */
   premium: { amount: number; currency: string };
@@ -405,6 +409,8 @@ export interface IssueExtra {
   application?: Application;
   /** A person's acceptance of a referred application. */
   decision?: { applicationId: string; decision: ApplicationDecision };
+  /** The offer it accepts (ADR 0047): ended as accepted in the same transaction. */
+  offerEnd?: { offerId: string; end: OfferEnd };
 }
 
 export interface ApplicationFilter {
@@ -476,13 +482,19 @@ export interface Offer {
   validUntil: ISODate;
   status: OfferStatus;
   end?: OfferEnd;
+  /** Tied to a customer after it was made (POST /v1/offers/{id}/party-links). */
+  link?: OfferLink;
   createdBy: string;
   createdAt: Timestamp;
 }
 
 export interface OfferEnd {
-  outcome: 'expired' | 'withdrawn';
+  outcome: 'expired' | 'withdrawn' | 'accepted';
   reason?: string;
+  /** accepted: the customer who took it out. */
+  partyId?: string;
+  /** accepted: what it became. An application accepted at once has its policy too. */
+  acceptedAs?: { policyId?: string; applicationId?: string };
   endedBy: string;
   endedAt: Timestamp;
 }
@@ -495,6 +507,27 @@ export interface OfferFilter {
   partyId?: string;
   /** Made on or after this day. */
   from?: ISODate;
+}
+
+/** An offer tied to a customer by a person who identified them (ADR 0047), with the reason. Never changes. */
+export interface OfferLink {
+  partyId: string;
+  reason: string;
+  linkedBy: string;
+  linkedAt: Timestamp;
+}
+
+/** How a policy or application used its offer (ADR 0047): whether the offer's price held, and if not, why. */
+export interface OfferUse {
+  offerId: string;
+  priceHeld: boolean;
+  /** Why the price did not hold: product-version, choices, animal, zone or group. */
+  differences?: string[];
+}
+
+/** The customer an offer is for: the recipient party, the party it was tied to, or who accepted it. */
+export function offerPartyOf(o: Pick<Offer, 'recipient' | 'link' | 'end'>): string | undefined {
+  return 'partyId' in o.recipient ? o.recipient.partyId : (o.link?.partyId ?? o.end?.partyId);
 }
 
 /** The longest an offer may be valid (ADR 0047). */
@@ -551,6 +584,7 @@ export interface PolicyEvent {
     | 'application.withdrawn'
     | 'application.expired'
     | 'offer.created'
+    | 'offer.accepted'
     | 'offer.expired'
     | 'offer.withdrawn';
   /** Omitted for an application that has not led to a policy, and for an offer. */
@@ -588,7 +622,8 @@ export interface PolicyStore {
   /** Stores the decision on a referred application with its events. Throws PolicyConflictError if it is already decided. */
   decideApplication(applicationId: string, decision: ApplicationDecision, events: PolicyEvent[]): Promise<void>;
   /** Stores an application that did not lead to a policy, with its events. */
-  addApplication(a: Application, events: PolicyEvent[]): Promise<void>;
+  /** With offerEnd: the offer it accepts ends as accepted in the same transaction, or PolicyConflictError if it is not open. */
+  addApplication(a: Application, events: PolicyEvent[], offerEnd?: { offerId: string; end: OfferEnd }): Promise<void>;
   getApplication(id: string): Promise<Application | null>;
   /** Oldest first. */
   listApplications(filter: ApplicationFilter): Promise<Application[]>;
@@ -599,6 +634,8 @@ export interface PolicyStore {
   listOffers(filter: OfferFilter): Promise<Offer[]>;
   /** Ends an open offer with its events. Throws PolicyConflictError if it is not open. */
   endOffer(offerId: string, end: OfferEnd, events: PolicyEvent[]): Promise<void>;
+  /** Ties an offer to a customer. PolicyConflictError if it has a customer already. */
+  linkOffer(offerId: string, link: OfferLink, events: PolicyEvent[]): Promise<void>;
   /**
    * Ends `supersede` in system time at tx.requestedAt and adds `add`, all or
    * nothing. Throws PolicyConflictError if any of them is no longer current.
@@ -829,6 +866,12 @@ export interface IssueInput {
   paymentInterval?: string;
   /** How the customer accepted the offer (ADR 0031). */
   acceptance: AcceptanceInput;
+  /**
+   * The offer it is taken out from (ADR 0047). Its premium holds when the offer
+   * is open and the product, the choices, the animal and the zone are the same;
+   * otherwise the tariff prices it. Not with premium.
+   */
+  offerId?: string;
 }
 
 /** An application (ADR 0031): what an issue takes, and the answers to the underwriting questions. */
@@ -2201,6 +2244,7 @@ export class PolicyService implements PolicyPort {
   ): Promise<{ group: PolicyGroup; policies: PolicyRecord[] }> {
     const litter = await this.d.animals.litter?.(litterId);
     if (!litter || litter.market !== input.market) throw new PolicyError('not_found', `Litter ${litterId} does not exist in ${input.market}`);
+    if ((input as IssueInput).offerId !== undefined) throw new PolicyError('validation', 'A litter is not taken out from an offer');
     const chosen = input.animalIds ?? litter.animalIds;
     if (!chosen.length) throw new PolicyError('validation', 'Choose at least one animal');
     const strangers = chosen.filter((id) => !litter.animalIds.includes(id));
@@ -2270,6 +2314,7 @@ export class PolicyService implements PolicyPort {
       ...(input.groupId ? { groupId: input.groupId } : {}),
       ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
       paymentInterval: plan.paymentInterval,
+      ...(plan.offerUse ? { offer: plan.offerUse } : {}),
       acceptance: plan.acceptance,
       premium: { amount: plan.premium.amount, currency: plan.offer.currency },
       status,
@@ -2280,8 +2325,14 @@ export class PolicyService implements PolicyPort {
     };
     const received = this.appEvent('application.received', id, undefined, plan.now, { market: input.market, animalId: input.animalId, productVersion: input.productVersion });
     if (status !== 'accepted') {
+      // The offer is accepted by the application, whatever its outcome: it can be accepted once (ADR 0047).
+      const accepted = plan.offerUse ? this.acceptOffer(plan.offerUse, input.policyholderPartyId, { applicationId: id }, input.market, by, plan.now) : undefined;
       await this.d.store
-        .addApplication(application, [received, this.appEvent(`application.${status}`, id, undefined, plan.now, { outcome: result.outcome, reasons: result.reasons })])
+        .addApplication(
+          application,
+          [received, this.appEvent(`application.${status}`, id, undefined, plan.now, { outcome: result.outcome, reasons: result.reasons }), ...(accepted ? [accepted.event] : [])],
+          accepted?.offerEnd,
+        )
         .catch(this.translate);
       return application;
     }
@@ -2378,6 +2429,7 @@ export class PolicyService implements PolicyPort {
       riders,
       applicationId: id,
       decision: { applicationId: id, decision },
+      ...(a.offer ? { offerId: a.offer.offerId } : {}),
       note: `Accepted by ${by} after manual underwriting (${id}): ${note}`,
       events: [this.appEvent('application.accepted', id, plan.policyId, now, { decidedBy: by, riders: riders.length })],
     });
@@ -2509,6 +2561,26 @@ export class PolicyService implements PolicyPort {
     return this.getOffer(id);
   }
 
+  /**
+   * Ties an open offer to a customer a person has identified, e.g. by personal
+   * identity number (ADR 0047). Never by the email address alone: two people
+   * may share one. The offer then shows on the customer's page, and only that
+   * customer may take it out.
+   */
+  async linkOffer(id: string, input: { partyId: string; reason: string }, by: string): Promise<Offer> {
+    const reason = input.reason?.trim();
+    if (!reason) throw new PolicyError('validation', 'reason is required: how the customer was identified');
+    if (typeof input.partyId !== 'string' || !input.partyId) throw new PolicyError('validation', 'partyId is required');
+    const o = await this.getOffer(id);
+    if (o.status !== 'open') throw new PolicyError('conflict', `Offer ${id} is ${o.status}, not open`);
+    const customer = offerPartyOf(o);
+    if (customer) throw new PolicyError('conflict', `Offer ${id} is for party ${customer} already`);
+    if ((await this.d.parties.marketOf(input.partyId)) !== o.market) throw new PolicyError('validation', `The party ${input.partyId} does not exist in market ${o.market}`);
+    const link: OfferLink = { partyId: input.partyId, reason, linkedBy: by, linkedAt: this.d.clock.now() };
+    await this.d.store.linkOffer(id, link, []).catch(this.translate);
+    return this.getOffer(id);
+  }
+
   /** Ends every open offer whose last day has passed in its market (ADR 0047). */
   async expireOffers(markets: '*' | ReadonlySet<string>, by: string): Promise<Offer[]> {
     const now = this.d.clock.now();
@@ -2615,12 +2687,58 @@ export class PolicyService implements PolicyPort {
       deductibleOption,
       ...(life ? { life } : {}),
     });
-    const premium = this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, offer.currency);
+    const fromOffer = input.offerId === undefined ? undefined : await this.offerToAccept(input, today, animal, pricing, { annualLimit: terms.annualLimit, deductibleOption, life });
+    // The offer's premium, when it holds, as a manual price with the offer as its reason (ADR 0047).
+    const premium = fromOffer?.use.priceHeld
+      ? this.premiumFor(pricing, fromOffer.offer.premium, { reason: `The offer's price (${fromOffer.offer.id})` }, { mayOverridePrice: true }, by, offer.currency)
+      : this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, offer.currency);
     // How often the customer pays (ADR 0040): billing makes the premium plan from it.
     const allowed = offer.paymentIntervals ?? ['year'];
-    const paymentInterval = input.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
+    const paymentInterval = input.paymentInterval ?? fromOffer?.offer.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
     if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
-    return { now, today, animal, offer, endDate, terms, deductibleOption, life, premium, acceptance, paymentInterval, policyId: this.d.ids.next('pol') };
+    return { now, today, animal, offer, endDate, terms, deductibleOption, life, premium, acceptance, paymentInterval, offerUse: fromOffer?.use, policyId: this.d.ids.next('pol') };
+  }
+
+  /**
+   * The offer a new policy or application is taken out from (ADR 0047): open,
+   * in the market, for this customer if it has one, and whether its price
+   * holds. The start date may move within the product's limit.
+   */
+  private async offerToAccept(
+    input: IssueInput,
+    today: ISODate,
+    animal: { species: string; breed?: string; birthDate: ISODate },
+    pricing: TermPricing | null,
+    chosen: { annualLimit: number; deductibleOption: string; life?: LifeTerms | undefined },
+  ): Promise<{ offer: Offer; use: OfferUse }> {
+    if (input.premium !== undefined || input.priceOverride !== undefined) throw new PolicyError('validation', 'Give offerId or premium, not both');
+    const o = await this.d.store.getOffer(input.offerId!);
+    if (!o || o.market !== input.market) throw new PolicyError('validation', `The offer ${input.offerId} does not exist in market ${input.market}`);
+    if (o.status !== 'open') throw new PolicyError('conflict', `Offer ${o.id} is ${o.status}, not open`);
+    if (o.validUntil < today) throw new PolicyError('conflict', `Offer ${o.id} was valid until ${o.validUntil}`);
+    const customer = offerPartyOf(o);
+    if (customer && customer !== input.policyholderPartyId) throw new PolicyError('validation', `Offer ${o.id} is for party ${customer}`);
+    const differences: string[] = [];
+    if (o.productVersion !== input.productVersion) differences.push('product-version');
+    if (
+      o.vetCare.annualLimit !== chosen.annualLimit ||
+      o.deductibleOption !== chosen.deductibleOption ||
+      (o.life?.sum ?? null) !== (chosen.life?.sum ?? null) ||
+      (o.campaignCode ?? null) !== (input.campaignCode ?? null)
+    ) {
+      differences.push('choices');
+    }
+    if (o.animal.species !== animal.species || (o.animal.breed ?? null) !== (animal.breed ?? null) || o.animal.birthDate !== animal.birthDate) differences.push('animal');
+    if (pricing && o.price.facts.zone !== pricing.result.facts.zone) differences.push('zone');
+    if (input.groupId !== undefined) differences.push('group');
+    return { offer: o, use: { offerId: o.id, priceHeld: !differences.length, ...(differences.length ? { differences } : {}) } };
+  }
+
+  /** The offer's end as accepted, and its event, for the transaction that takes it out. */
+  private acceptOffer(use: OfferUse, partyId: string, acceptedAs: { policyId?: string; applicationId?: string }, market: string, by: string, now: Timestamp) {
+    const end: OfferEnd = { outcome: 'accepted', partyId, acceptedAs, endedBy: by, endedAt: now };
+    const event = this.offerEvent('offer.accepted', use.offerId, now, { market, partyId, ...acceptedAs, priceHeld: use.priceHeld });
+    return { offerEnd: { offerId: use.offerId, end }, event };
   }
 
   /** Stores a planned issue: the policy, its first term and version, and the application it came from, in one transaction. */
@@ -2628,11 +2746,16 @@ export class PolicyService implements PolicyPort {
     plan: Awaited<ReturnType<PolicyService['planIssue']>>,
     input: IssueInput,
     by: string,
-    u: { riders: Rider[]; note: string; events: PolicyEvent[]; application?: Application; applicationId?: string; decision?: IssueExtra['decision'] },
+    u: { riders: Rider[]; note: string; events: PolicyEvent[]; application?: Application; applicationId?: string; decision?: IssueExtra['decision']; offerId?: string },
   ): Promise<PolicyRecord> {
     const { now, policyId, offer, endDate, premium } = plan;
     const txId = this.d.ids.next('ptx');
-    const policy: Policy = { id: policyId, market: input.market, animalId: input.animalId, inceptionDate: input.startDate, createdBy: by, createdAt: now };
+    const offerId = plan.offerUse?.offerId ?? u.offerId;
+    const policy: Policy = { id: policyId, market: input.market, animalId: input.animalId, inceptionDate: input.startDate, ...(offerId ? { offerId } : {}), createdBy: by, createdAt: now };
+    // Taken out from an offer now: the offer is accepted in the same transaction.
+    const accepted = plan.offerUse
+      ? this.acceptOffer(plan.offerUse, input.policyholderPartyId, { policyId, ...(u.applicationId ? { applicationId: u.applicationId } : {}) }, input.market, by, now)
+      : undefined;
     const term: Term = {
       policyId,
       termNo: 1,
@@ -2671,7 +2794,12 @@ export class PolicyService implements PolicyPort {
       ],
       requestedBy: by,
       requestedAt: now,
-      issue: { acceptance: plan.acceptance, ...(u.applicationId ? { applicationId: u.applicationId } : {}), paymentInterval: plan.paymentInterval },
+      issue: {
+        acceptance: plan.acceptance,
+        ...(u.applicationId ? { applicationId: u.applicationId } : {}),
+        paymentInterval: plan.paymentInterval,
+        ...(plan.offerUse ? { offer: plan.offerUse } : {}),
+      },
     };
     await this.d.store
       .issue(
@@ -2691,10 +2819,12 @@ export class PolicyService implements PolicyPort {
             premium: { amount: premium.amount, currency: offer.currency },
             paymentInterval: plan.paymentInterval,
             ...(u.applicationId ? { applicationId: u.applicationId } : {}),
+            ...(offerId ? { offerId } : {}),
             ...(plan.life ? { life: lifeEventData(plan.life, offer.currency) } : {}),
           }),
+          ...(accepted ? [accepted.event] : []),
         ],
-        { ...(u.application ? { application: u.application } : {}), ...(u.decision ? { decision: u.decision } : {}) },
+        { ...(u.application ? { application: u.application } : {}), ...(u.decision ? { decision: u.decision } : {}), ...(accepted ? { offerEnd: accepted.offerEnd } : {}) },
       )
       .catch(this.translate);
     if (input.groupId !== undefined) await this.addMember(input.groupId, { policyId, from: input.startDate }, by);
@@ -2756,9 +2886,25 @@ export class InMemoryPolicyStore implements PolicyStore {
   private groups: PolicyGroup[] = [];
   private applications: Application[] = [];
 
-  async addApplication(a: Application, events: PolicyEvent[]) {
+  async addApplication(a: Application, events: PolicyEvent[], offerEnd?: { offerId: string; end: OfferEnd }) {
     if (this.applications.some((x) => x.id === a.id)) throw new PolicyConflictError(`Application ${a.id} exists`);
+    if (offerEnd) this.checkOfferOpen(offerEnd.offerId);
     this.applications.push(structuredClone(a));
+    if (offerEnd) this.offerEnds.set(offerEnd.offerId, structuredClone(offerEnd.end));
+    this.outbox.push(...structuredClone(events));
+  }
+
+  private checkOfferOpen(offerId: string) {
+    if (!this.offers.some((x) => x.id === offerId) || this.offerEnds.has(offerId)) throw new PolicyConflictError(`Offer ${offerId} is not open`);
+  }
+
+  private offerLinks = new Map<string, OfferLink>();
+
+  async linkOffer(offerId: string, link: OfferLink, events: PolicyEvent[]) {
+    const o = this.offers.find((x) => x.id === offerId);
+    if (!o || 'partyId' in o.recipient || this.offerLinks.has(offerId)) throw new PolicyConflictError(`Offer ${offerId} has a customer already`);
+    this.checkOfferOpen(offerId);
+    this.offerLinks.set(offerId, structuredClone(link));
     this.outbox.push(...structuredClone(events));
   }
 
@@ -2807,7 +2953,8 @@ export class InMemoryPolicyStore implements PolicyStore {
 
   private offerView(o: Offer): Offer {
     const end = this.offerEnds.get(o.id);
-    return structuredClone(end ? { ...o, status: end.outcome, end } : o);
+    const link = this.offerLinks.get(o.id);
+    return structuredClone({ ...o, ...(end ? { status: end.outcome, end } : {}), ...(link ? { link } : {}) });
   }
 
   async getOffer(id: string) {
@@ -2822,7 +2969,7 @@ export class InMemoryPolicyStore implements PolicyStore {
         (!f.status || o.status === f.status) &&
         (!f.market || o.market === f.market) &&
         (!email || ('email' in o.recipient && o.recipient.email.toLowerCase() === email)) &&
-        (!f.partyId || ('partyId' in o.recipient && o.recipient.partyId === f.partyId)) &&
+        (!f.partyId || offerPartyOf(o) === f.partyId) &&
         (!f.from || marketDate(o.market, o.createdAt) >= f.from),
     );
   }
@@ -2972,8 +3119,9 @@ export class InMemoryPolicyStore implements PolicyStore {
     for (const e of this.outbox) if (ids.includes(e.id)) e.publishedAt = at;
   }
 
-  async issue(policy: Policy, term: Term, version: PolicyVersion, tx: PolicyTransaction, events: PolicyEvent[], { application, decision }: IssueExtra = {}) {
+  async issue(policy: Policy, term: Term, version: PolicyVersion, tx: PolicyTransaction, events: PolicyEvent[], { application, decision, offerEnd }: IssueExtra = {}) {
     if (this.policies.some((p) => p.id === policy.id)) throw new PolicyConflictError(`Policy ${policy.id} exists`);
+    if (offerEnd) this.checkOfferOpen(offerEnd.offerId);
     if (application && this.applications.some((x) => x.id === application.id)) throw new PolicyConflictError(`Application ${application.id} exists`);
     if (decision) this.checkDecidable(decision.applicationId);
     const others = new Set(this.policies.filter((p) => p.animalId === policy.animalId).map((p) => p.id));
@@ -2988,6 +3136,7 @@ export class InMemoryPolicyStore implements PolicyStore {
     this.outbox.push(...structuredClone(events));
     if (application) this.applications.push(structuredClone(application));
     if (decision) this.applicationDecisions.set(decision.applicationId, structuredClone(decision.decision));
+    if (offerEnd) this.offerEnds.set(offerEnd.offerId, structuredClone(offerEnd.end));
   }
 }
 

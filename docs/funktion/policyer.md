@@ -25,6 +25,8 @@ Därför går det alltid att svara på vad som gällde en viss dag, och vad som 
 
 `POST /v1/policies` med djur, försäkringstagare, produktversion, startdag, val, premie och kundens godkännande (`acceptance`).
 
+Med `offerId` tecknas policyn från en offert, till offertens premie om villkoren stämmer (se [Offerter](offerter.md#teckna-från-offerten)).
+
 En produkt med teckningsregler (`underwritingSeries`) tecknas inte så. Den kräver en ansökan med svar på hälsofrågorna, `POST /v1/applications`, och `POST /v1/policies` svarar `422`. Se [Teckning](teckning.md#ansökan).
 
 Petvold kontrollerar att:

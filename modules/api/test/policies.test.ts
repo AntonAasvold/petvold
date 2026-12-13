@@ -588,3 +588,42 @@ test('a whole litter at once: one policy per pup for the breeder, in a litter gr
   assert.equal((await call('POST', `/v1/litters/${litter.id}/policies`, 'seller', { ...body, animalIds: ['ani_rex'] })).status, 422, 'not in the litter');
   assert.equal((await call('POST', '/v1/litters/lit_nope/policies', 'seller', body)).status, 404);
 });
+
+test('a policy is taken out from an offer at its price, and an offer is tied to an identified customer (ADR 0047, O4)', async () => {
+  const call = await setup();
+  const offerBody = {
+    market: 'SE',
+    productVersion: 'SE-HUND@1',
+    startDate: '2026-12-01',
+    vetCare: { annualLimit: 3_000_000 },
+    animal: { species: 'dog', birthDate: '2024-03-01', name: 'Rex' },
+    postalCode: '90000',
+    recipient: { name: 'Eva Ek', email: 'eva@example.test' },
+    requestedVia: 'phone',
+  };
+  const o1 = (await call('POST', '/v1/offers', 'seller', offerBody)).body;
+  const o2 = (await call('POST', '/v1/offers', 'seller', offerBody)).body;
+
+  const p = await call('POST', '/v1/policies', 'seller', { ...issueBody, offerId: o1.id });
+  assert.equal(p.status, 201, JSON.stringify(p.body));
+  assert.ok(validatorFor('PolicyRecord')(structuredClone(p.body)), JSON.stringify(validatorFor('PolicyRecord').errors));
+  assert.deepEqual([p.body.offerId, p.body.terms[0].premium], [o1.id, o1.premium.amount]);
+  const history = (await call('GET', `/v1/policies/${p.body.id}/history`, 'seller')).body;
+  assert.deepEqual(history.transactions[0].issue.offer, { offerId: o1.id, priceHeld: true });
+  const accepted = (await call('GET', `/v1/offers/${o1.id}`, 'seller')).body;
+  assert.ok(validatorFor('Offer')(structuredClone(accepted)), JSON.stringify(validatorFor('Offer').errors));
+  assert.deepEqual([accepted.status, accepted.partyId, accepted.end.acceptedAs], ['accepted', 'pty_anna', { policyId: p.body.id }]);
+  assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_lo', offerId: o1.id })).status, 409);
+  assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, offerId: o2.id, premium: { amount: 1, currency: 'SEK' } })).status, 422);
+
+  // Tied to Bo once he is identified: then only Bo may take it out.
+  assert.equal((await call('POST', `/v1/offers/${o2.id}/party-links`, 'seller', { partyId: 'pty_bo' })).status, 422);
+  const linked = await call('POST', `/v1/offers/${o2.id}/party-links`, 'seller', { partyId: 'pty_bo', reason: 'Identified by personal identity number' });
+  assert.equal(linked.status, 201, JSON.stringify(linked.body));
+  assert.ok(validatorFor('Offer')(structuredClone(linked.body)), JSON.stringify(validatorFor('Offer').errors));
+  assert.deepEqual([linked.body.partyId, linked.body.link.reason], ['pty_bo', 'Identified by personal identity number']);
+  assert.equal((await call('POST', `/v1/offers/${o2.id}/party-links`, 'seller', { partyId: 'pty_anna', reason: 'Again' })).status, 409);
+  assert.deepEqual((await call('GET', '/v1/offers?partyId=pty_bo', 'seller')).body.items.map((o: any) => o.id), [o2.id]);
+  assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_lo', offerId: o2.id })).status, 422);
+  assert.equal((await call('POST', `/v1/offers/${o2.id}/party-links`, 'sellerDe', { partyId: 'pty_bo', reason: 'x' })).status, 404);
+});
