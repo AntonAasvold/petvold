@@ -69,7 +69,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'accounting.day_closed': { source: 'accounting', subject: 'day', fields: ['verificationCount', 'totals', 'chartVersion', 'unmapped', 'csvSha256'] },
   // A run failed (ADR 0037), for the insurer's operations to alert on. The error stays inside Petvold.
   'job.failed': { source: 'scheduling', subject: 'runId', fields: ['job', 'trigger', 'startedAt'] },
-  'policy.issued': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'animalId', 'policyholderPartyId', 'productVersion', 'startDate', 'endDate', 'premium', 'paymentInterval', 'applicationId', 'life'] },
+  'policy.issued': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'animalId', 'policyholderPartyId', 'productVersion', 'startDate', 'endDate', 'premium', 'paymentInterval', 'applicationId', 'offerId', 'life'] },
   'policy.changed': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'termNo', 'changeNo', 'from', 'premiumAdjustment', 'currency', 'life'] },
   'policy.renewed': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'termNo', 'startDate', 'endDate', 'productVersion', 'premium', 'life'] },
   'policy.transferred': { source: 'policies', subject: 'policyId', fields: ['transactionId', 'fromPartyId', 'toPartyId', 'from', 'premium'] },
@@ -83,6 +83,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   'application.expired': { source: 'policies', subject: 'applicationId', fields: ['deadline'] },
   // No name or email address: those stay in the offer (ADR 0047).
   'offer.created': { source: 'policies', subject: 'offerId', fields: ['productVersion', 'validUntil', 'premium', 'currency', 'partyId'] },
+  'offer.accepted': { source: 'policies', subject: 'offerId', fields: ['partyId', 'policyId', 'applicationId', 'priceHeld'] },
   'offer.expired': { source: 'policies', subject: 'offerId', fields: ['validUntil'] },
   'offer.withdrawn': { source: 'policies', subject: 'offerId', fields: ['reason'] },
   'proposal.created': { source: 'policies', subject: 'policyId', fields: ['proposalId', 'kind', 'fromPartyId', 'toPartyId', 'from', 'deadline', 'deceasedOn'] },

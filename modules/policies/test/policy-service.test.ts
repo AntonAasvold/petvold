@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, effectiveTerms, lifeTermsFor, type AcceptedDocument, type ApplicationInput, type IssueInput, type ProductOffer } from '../src/index.ts';
+import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, effectiveTerms, lifeTermsFor, offerPartyOf, type AcceptedDocument, type ApplicationInput, type IssueInput, type OfferInput, type ProductOffer } from '../src/index.ts';
 import { underwrite } from '@petvold/underwriting-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { TARIFF } from '@petvold/pricing-core/fixtures';
@@ -1129,4 +1129,107 @@ test('the unbroken cover: renewals and changes do not break it, a cancellation d
   await s.cancel(p.id, { reason: 'need-ceased', receivedOn: '2027-05-01', effectiveDate: '2027-04-28', note: 'The dog has died.' }, by);
   assert.equal(await s.coverStart(p.id, '2027-06-01'), null, 'cancelled');
   assert.equal(await s.coverStart(p.id, '2027-04-20'), '2026-04-01');
+});
+
+test("a policy or application taken out from an offer gets the offer's price when it holds, and accepts the offer once (ADR 0047, O4)", async () => {
+  let now = '2026-03-20T10:00:00.000Z';
+  let n = 0;
+  const store = new InMemoryPolicyStore();
+  const terms = (c: { annualLimit?: number; deductible?: string }) => ({ ...vetCare, annualLimit: c.annualLimit ?? 6_000_000, deductibleOption: c.deductible ?? 'standard' });
+  const products: Record<string, ReturnType<typeof offer>> = {
+    'SE-HUND@1': offer({ tariffSeries: 'SE-HUND-TARIFF', vetCareTermsFor: terms }),
+    'SE-UW@1': offer({ tariffSeries: 'SE-HUND-TARIFF', underwritingSeries: 'SE-UW', vetCareTermsFor: terms }),
+  };
+  const animals: Record<string, { market: string; species: string; breed?: string; birthDate: string }> = {
+    ani_rex: { market: 'SE', species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-04-15' },
+    ani_twin: { market: 'SE', species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-04-15' },
+    ani_young: { market: 'SE', species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2024-03-01' },
+  };
+  const postal: Record<string, string> = { pty_anna: '11122', pty_bo: '41122' };
+  const s = new PolicyService({
+    store,
+    products: { offer: async (pv) => products[pv] ?? null, versionOnSale: async () => null },
+    animals: { get: async (id) => animals[id] ?? null },
+    parties: { marketOf: async (id) => (postal[id] ? 'SE' : null), postalCodeOf: async (id) => postal[id] ?? null },
+    tariffs: { tariffInForce: async (series) => ({ content: TARIFF, ref: { series, version: 1, checksum: 'c' } }) },
+    underwriting: { underwritingInForce: async () => ({ content: UNDERWRITING, ref: { series: 'SE-UW', version: 1, checksum: 'u' } }) },
+    clock: { now: () => now },
+    ids: { next: (p) => `${p}_${++n}` },
+  });
+  const make = (o: Partial<OfferInput> = {}) =>
+    s.createOffer(
+      {
+        market: 'SE',
+        productVersion: 'SE-HUND@1',
+        startDate: '2026-04-01',
+        animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2019-04-15' },
+        postalCode: '11122',
+        recipient: { name: 'Eva Ek', email: 'eva@example.test' },
+        requestedVia: 'phone',
+        ...o,
+      },
+      'cs',
+    );
+  const taking = (offerId: string, o: Partial<IssueInput> = {}): IssueInput => {
+    const { premium: _none, ...rest } = input({ animalId: 'ani_rex', productVersion: 'SE-HUND@1', startDate: '2026-04-20', acceptance: { channel: 'phone', acceptedAt: '2026-03-25T09:00:00.000Z' }, offerId, ...o });
+    return rest;
+  };
+
+  // The price holds: the start moved past the dog's 7th birthday, so the tariff now asks more, but the offer's price is used.
+  const o1 = await make();
+  now = '2026-03-25T10:00:00.000Z';
+  const p = await s.issue(taking(o1.id), 'cs');
+  const term = p.terms[0]!;
+  assert.equal(p.offerId, o1.id);
+  assert.equal(term.premium, o1.premium.amount);
+  assert.ok(term.pricing!.override!.computedPremium > o1.premium.amount, 'the tariff gives more at seven years');
+  assert.equal(term.pricing!.override!.reason, `The offer's price (${o1.id})`);
+  assert.deepEqual((await s.transactions(p.id))[0]!.issue!.offer, { offerId: o1.id, priceHeld: true });
+  const accepted = await s.getOffer(o1.id);
+  assert.deepEqual([accepted.status, accepted.end?.partyId, accepted.end?.acceptedAs], ['accepted', 'pty_anna', { policyId: p.id }]);
+  assert.deepEqual((await s.listOffers({ partyId: 'pty_anna' })).map((x) => x.id), [o1.id]);
+  const events = await store.pendingEvents(20);
+  const acc = events.find((e) => e.type === 'offer.accepted')!;
+  assert.deepEqual([acc.offerId, acc.data.partyId, acc.data.policyId, acc.data.priceHeld], [o1.id, 'pty_anna', p.id, true]);
+  assert.equal(events.find((e) => e.type === 'policy.issued')!.data.offerId, o1.id);
+  // Once.
+  await rejects(s.issue(taking(o1.id, { animalId: 'ani_young' }), 'cs'), 'conflict', /accepted, not open/);
+
+  // Another zone: the tariff prices it, and the transaction says why.
+  const o2 = await make();
+  const elsewhere = await s.issue(taking(o2.id, { policyholderPartyId: 'pty_bo', animalId: 'ani_twin', startDate: '2026-04-01' }), 'cs');
+  assert.deepEqual((await s.transactions(elsewhere.id))[0]!.issue!.offer, { offerId: o2.id, priceHeld: false, differences: ['zone'] });
+  assert.equal(elsewhere.terms[0]!.pricing!.override, undefined);
+  assert.notEqual(elsewhere.terms[0]!.premium, o2.premium.amount);
+  await rejects(s.issue({ ...taking('ofr_none'), premium: { amount: 1, currency: 'SEK' } }, 'cs'), 'validation', /offerId or premium/);
+  await rejects(s.issue(taking('ofr_none'), 'cs'), 'validation', /does not exist/);
+
+  // An offer to a customer, or tied to one, is that customer's only.
+  const toAnna = await make({ recipient: { partyId: 'pty_anna' }, postalCode: undefined });
+  await rejects(s.issue(taking(toAnna.id, { policyholderPartyId: 'pty_bo', animalId: 'ani_young' }), 'cs'), 'validation', /is for party pty_anna/);
+  const o3 = await make();
+  await rejects(s.linkOffer(o3.id, { partyId: 'pty_bo', reason: ' ' }, 'cs'), 'validation', /reason/);
+  await rejects(s.linkOffer(o3.id, { partyId: 'pty_none', reason: 'Identified by personal identity number' }, 'cs'), 'validation', /does not exist/);
+  const linked = await s.linkOffer(o3.id, { partyId: 'pty_bo', reason: 'Identified by personal identity number' }, 'cs');
+  assert.deepEqual([linked.link?.partyId, linked.link?.linkedBy, offerPartyOf(linked)], ['pty_bo', 'cs', 'pty_bo']);
+  await rejects(s.linkOffer(o3.id, { partyId: 'pty_anna', reason: 'Again' }, 'cs'), 'conflict', /pty_bo already/);
+  await rejects(s.linkOffer(toAnna.id, { partyId: 'pty_bo', reason: 'Identified' }, 'cs'), 'conflict', /pty_anna already/);
+  assert.deepEqual((await s.listOffers({ partyId: 'pty_bo' })).map((x) => x.id), [o2.id, o3.id], 'the one taken out and the one tied');
+  await rejects(s.issue(taking(o3.id, { animalId: 'ani_young' }), 'cs'), 'validation', /is for party pty_bo/);
+
+  // An application keeps the offer's price, and accepts the offer whatever the outcome; the policy a person issues later names it.
+  const o4 = await make({ productVersion: 'SE-UW@1', animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2024-03-01' } });
+  const a = await s.apply(
+    { ...taking(o4.id, { animalId: 'ani_young', productVersion: 'SE-UW@1', startDate: '2026-04-01' }), answers: [no('previous-illness'), { question: 'ongoing-symptoms', value: true }, no('lameness')] },
+    'cs',
+  );
+  assert.deepEqual([a.status, a.premium.amount, a.offer], ['referred', o4.premium.amount, { offerId: o4.id, priceHeld: true }]);
+  assert.deepEqual((await s.getOffer(o4.id)).end?.acceptedAs, { applicationId: a.id });
+  const decided = await s.decideApplication(a.id, { outcome: 'accept', note: 'The vet says it has passed' }, 'uw');
+  assert.equal((await s.get(decided.policyId!)).offerId, o4.id);
+
+  // After the last day the offer cannot be taken out.
+  const late = await make({ startDate: '2026-05-01' });
+  now = '2026-04-30T10:00:00.000Z';
+  await rejects(s.issue(taking(late.id, { animalId: 'ani_young', startDate: '2026-05-01' }), 'cs'), 'conflict', /valid until 2026-04-24/);
 });

@@ -20,6 +20,7 @@ import {
   type Offer,
   type OfferEnd,
   type OfferFilter,
+  type OfferLink,
   type ISODate,
   type Policy,
   type PolicyEvent,
@@ -46,7 +47,7 @@ export class PostgresPolicyStore implements PolicyStore {
 
   async get(id: string): Promise<PolicyRecord | null> {
     const { rows } = await this.pool.query(
-      `select policy_id, market, animal_id, inception_date::text as inception_date, created_by, created_at from policies.policy where policy_id = $1`,
+      `select policy_id, market, animal_id, inception_date::text as inception_date, offer_id, created_by, created_at from policies.policy where policy_id = $1`,
       [id],
     );
     const p = rows[0];
@@ -67,6 +68,7 @@ export class PostgresPolicyStore implements PolicyStore {
       market: p.market,
       animalId: p.animal_id,
       inceptionDate: p.inception_date,
+      ...(p.offer_id ? { offerId: p.offer_id } : {}),
       createdBy: p.created_by,
       createdAt: iso(p.created_at),
       terms: terms.rows.map(toTerm).map((t) => {
@@ -324,8 +326,9 @@ export class PostgresPolicyStore implements PolicyStore {
     await this.pool.query(`update policies.outbox set published_at = $2 where event_id = any($1) and published_at is null`, [ids, at]);
   }
 
-  async addApplication(a: Application, events: PolicyEvent[]): Promise<void> {
+  async addApplication(a: Application, events: PolicyEvent[], offerEnd?: { offerId: string; end: OfferEnd }): Promise<void> {
     await this.tx(async (db) => {
+      if (offerEnd) await insertOfferEnd(db, offerEnd.offerId, offerEnd.end);
       await insertApplication(db, a);
       await insertEvents(db, events);
     }, a.id);
@@ -393,7 +396,7 @@ export class PostgresPolicyStore implements PolicyStore {
   async listOffers(f: OfferFilter): Promise<Offer[]> {
     const { rows } = await this.pool.query(
       `${OFFERS} where ($1::text is null or coalesce(e.outcome, 'open') = $1) and ($2::text is null or o.market = $2)
-         and ($3::text is null or lower(o.recipient_email) = lower($3)) and ($4::text is null or o.party_id = $4)
+         and ($3::text is null or lower(o.recipient_email) = lower($3)) and ($4::text is null or coalesce(o.party_id, l.party_id, e.party_id) = $4)
          and ($5::date is null or (o.created_at at time zone 'UTC')::date >= $5::date - 1)
        order by o.created_at, o.offer_id`,
       [f.status ?? null, f.market ?? null, f.email ?? null, f.partyId ?? null, f.from ?? null],
@@ -404,15 +407,26 @@ export class PostgresPolicyStore implements PolicyStore {
 
   async endOffer(offerId: string, end: OfferEnd, events: PolicyEvent[]): Promise<void> {
     await this.tx(async (db) => {
-      // Two ends at once: the primary key lets one win, and the other gets a unique violation (a conflict).
-      const { rows } = await db.query(`select 1 from policies.offer o left join policies.offer_end e using (offer_id) where o.offer_id = $1 and e.offer_id is null`, [offerId]);
-      if (!rows[0]) throw new PolicyConflictError(`Offer ${offerId} is not open`);
-      await db.query(`insert into policies.offer_end (offer_id, outcome, reason, ended_by, ended_at) values ($1, $2, $3, $4, $5)`, [
+      await insertOfferEnd(db, offerId, end);
+      await insertEvents(db, events);
+    }, offerId);
+  }
+
+  async linkOffer(offerId: string, link: OfferLink, events: PolicyEvent[]): Promise<void> {
+    await this.tx(async (db) => {
+      // Two links at once: the primary key lets one win, and the other gets a unique violation (a conflict).
+      const { rows } = await db.query(
+        `select 1 from policies.offer o left join policies.offer_end e using (offer_id) left join policies.offer_link l using (offer_id)
+         where o.offer_id = $1 and e.offer_id is null and l.offer_id is null and o.party_id is null`,
+        [offerId],
+      );
+      if (!rows[0]) throw new PolicyConflictError(`Offer ${offerId} is not open or has a customer already`);
+      await db.query(`insert into policies.offer_link (offer_id, party_id, reason, linked_by, linked_at) values ($1, $2, $3, $4, $5)`, [
         offerId,
-        end.outcome,
-        end.reason ?? null,
-        end.endedBy,
-        end.endedAt,
+        link.partyId,
+        link.reason,
+        link.linkedBy,
+        link.linkedAt,
       ]);
       await insertEvents(db, events);
     }, offerId);
@@ -425,13 +439,15 @@ export class PostgresPolicyStore implements PolicyStore {
     }, applicationId);
   }
 
-  async issue(p: Policy, t: Term, v: PolicyVersion, tx: PolicyTransaction, events: PolicyEvent[], { application, decision }: IssueExtra = {}): Promise<void> {
+  async issue(p: Policy, t: Term, v: PolicyVersion, tx: PolicyTransaction, events: PolicyEvent[], { application, decision, offerEnd }: IssueExtra = {}): Promise<void> {
     await this.tx(async (db) => {
-      await db.query(`insert into policies.policy (policy_id, market, animal_id, inception_date, created_by, created_at) values ($1, $2, $3, $4, $5, $6)`, [
+      if (offerEnd) await insertOfferEnd(db, offerEnd.offerId, offerEnd.end);
+      await db.query(`insert into policies.policy (policy_id, market, animal_id, inception_date, offer_id, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7)`, [
         p.id,
         p.market,
         p.animalId,
         p.inceptionDate,
+        p.offerId ?? null,
         p.createdBy,
         p.createdAt,
       ]);
@@ -584,8 +600,19 @@ const iso = (d: Date | string) => new Date(d).toISOString();
 
 const OFFERS = `select o.offer_id, o.market, o.product_version, o.start_date::text as start_date, o.end_date::text as end_date, o.choices, o.animal,
   o.price, o.premium, o.currency, o.party_id, o.recipient_name, o.recipient_email, o.language, o.requested_via, o.valid_until::text as valid_until,
-  o.created_by, o.created_at, e.outcome, e.reason, e.ended_by, e.ended_at
-  from policies.offer o left join policies.offer_end e using (offer_id)`;
+  o.created_by, o.created_at, e.outcome, e.reason, e.ended_by, e.ended_at, e.party_id as end_party_id, e.policy_id as end_policy_id,
+  e.application_id as end_application_id, l.party_id as link_party_id, l.reason as link_reason, l.linked_by, l.linked_at
+  from policies.offer o left join policies.offer_end e using (offer_id) left join policies.offer_link l using (offer_id)`;
+
+/** An offer's end, once: PolicyConflictError if it has ended already. Two ends at once: the primary key lets one win. */
+async function insertOfferEnd(db: pg.PoolClient, offerId: string, end: OfferEnd) {
+  const { rows } = await db.query(`select 1 from policies.offer o left join policies.offer_end e using (offer_id) where o.offer_id = $1 and e.offer_id is null`, [offerId]);
+  if (!rows[0]) throw new PolicyConflictError(`Offer ${offerId} is not open`);
+  await db.query(
+    `insert into policies.offer_end (offer_id, outcome, reason, party_id, policy_id, application_id, ended_by, ended_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [offerId, end.outcome, end.reason ?? null, end.partyId ?? null, end.acceptedAs?.policyId ?? null, end.acceptedAs?.applicationId ?? null, end.endedBy, end.endedAt],
+  );
+}
 
 function toOffer(r: Record<string, any>): Offer {
   const { hasUnderwriting, ...choices } = r.choices;
@@ -606,7 +633,19 @@ function toOffer(r: Record<string, any>): Offer {
     status: r.outcome ?? 'open',
     ...(r.outcome === null
       ? {}
-      : { end: { outcome: r.outcome, ...(r.reason === null ? {} : { reason: r.reason }), endedBy: r.ended_by, endedAt: iso(r.ended_at) } }),
+      : {
+          end: {
+            outcome: r.outcome,
+            ...(r.reason === null ? {} : { reason: r.reason }),
+            ...(r.end_party_id === null ? {} : { partyId: r.end_party_id }),
+            ...(r.end_policy_id === null && r.end_application_id === null
+              ? {}
+              : { acceptedAs: { ...(r.end_policy_id === null ? {} : { policyId: r.end_policy_id }), ...(r.end_application_id === null ? {} : { applicationId: r.end_application_id }) } }),
+            endedBy: r.ended_by,
+            endedAt: iso(r.ended_at),
+          },
+        }),
+    ...(r.link_party_id === null ? {} : { link: { partyId: r.link_party_id, reason: r.link_reason, linkedBy: r.linked_by, linkedAt: iso(r.linked_at) } }),
     createdBy: r.created_by,
     createdAt: iso(r.created_at),
   };
@@ -636,6 +675,7 @@ async function insertApplication(db: pg.PoolClient, a: Application) {
     ...(a.groupId ? { groupId: a.groupId } : {}),
     ...(a.campaignCode ? { campaignCode: a.campaignCode } : {}),
     ...(a.paymentInterval ? { paymentInterval: a.paymentInterval } : {}),
+    ...(a.offer ? { offer: a.offer } : {}),
   };
   await db.query(
     `insert into policies.application (application_id, market, animal_id, policyholder_party_id, product_version, start_date, choices, acceptance,

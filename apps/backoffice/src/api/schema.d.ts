@@ -2205,6 +2205,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/offers/{offerId}/party-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tie an offer to an identified customer
+         * @description Requires the permission `offers:write`, and `parties:read` too (ADR 0047). For an open offer to someone who was not a customer, once the person is identified, e.g. by personal identity number. Never by the email address alone: two people may share one. The offer then has partyId, shows in GET /v1/offers?partyId=, and only that customer may take it out. 409 when the offer is not open or has a customer already.
+         */
+        post: operations["linkOfferToParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/offers/{offerId}/withdrawals": {
         parameters: {
             query?: never;
@@ -5676,8 +5696,10 @@ export interface components {
             /** @description A group the policy joins from its start; gives the group discount. */
             groupId?: string;
             campaignCode?: string;
-            /** @description How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the product's default. Another gives 422. */
+            /** @description How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the offer's, else the product's default. Another gives 422. */
             paymentInterval?: components["schemas"]["PaymentInterval"];
+            /** @description The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once. */
+            offerId?: string;
         };
         /**
          * @description - policy-confirmation: the written confirmation after issue (SE: FAL 2 kap. 4 §), schema policy-confirmation.v1
@@ -6816,8 +6838,10 @@ export interface components {
             /** @description A group the policy joins from its start; gives the group discount. */
             groupId?: string;
             campaignCode?: string;
-            /** @description How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the product's default. Another gives 422. */
+            /** @description How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the offer's, else the product's default. Another gives 422. */
             paymentInterval?: components["schemas"]["PaymentInterval"];
+            /** @description The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once. */
+            offerId?: string;
             /** @description An answer to every question for the animal's species (GET /v1/application-questions). */
             answers: components["schemas"]["UnderwritingAnswer"][];
         };
@@ -6874,6 +6898,7 @@ export interface components {
             groupId?: string;
             campaignCode?: string;
             paymentInterval?: components["schemas"]["PaymentInterval"];
+            offer?: components["schemas"]["OfferUse"];
             acceptance: components["schemas"]["Acceptance"];
             /** @description The premium for the term the customer applied at. */
             premium: {
@@ -7041,6 +7066,7 @@ export interface components {
                 applicationId?: string;
                 /** @description How often the customer chose to pay (ADR 0040). Omitted: issued before the choice existed. */
                 paymentInterval?: components["schemas"]["PaymentInterval"];
+                offer?: components["schemas"]["OfferUse"];
             };
             cancellation?: {
                 reason: components["schemas"]["CancellationReason"];
@@ -7310,11 +7336,27 @@ export interface components {
             status: "open" | "accepted" | "expired" | "withdrawn";
             end?: {
                 /** @enum {string} */
-                outcome: "expired" | "withdrawn";
+                outcome: "expired" | "withdrawn" | "accepted";
                 reason?: string;
+                /** @description accepted: the customer who took it out. */
+                partyId?: string;
+                /** @description accepted: what it became. An application accepted at once has its policy too. */
+                acceptedAs?: {
+                    policyId?: string;
+                    applicationId?: string;
+                };
                 endedBy: string;
                 endedAt: components["schemas"]["DateTime"];
             };
+            /** @description Tied to an identified customer after it was made (POST /v1/offers/{id}/party-links). */
+            link?: {
+                partyId: string;
+                reason: string;
+                linkedBy: string;
+                linkedAt: components["schemas"]["DateTime"];
+            };
+            /** @description The customer the offer is for: the recipient party, the party it was tied to, or who accepted it. Only that customer may take it out. */
+            partyId?: string;
             createdBy: string;
             createdAt: components["schemas"]["DateTime"];
             /** @description The PDFs made of the offer, newest first (ADR 0047). Not in the list of offers. Open one with POST /v1/documents/{id}/links. */
@@ -7329,6 +7371,19 @@ export interface components {
              * @enum {string}
              */
             pdfProblem?: "unavailable" | "failed";
+        };
+        /** @description How a policy or application used its offer (ADR 0047). */
+        OfferUse: {
+            offerId: string;
+            /** @description The offer's premium was used, as a manual price with the offer as its reason. */
+            priceHeld: boolean;
+            /** @description Why the price did not hold; the tariff priced it instead. */
+            differences?: ("product-version" | "choices" | "animal" | "zone" | "group")[];
+        };
+        OfferPartyRequest: {
+            partyId: string;
+            /** @description How the customer was identified, e.g. by personal identity number on the phone. */
+            reason: string;
         };
         OfferWithdrawalRequest: {
             reason: string;
@@ -7483,6 +7538,8 @@ export interface components {
             animalId: string;
             /** @description The waiting period counts from it. */
             inceptionDate: components["schemas"]["Date"];
+            /** @description The offer it was taken out from (ADR 0047). */
+            offerId?: string;
             createdBy: string;
             createdAt: components["schemas"]["DateTime"];
             terms: components["schemas"]["PolicyTerm"][];
@@ -11479,6 +11536,39 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    linkOfferToParty: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferPartyRequest"];
+            };
+        };
+        responses: {
+            /** @description The offer with its customer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     withdrawOffer: {

@@ -2,7 +2,7 @@
 
 En offert är ett skriftligt erbjudande till någon som ännu inte är kund: en produkt med valda villkor och ett pris som gäller en tid. Beslutet bakom finns i ADR 0047.
 
-*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2) och mejlet som ett meddelande (O3). Teckna från offert, gallringen och back office kommer i O4–O6 (se [färdplanen](../roadmap.md)).
+*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2) mejlet som ett meddelande (O3) och att teckna från offerten (O4). Gallringen och back office kommer i O5 och O6 (se [färdplanen](../roadmap.md)).
 
 ## Vad en offert innehåller
 
@@ -37,6 +37,8 @@ Den sätts i produktversionen som de andra inställningarna under `policy` (se [
 | `GET /v1/offers?status=&email=&partyId=&from=&market=` | `offers:read` | Offerter, äldsta först. `email` hittar en persons offerter oavsett versaler, `partyId` en kunds och `from` de som gjorts från en dag. |
 | `GET /v1/offers/{id}` | `offers:read` | En offert |
 | `POST /v1/offers/{id}/withdrawals` | `offers:write` | Drar tillbaka en öppen offert, med skäl |
+| `POST /v1/offers/{id}/party-links` | `offers:write` och `parties:read` | Knyter en öppen offert till en identifierad kund, med skäl |
+| `POST /v1/policies`, `POST /v1/applications` med `offerId` | som förut | Tecknar från offerten |
 | `POST /v1/offers/{id}/documents` | `offers:write` | Gör offertens PDF, till exempel om den inte kunde göras med offerten |
 | `POST /v1/offer-expiry-runs` | `policies:renew` | Avslutar öppna offerter vars sista dag passerat |
 
@@ -136,16 +138,61 @@ Bolaget kan stänga av typen `offer` i [inställningarna](meddelanden.md#bolaget
 
 **I demotjänsten** spelar brevlådan dokumentsystemet och visar mejlet (se [Demotjänsten](../teknik/demotjanst.md#brevlådan)).
 
+## Teckna från offerten
+
+Kunden ringer tillbaka och vill teckna. Kundtjänst hittar eller registrerar kunden och djuret, och tecknar som vanligt med `offerId` (`POST /v1/policies`, eller `POST /v1/applications` för en produkt med hälsofrågor). Kundens godkännande krävs som annars.
+
+**Offertens premie gäller** när allt detta stämmer:
+
+- offerten är `open` och det är senast `validUntil` i marknadens tid
+- produktversionen är densamma
+- valen är desamma: försäkringsbelopp, självrisk, livbelopp och kampanjkod
+- det registrerade djuret har samma art, ras och födelsedag som i offerten
+- kundens adress ger samma zon
+- policyn går inte med i en grupp.
+
+Startdagen får flyttas inom produktens gräns, och premien gäller ändå. Det gäller också om djuret hunnit fylla år, så att tariffen i dag ger ett annat pris. Premien sparas då som ett manuellt pris med skälet `The offer's price (ofr_…)`, och tariffens pris sparas bredvid, som för andra manuella priser ([Pris](pris.md)). Det kräver inte rättigheten `policies:price-override`.
+
+**Stämmer något inte** räknar tariffen priset, och policyn tecknas till det. Tecknandets transaktion, eller ansökan, säger varför i `offer.differences`: `product-version`, `choices`, `animal`, `zone` eller `group`.
+
+```http
+POST /v1/policies
+Idempotency-Key: 3f8e-take-offer
+
+{ "market": "SE", "animalId": "ani_7k…", "policyholderPartyId": "pty_4m…", "productVersion": "SE-HUND-VV-LIV@2026.2",
+  "startDate": "2026-12-15", "vetCare": { "annualLimit": 6000000, "deductible": "standard" },
+  "acceptance": { "channel": "phone", "acceptedAt": "2026-12-03T10:12:00Z" }, "offerId": "ofr_9k2…" }
+```
+
+Svaret är policyn med `offerId`. I historiken (`GET /v1/policies/{id}/history`) har tecknandets transaktion `issue.offer`, till exempel `{ "offerId": "ofr_9k2…", "priceHeld": true }`. Betalningsintervallet blir offertens om det inte anges.
+
+**Offerten antas** i samma transaktion som policyn eller ansökan, och bara en gång. Den får status `accepted`, och `end` har kunden (`partyId`) och vad den blev (`acceptedAs`: `policyId`, `applicationId` eller båda). En ansökan antar offerten vad den än leder till, och en ansökan som en person prövar behåller offertens premie. Policyn som utfärdas senare har också `offerId`.
+
+**Fel:**
+- `409` om offerten inte är öppen eller dess sista dag har passerat
+- `422` om offerten inte finns i marknaden, om den gäller en annan kund, eller om `premium` också anges.
+
+## Knyta offerten till en kund
+
+En offert till någon som inte är kund knyts aldrig till en kund bara för att e-postadressen är densamma. Två personer kan dela en adress. När kundtjänst har identifierat personen, till exempel med personnummer i telefon, knyts offerten med ett skäl:
+
+```http
+POST /v1/offers/ofr_9k2…/party-links
+
+{ "partyId": "pty_4m…", "reason": "Identified by personal identity number on the phone" }
+```
+
+Offerten får `link` och `partyId`, syns med `GET /v1/offers?partyId=` och kan bara tecknas av den kunden. En offert knyts en gång, och bara när den är öppen och saknar kund (`409` annars). Anropet kräver också `parties:read`. Det ger ingen händelse. `partyId` på en offert är mottagaren om den var kund, annars kunden den knutits till, annars den som tecknade den.
+
 ## Utgång
 
 Körningen `policies.offer-expiry` går varje dag 01:20 i marknadens tid (se [Körningar](korningar.md)). En öppen offert blir `expired` dagen efter `validUntil`. Sista dagen gäller hela dagen i marknadens tidszon. Historiken sparar antal och offertens id, aldrig namn eller e-postadress.
 
 ## Händelser
 
-`offer.created`, `offer.expired` och `offer.withdrawn` går som webhooks med offertens id som `subject` (se [Webhooks](webhooks.md)). De har produktversion, sista dag, premie och kundens part-id, men inget namn och ingen e-postadress. Den som behöver dem hämtar offerten med `offers:read`.
+`offer.created`, `offer.accepted`, `offer.expired` och `offer.withdrawn` går som webhooks med offertens id som `subject` (se [Webhooks](webhooks.md)). De har produktversion, sista dag, premie och kundens part-id, men inget namn och ingen e-postadress. `offer.accepted` har kunden, policyn eller ansökan och `priceHeld`, och `policy.issued` har `offerId`. Den som behöver dem hämtar offerten med `offers:read`.
 
 ## Vad som kommer
 
-- **O4:** teckna från offerten med `offerId`, till offertens pris, och kopplingen mellan offert, kund och policy. Då blir offerten `accepted`.
 - **O5:** gallring av offerter som inte antas, efter `offerRetentionDays`, och radering per e-postadress.
 - **O6:** back office: Skicka som offert, sidan Offerter och offerterna på kundens sida.
