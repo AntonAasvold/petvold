@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyIssue, type ProductLike } from '../src/policy-form.ts';
-import { emptyProspect, firstOpen, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type SalesState } from '../src/sales-logic.ts';
+import { emptyOfferForm, emptyProspect, firstOpen, fromOffer, offerBody, offerDifferences, offerFormProblems, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type OfferToTake, type SalesState } from '../src/sales-logic.ts';
 
 const TODAY = '2026-12-10';
 const NOW = '2026-12-10T10:00';
@@ -87,4 +87,49 @@ test('the summary warns only when the final price differs from the indication', 
   assert.equal(priceChanged(468000, 468000), false);
   assert.equal(priceChanged(468000, 444600), true);
   assert.equal(priceChanged(null, 444600), false);
+});
+
+test('send as offer: to a name and email address with the postal code for the zone, or to the chosen customer (ADR 0047)', () => {
+  const s = state();
+  assert.deepEqual(offerFormProblems(emptyOfferForm(), false), ['offer.needName', 'offer.needEmail', 'offer.needRequestedVia']);
+  assert.deepEqual(offerFormProblems({ ...emptyOfferForm(), requestedVia: 'phone' }, true), [], 'a customer has a name and an address');
+  const o = { name: ' Eva Ek ', email: 'eva@example.test', language: '', requestedVia: 'phone' as const, animalName: ' Rex ' };
+  assert.deepEqual(offerBody(s.form, s.product!, s.prospect, o, null), {
+    market: 'SE',
+    productVersion: 'SE-DOG@1',
+    startDate: TODAY,
+    animal: { species: 'dog', birthDate: '2026-03-01', name: 'Rex' },
+    postalCode: '41105',
+    vetCare: { annualLimit: 6000000, deductible: 'D1' },
+    paymentInterval: 'month',
+    recipient: { name: 'Eva Ek', email: 'eva@example.test' },
+    requestedVia: 'phone',
+  });
+  const toAnna = offerBody({ ...s.form, policyholderPartyId: 'pty_anna' }, s.product!, s.prospect, { ...o, language: 'en' }, { species: 'dog', breed: 'dog-lab', birthDate: '2020-01-01', name: 'Bella' });
+  assert.deepEqual([toAnna.recipient, toAnna.animal, 'postalCode' in toAnna], [{ partyId: 'pty_anna' }, { species: 'dog', breed: 'dog-lab', birthDate: '2020-01-01', name: 'Bella' }, false]);
+});
+
+test("taking out an offer fills in its choices, and the price holds unless the API would find a difference", () => {
+  const offer: OfferToTake = {
+    id: 'ofr_1',
+    market: 'SE',
+    productVersion: 'SE-DOG@1',
+    startDate: '2026-12-20',
+    vetCare: { annualLimit: 6000000 },
+    deductibleOption: 'D1',
+    campaignCode: 'SPRING',
+    paymentInterval: 'month',
+    animal: { species: 'dog', breed: 'dog-lab', birthDate: '2024-03-01', name: 'Rex' },
+    price: { facts: { zone: 'city' } },
+    premium: { amount: 300000, currency: 'SEK' },
+    validUntil: '2027-01-09',
+  };
+  const { form, prospect } = fromOffer(offer, emptyIssue(TODAY, NOW));
+  assert.deepEqual([form.offerId, form.productVersion, form.startDate, form.annualLimit, form.deductible, form.lifeSum, form.campaignCode, form.paymentInterval], ['ofr_1', 'SE-DOG@1', '2026-12-20', 6000000, 'D1', null, 'SPRING', 'month']);
+  assert.deepEqual(prospect, { species: 'dog', breed: 'dog-lab', birthDate: '2024-03-01', postalCode: '' });
+  const rex = { species: 'dog', breed: 'dog-lab', birthDate: '2024-03-01' };
+  assert.deepEqual(offerDifferences(offer, form, rex, 'city'), []);
+  assert.deepEqual(offerDifferences(offer, { ...form, campaignCode: 'spring' }, rex, 'city'), [], 'the code in any case');
+  assert.deepEqual(offerDifferences(offer, { ...form, annualLimit: 3000000 }, { ...rex, birthDate: '2024-03-02' }, 'rural'), ['choices', 'animal', 'zone']);
+  assert.deepEqual(offerDifferences(offer, { ...form, productVersion: 'SE-DOG@2' }, null, undefined), ['product-version']);
 });

@@ -38,6 +38,7 @@ export const SECTIONS: Section[] = [
   // The daily work: claims and finding the customer, the policy and the animal.
   { group: 'work', path: '/claims', label: 'nav.claims', icon: 'file-invoice', anyOf: ['claims:read'], count: { path: '/v1/claims', query: { status: 'awaiting-decision' } } },
   { group: 'work', path: '/policies', label: 'nav.policies', icon: 'paw', anyOf: ['policies:read'] },
+  { group: 'work', path: '/offers', label: 'nav.offers', icon: 'file-signature', anyOf: ['offers:read'] },
   { group: 'work', path: '/parties', label: 'nav.parties', icon: 'address-book', anyOf: ['parties:read'] },
   { group: 'work', path: '/animals', label: 'nav.animals', icon: 'dog', anyOf: ['animals:read'] },
   // Queues that wait for a person.

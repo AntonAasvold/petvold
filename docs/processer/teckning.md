@@ -55,6 +55,8 @@ flowchart LR
 
 Från djurets eller kundens sida börjar flödet med djuret eller kunden ifyllda.
 
+**Vill kunden tänka på saken** kan kundtjänst välja **Skicka som offert** efter steg 1. Kunden får priset skriftligt i ett mejl, och priset gäller till offertens sista dag. Ingen kund och inget djur registreras (ADR 0047). Ringer kunden tillbaka öppnar kundtjänst offerten och väljer **Teckna**. Då börjar flödet med offertens produkt, val och djur ifyllda, och sammanfattningen säger om offertens pris gäller.
+
 **Exempel:** Lena ringer om valpen Kajsa, en labrador född i mars. Kundtjänst anger hund, labrador, födelsedagen och postnummer 411 05. Två produkter visas: Hund Bas för 3 120 kr och Hund Plus för 4 680 kr per år. Lena väljer Plus med 60 000 kr i försäkringsbelopp. Lena finns inte i Petvold, så hon registreras med personnummer och adress. Kajsa registreras med chipnummer. Hälsofrågorna besvaras med nej, och Lena har fått villkoren och förköpsinformationen per e-post under samtalet. Hon vill betala varje månad. Sammanfattningen läses upp och försäkringen tecknas. Resultatet visar policyn.
 
 ## Regler för ansökan och policy

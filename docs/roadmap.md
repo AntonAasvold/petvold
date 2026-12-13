@@ -190,7 +190,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [x] O3: meddelandet `offer` till en mottagare som inte är part, och demotjänsten som visar mejlet
 - [x] O4: teckna från offert med `offerId`, offertens pris som manuellt pris, och kopplingen offert–kund–policy (`partyId`, `acceptedAs`, `POST /v1/offers/{id}/party`)
 - [x] O5: gallring av offerter som inte antas (`offerRetentionDays`) och radering per e-postadress (#228)
-- [ ] O6: back office: Skicka som offert i Ny försäkring, Teckna från offert, sidan Offerter, offertens sida, och offerterna på kundens och policyns sida
+- [x] O6: back office: Skicka som offert i Ny försäkring, Teckna från offert, sidan Offerter, offertens sida, och offerterna på kundens och policyns sida (#229)
 
 ## Senare
 

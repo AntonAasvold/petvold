@@ -121,3 +121,109 @@ export const sellsFor = (p: ProductLike, species: string): boolean => !species |
 /** The final price differs from the indication the customer heard first. */
 export const priceChanged = (indication: number | null, final: number | null): boolean => indication !== null && final !== null && indication !== final;
 
+
+// ---- Offers (ADR 0047) ----
+
+export const REQUESTED_VIA = ['phone', 'email', 'web', 'other'] as const;
+export type RequestedVia = (typeof REQUESTED_VIA)[number];
+
+/** Who the offer goes to, when it is not a customer, and how they asked for it. */
+export interface OfferForm {
+  name: string;
+  email: string;
+  /** Empty: the market's first language. */
+  language: string;
+  requestedVia: RequestedVia | '';
+  /** The animal's name, for the letter; optional. */
+  animalName: string;
+}
+
+export const emptyOfferForm = (): OfferForm => ({ name: '', email: '', language: '', requestedVia: '', animalName: '' });
+
+/** What sending the offer is missing, as message ids. To a chosen customer, the name and address are the customer's. */
+export function offerFormProblems(o: OfferForm, toCustomer: boolean): string[] {
+  const out: string[] = [];
+  if (!toCustomer) {
+    if (!o.name.trim()) out.push('offer.needName');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email.trim())) out.push('offer.needEmail');
+  }
+  if (!o.requestedVia) out.push('offer.needRequestedVia');
+  return out;
+}
+
+/**
+ * The body for POST /v1/offers: the choices priced in the first step, for the
+ * chosen customer or for a name and email address, with the animal as told or
+ * as registered. Nothing else is registered.
+ */
+export function offerBody(f: IssueForm, p: ProductLike, x: Prospect, o: OfferForm, animal: { species: string; breed?: string; birthDate: string; name?: string } | null) {
+  const holder = f.policyholderPartyId.trim();
+  const a = animal ?? { species: x.species, ...(x.breed ? { breed: x.breed } : {}), birthDate: x.birthDate, ...(o.animalName.trim() ? { name: o.animalName.trim() } : {}) };
+  return {
+    market: p.content.market,
+    productVersion: p.id,
+    startDate: f.startDate,
+    animal: { species: a.species, ...(a.breed ? { breed: a.breed } : {}), birthDate: a.birthDate, ...(a.name ? { name: a.name } : {}) },
+    ...(holder ? {} : x.postalCode.trim() ? { postalCode: x.postalCode.replace(/\s/g, '') } : {}),
+    vetCare: { ...(f.annualLimit !== null ? { annualLimit: f.annualLimit } : {}), ...(f.deductible ? { deductible: f.deductible } : {}) },
+    ...(f.lifeSum !== null ? { life: { sum: f.lifeSum } } : {}),
+    ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
+    ...(f.paymentInterval ? { paymentInterval: f.paymentInterval } : {}),
+    recipient: holder ? { partyId: holder } : { name: o.name.trim(), email: o.email.trim(), ...(o.language ? { language: o.language } : {}) },
+    requestedVia: o.requestedVia as RequestedVia,
+  };
+}
+
+/** An offer as New policy needs it, to fill in and to compare. */
+export interface OfferToTake {
+  id: string;
+  market: string;
+  productVersion: string;
+  startDate: string;
+  vetCare: { annualLimit: number };
+  deductibleOption: string;
+  life?: { sum: number };
+  campaignCode?: string;
+  paymentInterval: string;
+  animal: { species: string; breed?: string; birthDate: string; name?: string };
+  price: { facts: { zone: string } };
+  premium: { amount: number; currency: string };
+  partyId?: string;
+  validUntil: string;
+}
+
+/** The form and the animal as told, filled in from the offer. */
+export function fromOffer(o: OfferToTake, f: IssueForm): { form: IssueForm; prospect: Prospect } {
+  return {
+    form: {
+      ...f,
+      market: o.market,
+      offerId: o.id,
+      productVersion: o.productVersion,
+      startDate: o.startDate,
+      annualLimit: o.vetCare.annualLimit,
+      deductible: o.deductibleOption,
+      lifeSum: o.life?.sum ?? null,
+      campaignCode: o.campaignCode ?? '',
+      paymentInterval: o.paymentInterval,
+      premium: '',
+    },
+    prospect: { species: o.animal.species, breed: o.animal.breed ?? '', birthDate: o.animal.birthDate, postalCode: '' },
+  };
+}
+
+/**
+ * Why the offer's price would not hold, as the API decides it at issue (ADR
+ * 0047): product-version, choices, animal or zone. Empty: it holds. A group is
+ * not chosen here, so it is never a reason.
+ */
+export function offerDifferences(o: OfferToTake, f: IssueForm, animal: { species: string; breed?: string; birthDate: string } | null, zone: string | undefined): string[] {
+  const out: string[] = [];
+  if (o.productVersion !== f.productVersion) out.push('product-version');
+  if (o.vetCare.annualLimit !== f.annualLimit || o.deductibleOption !== f.deductible || (o.life?.sum ?? null) !== f.lifeSum || (o.campaignCode ?? '') !== f.campaignCode.trim().toUpperCase()) {
+    out.push('choices');
+  }
+  if (animal && (o.animal.species !== animal.species || (o.animal.breed ?? '') !== (animal.breed ?? '') || o.animal.birthDate !== animal.birthDate)) out.push('animal');
+  if (zone !== undefined && zone !== o.price.facts.zone) out.push('zone');
+  return out;
+}

@@ -38,6 +38,8 @@ import '../views/job-detail.ts';
 import '../views/policies-search.ts';
 import '../views/policy-detail.ts';
 import '../views/applications-queue.ts';
+import '../views/offers-view.ts';
+import '../views/offer-detail.ts';
 import '../views/application-detail.ts';
 import '../views/proposals-queue.ts';
 import '../views/notices-queue.ts';
@@ -276,8 +278,10 @@ export class AppShell extends LitElement {
       { pattern: /^\/claims\/(?<id>[^/]+)\/correct$/, render: (p) => html`<pv-claim-register .api=${this.api} claim-id=${p.id!}></pv-claim-register>` },
       { pattern: /^\/claims\/(?<id>[^/]+)$/, render: (p) => html`<pv-claim-detail .api=${this.api} .me=${this.me} claim-id=${p.id!}></pv-claim-detail>` },
       { pattern: /^\/policies$/, render: () => html`<pv-policies-search .api=${this.api} .me=${this.me}></pv-policies-search>` },
-      { pattern: /^\/policies\/new$/, render: () => html`<pv-policy-issue .api=${this.api}></pv-policy-issue>` },
+      { pattern: /^\/policies\/new$/, render: () => html`<pv-policy-issue .api=${this.api} .me=${this.me}></pv-policy-issue>` },
       { pattern: /^\/policies\/(?<id>[^/]+)$/, render: (p) => html`<pv-policy-detail .api=${this.api} .me=${this.me} policy-id=${p.id!}></pv-policy-detail>` },
+      { pattern: /^\/offers$/, render: () => html`<pv-offers .api=${this.api}></pv-offers>` },
+      { pattern: /^\/offers\/(?<id>[^/]+)$/, render: (p) => html`<pv-offer-detail .api=${this.api} .me=${this.me} offer-id=${p.id!}></pv-offer-detail>` },
       { pattern: /^\/applications$/, render: () => html`<pv-applications-queue .api=${this.api}></pv-applications-queue>` },
       { pattern: /^\/applications\/(?<id>[^/]+)$/, render: (p) => html`<pv-application-detail .api=${this.api} .me=${this.me} application-id=${p.id!}></pv-application-detail>` },
       { pattern: /^\/proposals$/, render: () => html`<pv-proposals-queue .api=${this.api}></pv-proposals-queue>` },
@@ -410,6 +414,8 @@ export class AppShell extends LitElement {
         return msg('Policies', { id: 'nav.policies' });
       case 'nav.applications':
         return msg('Applications', { id: 'nav.applications' });
+      case 'nav.offers':
+        return msg('Offers', { id: 'nav.offers' });
       case 'nav.proposals':
         return msg('Transfers and deaths', { id: 'nav.proposals' });
       case 'nav.notices':

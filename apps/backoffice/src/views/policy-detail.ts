@@ -258,6 +258,7 @@ export class PolicyDetail extends LitElement {
           ? html`<li>${msg('Policyholder', { id: 'policy.holder' })}: ${link(`/parties/${current.policyholderPartyId}`, holder || current.policyholderPartyId)}</li>`
           : nothing}
         <li>${msg('Market', { id: 'policy.market' })}: <strong>${p.market}</strong></li>
+        ${p.offerId ? html`<li>${msg('From offer', { id: 'policy.fromOffer' })}: ${this.me?.permissions.includes('offers:read') ? link(`/offers/${p.offerId}`, p.offerId) : html`<strong>${p.offerId}</strong>`}</li>` : nothing}
         <li>${msg('Since', { id: 'policy.since' })}: <strong>${formatDate(p.inceptionDate, lang)}</strong></li>
         <li>${msg('Term', { id: 'policy.term' })}: <strong>${formatDate(term.startDate, lang)} – ${formatDate(term.endDate, lang)}</strong></li>
       </ul>

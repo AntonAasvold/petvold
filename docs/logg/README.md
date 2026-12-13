@@ -45,6 +45,7 @@ Senaste först.
 | --- | --- | --- |
 | 2026-12-13 | [Offerter, O4: teckna från offerten, och knyta den till en kund](2026-12-13-offerter-o4.md) | #227 |
 | 2026-12-13 | [Offerter, O5: gallring och radering av offerter](2026-12-13-offerter-o5.md) | #228 |
+| 2026-12-13 | [Offerter, O6: offerterna i back office](2026-12-13-offerter-o6.md) | #229 |
 | 2026-12-13 | [Offerter, O3: mejlet som ett meddelande, och brevlådan i demon](2026-12-13-offerter-o3.md) | #226 |
 | 2026-12-10 | [Alla datumfält med pv-date](2026-12-10-pv-date-overallt.md) | #225 |
 | 2026-12-10 | [Offerter, O2: PDF:en och länken som gäller lika länge som offerten](2026-12-10-offerter-o2.md) | #224 |

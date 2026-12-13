@@ -2,7 +2,7 @@
 
 En offert är ett skriftligt erbjudande till någon som ännu inte är kund: en produkt med valda villkor och ett pris som gäller en tid. Beslutet bakom finns i ADR 0047.
 
-*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2), mejlet som ett meddelande (O3), att teckna från offerten (O4) och gallringen och raderingen (O5). Back office kommer i O6 (se [färdplanen](../roadmap.md)).
+*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2), mejlet som ett meddelande (O3), att teckna från offerten (O4), gallringen och raderingen (O5) och back office (O6). Se [Back office](backoffice.md#offerter).
 
 ## Vad en offert innehåller
 
@@ -225,7 +225,3 @@ En öppen offert dras först tillbaka. En offert som redan är raderad kommer ti
 ## Händelser
 
 `offer.created`, `offer.accepted`, `offer.expired`, `offer.withdrawn` och `offer.erased` går som webhooks med offertens id som `subject` (se [Webhooks](webhooks.md)). De har produktversion, sista dag, premie och kundens part-id, men inget namn och ingen e-postadress. `offer.accepted` har kunden, policyn eller ansökan och `priceHeld`, och `policy.issued` har `offerId`. `offer.erased` har grunden (`retention`, `erasure-request` eller `party-anonymized`), så att ett system som sparat en kopia av mejlet kan radera den. Den som behöver dem hämtar offerten med `offers:read`.
-
-## Vad som kommer
-
-- **O6:** back office: Skicka som offert, sidan Offerter och offerterna på kundens sida.
