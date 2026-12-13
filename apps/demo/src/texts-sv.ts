@@ -13,6 +13,7 @@ export const T = {
   navChecks: 'Kontroller',
   navRejected: 'Avvisade',
   navBank: 'Banken',
+  navMail: 'Brevlådan',
   skip: 'Till innehållet',
   backoffice: 'Back office',
 
@@ -317,6 +318,23 @@ export const T = {
   balanceOpen: 'Obetalt',
   balanceCredit: 'Tillgodo',
   noAccount: 'Inget betalarkonto.',
+
+  mailTitle: 'Brevlådan',
+  mailHow:
+    'Brevlådan spelar bolagets dokumentsystem för offerter. När en offert har sin PDF läser den namn och e-postadress från offerten, gör kundens länk, som gäller till slutet av offertens sista dag, och rapporterar utskicket till Petvold. Petvold sparar inte länken, men mejlet här gör det.',
+  mailNoApi: 'Brevlådan behöver Petvolds API med en token för dokumentsystemet (DEMO_DOCUMENTS_TOKEN).',
+  mailWaiting: (n: number) => (n === 1 ? 'En offert väntar på sin PDF eller på att skickas.' : `${n} offerter väntar på sin PDF eller på att skickas.`),
+  mailSend: 'Skicka väntande',
+  mailNone: 'Inga mejl än. Gör en offert i back office eller med POST /v1/offers.',
+  mailTo: 'Till',
+  mailSubject: 'Din offert på djurförsäkring',
+  mailGreeting: (name: string) => (name ? `Hej ${name}!` : 'Hej!'),
+  mailBody: (premium: string, interval: string, until: string) =>
+    `Tack för att du frågade. Här är offerten: ${premium} per ${interval}. Priset gäller till och med ${until}. I PDF:en finns villkoren, förköpsinformationen och hur du tackar ja.`,
+  mailOpen: 'Öppna offerten (PDF)',
+  mailLinkUntil: (t: string) => `Länken gäller till ${t}.`,
+  mailFailed: 'Skickades inte',
+  intervals: { year: 'år', 'half-year': 'halvår', quarter: 'kvartal', month: 'månad' } as Record<string, string>,
 
   bankTitle: 'Låtsasbanken',
   bankHow:

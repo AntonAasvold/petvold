@@ -2,7 +2,7 @@
 
 Läses i början och uppdateras i slutet av varje arbetspass. Här står bara det senaste passet, med nästa steg och det som är öppet. Äldre pass finns i [statusarkivet](status-arkiv.md), och detaljerna i [byggloggen](logg/README.md).
 
-## 2026-12-08 – 2026-12-10 (pass 30)
+## 2026-12-08 – 2026-12-13 (pass 30)
 
 **Gjort**
 - Scenarierna städade, PR #215: tabellen i scenario 3, Autogiro efter scenario 6, steg för ADR 0044 och ändring i fel ordning, och en ny räkning av det som saknas i back office (31 av 211 operationer).
@@ -16,11 +16,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Datumfältet, PR #223: `<pv-date>` med Vaadins kalender (Apache-2.0) i Petvolds utseende, först för startdagen i Ny försäkring. ISO-datum, måndag först, i dag streckad och vald dag helfylld. Vaadins användningsstatistik är utbytt mot en tom modul.
 - Offerter O2, PR #224: PDF:en med mallen `offer` och förköpsinformationen görs med offerten (migration 0083). En kundlänk gäller till slutet av offertens sista dag, och länkarna spärras när offerten går ut eller dras tillbaka. Utan Gotenberg finns offerten ändå, med `pdfProblem`.
 - Alla datumfält med `<pv-date>`, PR #225: 31 fält i back office. Kalendern öppnas med knappen och inte när man skriver. Fälten med datum och klockslag är kvar.
+- Offerter O3, PR #226: meddelandet `offer` till offertens mottagare, utan part och utan personuppgifter (migration 0084), med offertens PDF som dokument. `document-service` får `offers:read`. Demotjänstens brevlåda spelar dokumentsystemet och visar mejlet.
 
 **Nästa steg**
 1. Besluta ADR 0045 (#214) och ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn och datumfälten på demoservern, och scenarierna för hand mot demotjänsten.
-3. ADR 0047, O3 till O6: mejlet, teckna från offert, gallringen och back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna. Därefter ADR 0045, P1 till P6.
+3. ADR 0047, O4 till O6: teckna från offert, gallringen och back office. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna (`offers:*` och `offers:read` för `document-service`). Därefter ADR 0045, P1 till P6.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

@@ -225,7 +225,7 @@ export const DEFAULT_ROLES: RoleDefinitions = {
    * The insurer's document system (ADR 0032): reads the notices due, makes and sends
    * the documents with the recipient's name and address, and reports each delivery.
    */
-  'document-service': { permissions: ['notices:read', 'notices:deliver', 'parties:read', 'policies:read', 'catalog:read', 'documents:read', 'documents:share'] },
+  'document-service': { permissions: ['notices:read', 'notices:deliver', 'parties:read', 'policies:read', 'offers:read', 'catalog:read', 'documents:read', 'documents:share'] },
   /** Connects the insurer's systems to Petvold's events with webhooks (ADR 0033). */
   'integration-admin': { permissions: ['webhooks:read', 'webhooks:manage'] },
   /** Writes the insurer's texts in notices and their settings, e.g. compliance or customer communications. */

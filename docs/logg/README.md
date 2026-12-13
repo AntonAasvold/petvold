@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-13 | [Offerter, O3: mejlet som ett meddelande, och brevlådan i demon](2026-12-13-offerter-o3.md) | #226 |
 | 2026-12-10 | [Alla datumfält med pv-date](2026-12-10-pv-date-overallt.md) | #225 |
 | 2026-12-10 | [Offerter, O2: PDF:en och länken som gäller lika länge som offerten](2026-12-10-offerter-o2.md) | #224 |
 | 2026-12-10 | [Datumfältet pv-date med Vaadins kalender](2026-12-10-datumfaltet.md) | #223 |

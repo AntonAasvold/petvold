@@ -7,7 +7,7 @@
  */
 import { labelFor, type CatalogService, type ProductService } from '@petvold/catalog';
 import { marketDayStart, marketLanguage, addDays } from '@petvold/common';
-import type { CommunicationsService } from '@petvold/communications';
+import { CommunicationsError, type CommunicationsService } from '@petvold/communications';
 import type { DocumentService, StoredDocument } from '@petvold/documents';
 import type { PartyService } from '@petvold/parties';
 import type { Offer } from '@petvold/policies';
@@ -69,7 +69,7 @@ export async function makeOfferPdf(d: OfferPdfDeps, o: Offer, by: string): Promi
   const settings = await d.communications.settings().catch(() => null);
   const texts = settings?.markets[o.market]?.texts;
   const sender = texts?.[language]?.sender ?? texts?.[marketLanguage(o.market) ?? '']?.sender;
-  return d.documents.generate(
+  const doc = await d.documents.generate(
     {
       template: 'offer',
       market: o.market,
@@ -90,4 +90,12 @@ export async function makeOfferPdf(d: OfferPdfDeps, o: Offer, by: string): Promi
     },
     by,
   );
+  // The offer's notice, if the relay made it before the PDF, sends this one (O3).
+  for (const n of await d.communications.list({ offerId: o.id, type: 'offer' })) {
+    if (n.document) continue;
+    await d.communications.addDocument(n.id, { id: doc.id, sha256: doc.sha256 }, 'petvold').catch((e: unknown) => {
+      if (!(e instanceof CommunicationsError && e.code === 'conflict')) throw e;
+    });
+  }
+  return doc;
 }

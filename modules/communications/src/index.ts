@@ -30,6 +30,7 @@ export const NOTICE_TYPES = [
   'invoice',
   'payment-reminder',
   'credit-note',
+  'offer',
 ] as const;
 export type NoticeType = (typeof NOTICE_TYPES)[number];
 
@@ -48,6 +49,7 @@ export const NOTICE_SCHEMAS: Record<NoticeType, string> = {
   invoice: 'invoice.v1',
   'payment-reminder': 'payment-reminder.v1',
   'credit-note': 'credit-note.v1',
+  offer: 'offer.v1',
 };
 
 /** Fields an insurer's text fills, per type: a notice without them is incomplete and in the queue. */
@@ -160,6 +162,16 @@ export const NOTICE_RULES: Record<string, MarketNoticeRules> = {
       'payment-reminder': { required: false, due: 'promptly', legalBasis: [] },
       // A credit note on an invoice: less to pay (ADR 0040, punkt 5). Not required by law. A write-off gives none.
       'credit-note': { required: false, due: 'promptly', legalBasis: [] },
+      // An offer to someone who asked for one (ADR 0047). Not required by law: the insurer may turn it off.
+      // What it holds is the information before a contract.
+      offer: {
+        required: false,
+        due: 'promptly',
+        legalBasis: [
+          'Insurance Contracts Act chapter 2 section 1: before the insurance is given, the information the customer needs to judge the need for insurance and choose',
+          'Distance Contracts Act (2005:59) chapter 3: the information before a contract on a financial service at a distance',
+        ],
+      },
     },
   },
 };
@@ -247,10 +259,16 @@ export interface Notice {
   /** The content schema, e.g. renewal-notice.v1. */
   schema: string;
   market: string;
-  /** The party the notice is for. The document system reads name and address from the party when it sends. */
-  recipientPartyId: string;
-  /** ISO 639-1: the party's language, else the market's. */
+  /**
+   * The party the notice is for. The document system reads name and address
+   * from the party when it sends. Omitted for an offer to someone who is not a
+   * party: then the recipient is the offer's, read from the offer.
+   */
+  recipientPartyId?: string;
+  /** ISO 639-1: the offer's or the party's language, else the market's. */
   language: string;
+  /** An offer (ADR 0047): the notice sends it. */
+  offerId?: string;
   policyId?: string;
   applicationId?: string;
   /** An invoice (ADR 0040): it may hold several policies, so it has no policyId. */
@@ -292,6 +310,7 @@ export interface SourceEvent {
   type: string;
   policyId?: string;
   applicationId?: string;
+  offerId?: string;
   occurredAt: Timestamp;
   data: Record<string, unknown>;
 }
@@ -391,6 +410,26 @@ export interface PolicySource {
   transaction(policyId: string, transactionId: string): Promise<TransactionView | null>;
   application(applicationId: string): Promise<ApplicationView | null>;
   proposal(proposalId: string): Promise<ProposalView | null>;
+  /** An offer (ADR 0047). Omitted: offers give no notices. */
+  offer?(offerId: string): Promise<OfferView | null>;
+}
+
+/** An offer as the notice needs it. The names and the email address stay in the offer. */
+export interface OfferView {
+  id: string;
+  market: string;
+  recipient: { partyId: string } | { language: string };
+  productVersion: string;
+  startDate: ISODate;
+  validUntil: ISODate;
+  premium: { amount: number; currency: string };
+  paymentInterval: string;
+  deductibleOption: string;
+  vetCare: unknown;
+  life?: { sum: number };
+  campaignCode?: string;
+  animal: { species: string; breed?: string; birthDate: ISODate };
+  hasUnderwriting: boolean;
 }
 
 /** A claims decision as the notice needs it, read from the claims engine (ADR 0036). No other claim data. */
@@ -451,6 +490,7 @@ export interface NoticeFilter {
   applicationId?: string;
   invoiceId?: string;
   recipientPartyId?: string;
+  offerId?: string;
 }
 
 /** What the module tells others (ADR 0008, 0033): a notice made, sent or failed. Written with the change. */
@@ -708,7 +748,8 @@ export class CommunicationsService {
     const settings = await this.settings();
     const ms = settings.markets[planned.market] ?? {};
     if (!rule.required && ms.disabledTypes?.includes(planned.type)) return null;
-    const language = (await this.d.parties.languageOf(planned.recipientPartyId)) ?? marketLanguage(planned.market) ?? 'en';
+    const language =
+      planned.language ?? (planned.recipientPartyId ? await this.d.parties.languageOf(planned.recipientPartyId) : undefined) ?? marketLanguage(planned.market) ?? 'en';
     // The texts in the notice's language, else the market's.
     const texts = ms.texts?.[language] ?? ms.texts?.[marketLanguage(planned.market) ?? ''] ?? {};
     const eventDate = marketDate(planned.market, e.occurredAt);
@@ -717,14 +758,17 @@ export class CommunicationsService {
     const wanted = new Set<string>(['sender', ...(REQUIRED_TEXTS[planned.type] ?? [])]);
     const fromSettings = Object.fromEntries(Object.entries(texts).filter(([k, v]) => wanted.has(k) && v));
     // Petvold makes the document only of the types it has templates for; the rest stay with the insurer.
-    const documentMaker: DocumentMaker = ms.documentMaker === 'petvold' && this.d.petvoldTemplates?.(planned.type, planned.market) ? 'petvold' : 'insurer';
+    // An offer's PDF is always Petvold's: it is made with the offer, whatever the setting (ADR 0047).
+    const documentMaker: DocumentMaker =
+      planned.type === 'offer' || (ms.documentMaker === 'petvold' && this.d.petvoldTemplates?.(planned.type, planned.market)) ? 'petvold' : 'insurer';
     const notice: Notice = {
       id: this.d.ids.next('ntc'),
       type: planned.type,
       schema: NOTICE_SCHEMAS[planned.type],
       market: planned.market,
-      recipientPartyId: planned.recipientPartyId,
+      ...(planned.recipientPartyId ? { recipientPartyId: planned.recipientPartyId } : {}),
       language,
+      ...(planned.offerId ? { offerId: planned.offerId } : {}),
       ...(planned.policyId ? { policyId: planned.policyId } : {}),
       ...(planned.applicationId ? { applicationId: planned.applicationId } : {}),
       ...(planned.invoiceId ? { invoiceId: planned.invoiceId } : {}),
@@ -746,8 +790,9 @@ export class CommunicationsService {
       data: {
         noticeType: notice.type,
         schema: notice.schema,
-        recipientPartyId: notice.recipientPartyId,
+        ...(notice.recipientPartyId ? { recipientPartyId: notice.recipientPartyId } : {}),
         language: notice.language,
+        ...(notice.offerId ? { offerId: notice.offerId } : {}),
         ...(notice.policyId ? { policyId: notice.policyId } : {}),
         ...(notice.applicationId ? { applicationId: notice.applicationId } : {}),
         ...(notice.invoiceId ? { invoiceId: notice.invoiceId } : {}),
@@ -760,6 +805,32 @@ export class CommunicationsService {
 
   /** What notice an event calls for, read through the ports. */
   private async plan(e: SourceEvent): Promise<Planned | null> {
+    if (e.type === 'offer.created') {
+      if (!this.d.policies.offer) return null;
+      const o = await this.d.policies.offer(e.offerId ?? '');
+      if (!o) throw new Error(`The offer ${e.offerId} of event ${e.id} does not exist`);
+      return {
+        type: 'offer',
+        market: o.market,
+        ...('partyId' in o.recipient ? { recipientPartyId: o.recipient.partyId } : { language: o.recipient.language }),
+        offerId: o.id,
+        content: {
+          offerId: o.id,
+          productVersion: o.productVersion,
+          startDate: o.startDate,
+          validUntil: o.validUntil,
+          premium: { ...o.premium },
+          paymentInterval: o.paymentInterval,
+          deductibleOption: o.deductibleOption,
+          vetCare: structuredClone(o.vetCare),
+          ...(o.life ? { life: { sum: { amount: o.life.sum, currency: o.premium.currency } } } : {}),
+          ...(o.campaignCode ? { campaignCode: o.campaignCode } : {}),
+          // The animal without its name: the document system reads the name from the offer.
+          animal: { species: o.animal.species, ...(o.animal.breed ? { breed: o.animal.breed } : {}), birthDate: o.animal.birthDate },
+          hasUnderwriting: o.hasUnderwriting,
+        },
+      };
+    }
     if (e.type === 'application.declined') {
       const a = await this.d.policies.application(e.applicationId ?? '');
       if (!a) throw new Error(`The application ${e.applicationId} of event ${e.id} does not exist`);
@@ -1057,7 +1128,11 @@ export class CommunicationsService {
 interface Planned {
   type: NoticeType;
   market: string;
-  recipientPartyId: string;
+  /** Omitted only for an offer to someone who is not a party. */
+  recipientPartyId?: string;
+  offerId?: string;
+  /** The recipient's language when the plan knows it, e.g. an offer's. */
+  language?: string;
   policyId?: string;
   applicationId?: string;
   invoiceId?: string;
@@ -1142,7 +1217,8 @@ export class InMemoryNoticeStore implements NoticeStore {
           (!f.policyId || n.policyId === f.policyId) &&
           (!f.applicationId || n.applicationId === f.applicationId) &&
           (!f.invoiceId || n.invoiceId === f.invoiceId) &&
-          (!f.recipientPartyId || n.recipientPartyId === f.recipientPartyId)
+          (!f.recipientPartyId || n.recipientPartyId === f.recipientPartyId) &&
+          (!f.offerId || n.offerId === f.offerId)
         );
       }),
     );

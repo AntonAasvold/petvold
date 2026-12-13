@@ -1414,12 +1414,13 @@ components:
     NoticeCreatedData:
       type: object
       additionalProperties: false
-      required: [noticeId, noticeType, schema, recipientPartyId, language, dueBy]
+      required: [noticeId, noticeType, schema, language, dueBy]
       properties:
         noticeId: { type: string, pattern: '^ntc_[A-Za-z0-9]+$' }
         noticeType: { type: string }
         schema: { type: string, description: 'e.g. renewal-notice.v1' }
         recipientPartyId: { $ref: '#/components/schemas/PartyId' }
+        offerId: { type: string, pattern: '^ofr_[A-Za-z0-9]+$', description: 'An offer (ADR 0047). Without recipientPartyId the recipient is the offer''s: read it from GET /v1/offers/{offerId}.' }
         language: { type: string, pattern: '^[a-z]{2}$' }
         policyId: { type: string, pattern: '^pol_[A-Za-z0-9]+$' }
         applicationId: { type: string, pattern: '^app_[A-Za-z0-9]+$' }

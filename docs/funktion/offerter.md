@@ -2,7 +2,7 @@
 
 En offert är ett skriftligt erbjudande till någon som ännu inte är kund: en produkt med valda villkor och ett pris som gäller en tid. Beslutet bakom finns i ADR 0047.
 
-*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2). Mejlet, teckna från offert, gallringen och back office kommer i O3–O6 (se [färdplanen](../roadmap.md)).
+*Läge:* offerten, priset som gäller till sista dagen, API:t, händelserna och körningen som avslutar gamla offerter är byggda (O1), liksom PDF:en och länken som gäller lika länge som offerten (O2) och mejlet som ett meddelande (O3). Teckna från offert, gallringen och back office kommer i O4–O6 (se [färdplanen](../roadmap.md)).
 
 ## Vad en offert innehåller
 
@@ -115,6 +115,27 @@ POST /v1/documents/doc_7q2/links
 
 Svaret har adressen `https://…/d/lnk_….…`, som gäller i 30 dagar om offerten gäller så länge.
 
+## Mejlet
+
+**Petvold skickar inga mejl själv** (ADR 0047). När offerten skapas gör reläet ett [meddelande](meddelanden.md) av typen `offer`, och bolagets dokumentsystem skickar mejlet som för andra meddelanden:
+
+1. **Meddelandet** har `offerId` och offertens språk, och om offerten gjordes till en kund också `recipientPartyId`. Det har inga namn och ingen e-postadress, så gallringen av offerten räcker (O5). Dokumentet är alltid offertens PDF (`documentMaker: petvold`), också när bolaget gör sina andra brev själv.
+2. **PDF:en** blir meddelandets dokument, vilken av dem som än blir klar först. `notice.document_made` säger att den finns. Görs PDF:en senare med `POST /v1/offers/{id}/documents` blir den meddelandets dokument då.
+3. **Dokumentsystemet** läser namn, e-postadress och status från `GET /v1/offers/{id}`. Rollen `document-service` har `offers:read` för det. En offert som inte längre är `open` skickas inte. Systemet rapporterar då att utskicket misslyckades.
+4. **Länken** i mejlet görs med `POST /v1/documents/{id}/links` och `audience: customer`. Den får gälla till slutet av offertens sista dag. Petvold sparar inte adressen.
+5. **Utskicket** rapporteras med `POST /v1/notices/{id}/deliveries` och `channel: email`.
+
+```http
+GET /v1/notices?offerId=ofr_9k2…
+
+{ "items": [{ "id": "ntc_4m1…", "type": "offer", "offerId": "ofr_9k2…", "language": "sv",
+  "documentMaker": "petvold", "document": { "id": "doc_7q2…", "sha256": "f42e…" }, "status": "pending", … }] }
+```
+
+Bolaget kan stänga av typen `offer` i [inställningarna](meddelanden.md#bolagets-inställningar) om det skickar offerter på annat sätt. Offerten och PDF:en görs ändå.
+
+**I demotjänsten** spelar brevlådan dokumentsystemet och visar mejlet (se [Demotjänsten](../teknik/demotjanst.md#brevlådan)).
+
 ## Utgång
 
 Körningen `policies.offer-expiry` går varje dag 01:20 i marknadens tid (se [Körningar](korningar.md)). En öppen offert blir `expired` dagen efter `validUntil`. Sista dagen gäller hela dagen i marknadens tidszon. Historiken sparar antal och offertens id, aldrig namn eller e-postadress.
@@ -125,7 +146,6 @@ Körningen `policies.offer-expiry` går varje dag 01:20 i marknadens tid (se [K�
 
 ## Vad som kommer
 
-- **O3:** mejlet som ett meddelande till mottagaren, skickat av bolagets dokumentsystem.
 - **O4:** teckna från offerten med `offerId`, till offertens pris, och kopplingen mellan offert, kund och policy. Då blir offerten `accepted`.
 - **O5:** gallring av offerter som inte antas, efter `offerRetentionDays`, och radering per e-postadress.
 - **O6:** back office: Skicka som offert, sidan Offerter och offerterna på kundens sida.

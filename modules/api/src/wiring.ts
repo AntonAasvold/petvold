@@ -221,6 +221,26 @@ export function policySource(policies: PolicyService): PolicySource {
       if (!p || p.kind !== 'transfer' || !('toPartyId' in p.details)) return null;
       return { id: p.id, kind: p.kind, fromPartyId: p.details.fromPartyId, toPartyId: p.details.toPartyId, from: p.details.from, deadline: p.deadline! };
     },
+    async offer(offerId) {
+      const o = await orNull(policies.getOffer(offerId));
+      if (!o) return null;
+      return {
+        id: o.id,
+        market: o.market,
+        recipient: 'partyId' in o.recipient ? { partyId: o.recipient.partyId } : { language: o.recipient.language },
+        productVersion: o.productVersion,
+        startDate: o.startDate,
+        validUntil: o.validUntil,
+        premium: { ...o.premium },
+        paymentInterval: o.paymentInterval,
+        deductibleOption: o.deductibleOption,
+        vetCare: o.vetCare,
+        ...(o.life ? { life: { sum: o.life.sum } } : {}),
+        ...(o.campaignCode ? { campaignCode: o.campaignCode } : {}),
+        animal: { species: o.animal.species, ...(o.animal.breed ? { breed: o.animal.breed } : {}), birthDate: o.animal.birthDate },
+        hasUnderwriting: o.hasUnderwriting,
+      };
+    },
   };
 }
 

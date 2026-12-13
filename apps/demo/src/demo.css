@@ -58,3 +58,5 @@ p.notice { margin: 0; padding: var(--space-3); border-style: dashed; }
 .controls .pv-field.inline { flex-direction: row; align-items: center; gap: var(--space-2); }
 .controls .pv-field.inline .pv-input { width: 5rem; }
 p.notice.done { border-style: solid; }
+article.mail { margin-block: var(--space-3); max-width: 70ch; }
+article.mail h2 { margin-block: var(--space-2); }

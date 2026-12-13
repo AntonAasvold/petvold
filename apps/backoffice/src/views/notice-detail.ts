@@ -61,6 +61,8 @@ export class NoticeDetail extends LitElement {
   @state() private rendering = false;
   /** The recipient by name, for the head; left as an id without parties:read. */
   @state() private recipient: components['schemas']['Party'] | null = null;
+  /** An offer's recipient who is not a party: read from the offer, with offers:read. */
+  @state() private offerRecipient: { name: string; email: string } | null = null;
   private keys = new IdempotencyKeys();
 
   constructor() {
@@ -210,7 +212,13 @@ export class NoticeDetail extends LitElement {
       return;
     }
     const partyId = this.notice.recipientPartyId;
-    void this.api.GET('/v1/parties/{partyId}', { params: { path: { partyId } } }).then((r) => (this.recipient = r.data ?? null), () => undefined);
+    if (partyId) void this.api.GET('/v1/parties/{partyId}', { params: { path: { partyId } } }).then((r) => (this.recipient = r.data ?? null), () => undefined);
+    const offerId = this.notice.offerId;
+    if (!partyId && offerId && this.me?.permissions.includes('offers:read'))
+      void this.api.GET('/v1/offers/{offerId}', { params: { path: { offerId } } }).then(
+        (r) => (this.offerRecipient = r.data && 'email' in r.data.recipient ? { name: r.data.recipient.name, email: r.data.recipient.email } : null),
+        () => undefined,
+      );
     if (this.me?.permissions.includes('documents:read')) {
       const { data } = await this.api.GET('/v1/documents', { params: { query: { noticeId: this.noticeId } } });
       this.documents = data?.items ?? [];
@@ -290,7 +298,16 @@ export class NoticeDetail extends LitElement {
         ${noticeFlags(n).map((f) => html`<span class="pv-badge pv-badge--pending">${noticeFlagLabel(f)}</span>`)}
       </div>
       <ul class="facts">
-        <li>${msg('Recipient', { id: 'notices.recipient' })}: ${link(`/parties/${n.recipientPartyId}`, partyName(this.recipient) || n.recipientPartyId)} (${n.language})</li>
+        <li>
+          ${msg('Recipient', { id: 'notices.recipient' })}:
+          ${n.recipientPartyId
+            ? link(`/parties/${n.recipientPartyId}`, partyName(this.recipient) || n.recipientPartyId)
+            : this.offerRecipient
+              ? `${this.offerRecipient.name}, ${this.offerRecipient.email}`
+              : msg('the person the offer was made to', { id: 'notices.offerRecipient' })}
+          (${n.language})
+        </li>
+        ${n.offerId ? html`<li>${msg('Offer', { id: 'notice.type.offer' })}: <span class="pv-badge pv-badge--id">${n.offerId}</span></li>` : nothing}
         ${n.policyId ? html`<li>${msg('Policy', { id: 'claims.col.policy' })}: ${link(`/policies/${n.policyId}`, n.policyId, true)}</li>` : nothing}
         ${n.applicationId ? html`<li>${msg('Application', { id: 'application.title' })}: ${link(`/applications/${n.applicationId}`, n.applicationId, true)}</li>` : nothing}
         ${typeof n.content.claimId === 'string'

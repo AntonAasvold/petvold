@@ -477,6 +477,8 @@ export function noticeTypeLabel(t: string): string {
       return msg('Payment reminder', { id: 'notice.type.payment-reminder' });
     case 'credit-note':
       return msg('Credit note', { id: 'notice.type.credit-note' });
+    case 'offer':
+      return msg('Offer', { id: 'notice.type.offer' });
     default:
       return t;
   }

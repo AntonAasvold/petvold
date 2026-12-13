@@ -1158,6 +1158,7 @@ export function createApp(d: AppDeps) {
       ...(q('applicationId') ? { applicationId: q('applicationId') } : {}),
       ...(q('invoiceId') ? { invoiceId: q('invoiceId') } : {}),
       ...(q('recipientPartyId') ? { recipientPartyId: q('recipientPartyId') } : {}),
+      ...(q('offerId') ? { offerId: q('offerId') } : {}),
       ...(flag('attention') ? { attention: true } : {}),
       ...(flag('overdue') ? { overdue: true } : {}),
       ...(flag('late') ? { late: true } : {}),
