@@ -1,4 +1,4 @@
-# Generell prissättning, P1: uppgiftskatalogen och egna fält (PR #NNN)
+# Generell prissättning, P1: uppgiftskatalogen och egna fält (PR #230)
 
 **Datum:** 2026-12-13 **ADR:** 0045, 0022 **Moduler:** `common`, `pricing-core`, `catalog`, `animals`, `policies`, `api`
 
