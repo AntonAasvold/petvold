@@ -20,7 +20,8 @@ test('an application answers the health questions and opens with the outcome', a
   await page.getByRole('button', { name: 'New policy' }).click();
   const flow = page.locator('pv-policy-issue');
   await flow.getByRole('radio', { name: /^Dog insurance Plus/ }).check();
-  for (let i = 0; i < 3; i++) await flow.getByRole('button', { name: 'Continue' }).click();
+  // The customer and the animal came with the page: continue goes straight to the health questions.
+  await flow.getByRole('button', { name: 'Continue' }).click();
   const health = flow.getByRole('region', { name: 'Health questions' });
   await expect(health.getByRole('group').first()).toBeVisible();
 

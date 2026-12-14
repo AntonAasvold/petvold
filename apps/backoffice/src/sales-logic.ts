@@ -115,6 +115,39 @@ export function firstOpen(steps: Step[], upTo: Step, s: SalesState, today: strin
   return null;
 }
 
+/**
+ * The steps settled when New policy opened, e.g. the customer and the animal
+ * from the animal's page. Continue and back pass over them while nothing is
+ * missing in them; the step list still shows them, to go back and change.
+ */
+export type Given = ReadonlySet<Step>;
+
+/** The step continue goes to: the next one that is not given and settled. */
+export function stepAfter(steps: Step[], from: Step, given: Given, s: SalesState, today: string, now: string): Step | undefined {
+  return steps.slice(steps.indexOf(from) + 1).find((step) => !given.has(step) || stepProblems(step, s, today, now).length > 0);
+}
+
+/** The step back goes to: the one before that is not given and settled. */
+export function stepBefore(steps: Step[], from: Step, given: Given, s: SalesState, today: string, now: string): Step | undefined {
+  return steps
+    .slice(0, steps.indexOf(from))
+    .reverse()
+    .find((step) => !given.has(step) || stepProblems(step, s, today, now).length > 0);
+}
+
+/**
+ * What the animal step starts with, from the customer's animals and what the
+ * price step was told: the one animal of that species and birth date, chosen;
+ * the register form when the customer has no animal of that species; else the
+ * choice.
+ */
+export function animalStepStart(animals: { id: string; species: string; birthDate: string }[], x: Prospect): { choose: string } | 'register' | 'choice' {
+  const sameSpecies = animals.filter((a) => a.species === x.species);
+  if (!sameSpecies.length) return 'register';
+  const same = sameSpecies.filter((a) => a.birthDate === x.birthDate);
+  return same.length === 1 ? { choose: same[0]!.id } : 'choice';
+}
+
 /** A species matches a product when the product sells for it. */
 export const sellsFor = (p: ProductLike, species: string): boolean => !species || p.content.species.includes(species);
 

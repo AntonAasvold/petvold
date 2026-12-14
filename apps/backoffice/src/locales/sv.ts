@@ -1552,6 +1552,7 @@ export const templates: Record<string, string> = {
   'sales.continue': 'Fortsätt',
   'sales.about': 'Om djuret',
   'sales.born': 'född',
+  'sales.changeInPrice': 'Ändra i steget Pris',
   'sales.priceNote': 'Det räcker för ett pris. Inget sparas förrän kunden godkänt.',
   'sales.breed': 'Ras (valfritt)',
   'sales.postalCode': 'Postnummer (valfritt)',

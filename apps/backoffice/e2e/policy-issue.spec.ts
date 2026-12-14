@@ -21,9 +21,10 @@ test('a policy is issued from the animal, cancelled and the cancellation reverse
   await flow.getByRole('button', { name: 'Continue' }).click();
   await expect(flow.getByRole('alert')).toContainText('Give the premium as an amount');
   await flow.getByRole('textbox', { name: 'Premium per term' }).fill('3 600');
+  // The customer and the animal came with the page, so continue passes over their steps; they can still be opened.
   await flow.getByRole('button', { name: 'Continue' }).click();
-  await expect(flow.getByRole('button', { name: /Customer$/ })).toHaveAttribute('aria-current', 'step');
-  await flow.getByRole('button', { name: 'Continue' }).click();
+  await expect(flow.getByRole('button', { name: /Information and acceptance$/ })).toHaveAttribute('aria-current', 'step');
+  await flow.getByRole('button', { name: /Animal$/ }).click();
   await expect(flow.getByRole('radio', { name: /^Sixten/ })).toBeChecked();
   await flow.getByRole('button', { name: 'Continue' }).click();
   await flow.getByRole('textbox', { name: 'Reference (optional)' }).fill('Call 2026-11-19');
@@ -69,16 +70,18 @@ test("a policy is started from the customer's page, choosing among the customer'
   const flow = page.locator('pv-policy-issue');
   await flow.getByRole('combobox', { name: 'Species' }).click();
   await page.getByRole('option', { name: 'Dog', exact: true }).click();
-  await flow.getByLabel('Date of birth').fill('2022-05-01');
+  await flow.getByLabel('Date of birth').fill('2023-04-10');
   await flow.getByRole('button', { name: 'Show the prices' }).click();
   await flow.getByRole('radio', { name: /^Dog insurance Basic/ }).check();
   await expect(flow.getByRole('status', { name: 'Price' })).toContainText('Premium per year');
+  // The customer came with the page: continue goes straight to the animal.
   await flow.getByRole('button', { name: 'Continue' }).click();
-  await flow.getByRole('button', { name: 'Continue' }).click();
+  await expect(flow.getByRole('button', { name: /Animal$/ })).toHaveAttribute('aria-current', 'step');
 
-  // The customer's dogs to choose from; one insured already says so and stops the flow.
+  // Kajsa is the customer's one dog born that day, so she is chosen; Sixten can be chosen instead.
+  // She is insured already, which the step says and which stops the flow.
   await expect(flow.getByRole('radio', { name: /^Sixten/ })).toBeVisible();
-  await flow.getByRole('radio', { name: /^Kajsa/ }).check();
+  await expect(flow.getByRole('radio', { name: /^Kajsa/ })).toBeChecked();
   await expect(flow.getByRole('status').filter({ hasText: 'The animal is insured already by' })).toContainText('pol_');
   await flow.getByRole('button', { name: 'Continue' }).click();
   await expect(flow.getByRole('alert')).toContainText('The animal is insured already on the start date');
@@ -87,4 +90,30 @@ test("a policy is started from the customer's page, choosing among the customer'
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Policies' }).click();
   await page.getByRole('button', { name: 'New policy' }).click();
   await expect(page).toHaveURL(/\/policies\/new$/);
+});
+
+test('a customer without an animal of the species gets the register form, without the facts the price step has', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Token' }).click();
+  await page.getByRole('option', { name: 'dev-seller', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const search = page.getByRole('searchbox', { name: 'Search for a claim, policy, animal or customer' });
+  await search.fill('pty_owner004');
+  await search.press('Enter');
+  await page.getByRole('region', { name: 'Policies as policyholder' }).getByRole('button', { name: 'New policy' }).click();
+  const flow = page.locator('pv-policy-issue');
+  await flow.getByRole('combobox', { name: 'Species' }).click();
+  await page.getByRole('option', { name: 'Cat', exact: true }).click();
+  await flow.getByLabel('Date of birth').fill('2025-02-01');
+  await flow.getByRole('button', { name: 'Show the prices' }).click();
+  await flow.getByRole('radio').first().check();
+  await flow.getByRole('button', { name: 'Continue' }).click();
+
+  const form = flow.getByRole('region', { name: 'Register a new animal' });
+  await expect(form).toContainText('Cat');
+  await expect(form.getByRole('combobox', { name: 'Species' })).toHaveCount(0);
+  await expect(form.getByLabel('Date of birth')).toHaveCount(0);
+  await expect(form.getByRole('textbox', { name: 'Name' })).toBeVisible();
+  await form.getByRole('link', { name: 'Change in the price step' }).click();
+  await expect(flow.getByRole('button', { name: /Price$/ })).toHaveAttribute('aria-current', 'step');
 });
