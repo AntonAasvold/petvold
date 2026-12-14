@@ -1,4 +1,4 @@
-# Ny försäkring: djuret väljs inte två gånger (PR #NNN)
+# Ny försäkring: djuret väljs inte två gånger (PR #232)
 
 **Datum:** 2026-12-14 **ADR:** 0029 **Moduler:** back office
 
