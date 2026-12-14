@@ -20,6 +20,7 @@ import {
   CatalogService,
   InMemoryProductStore,
   InMemoryReferenceDataStore,
+  priceFieldsFrom,
   ProductService,
   type ProductStore,
   type ReferenceDataStore,
@@ -301,7 +302,9 @@ export async function compose(config: InstallationConfig): Promise<Installation>
 
   const animalsPool = pool('animals', 2);
   const animalStore: AnimalStore = animalsPool ? new PostgresAnimalStore(animalsPool) : new InMemoryAnimalStore();
-  const animals = new AnimalService({ store: animalStore, references: referenceStore, parties, clock, ids });
+  // Price fields (ADR 0045) are read from the reference data each time, so a new field counts at once.
+  const priceFields = () => priceFieldsFrom(referenceStore);
+  const animals = new AnimalService({ store: animalStore, references: { get: (kind, code) => referenceStore.get(kind, code), priceFields }, parties, clock, ids });
 
   const policiesPool = pool('policies', 3);
   const policyStore: PolicyStore = policiesPool ? new PostgresPolicyStore(policiesPool) : new InMemoryPolicyStore();
@@ -313,6 +316,7 @@ export async function compose(config: InstallationConfig): Promise<Installation>
     tariffs: decisioning,
     underwriting: decisioning,
     engineVersion: config.engineVersion,
+    priceFields,
     clock,
     ids,
   });

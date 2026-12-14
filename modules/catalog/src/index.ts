@@ -8,12 +8,14 @@
  * the history shows who changed what and when.
  */
 
+import { priceFieldDefinitionProblems, type PriceField, type PriceFieldDefinition } from '@petvold/common';
 import { CatalogError } from './errors.ts';
 
 export { CatalogError, type CatalogErrorCode } from './errors.ts';
 export * from './products.ts';
 
-export const REFERENCE_KINDS = ['species', 'breed', 'sex'] as const;
+/** `price-field`: the insurer's own facts a price may depend on (ADR 0045), with a definition. */
+export const REFERENCE_KINDS = ['species', 'breed', 'sex', 'price-field'] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
 /** The kind a kind's parent must be. Breeds belong to a species. */
@@ -30,6 +32,8 @@ export interface ReferenceItem {
   labels: Labels;
   /** Inactive codes stay readable for stored data but are not offered for new data. */
   active: boolean;
+  /** For a price field (ADR 0045): what it is. Only that kind has one. */
+  definition?: PriceFieldDefinition;
   /** 1 for the first revision, then +1 per change. */
   revision: number;
   changedBy: string;
@@ -57,6 +61,8 @@ export class ReferenceConflictError extends Error {
 export interface ReferenceItemChange {
   labels: Labels;
   parent?: string;
+  /** Required for a price field, and only for one. appliesTo and type never change, and codes are never removed. */
+  definition?: PriceFieldDefinition;
   /** Default true. */
   active?: boolean;
   /** The revision the change is based on. Omitted when the code is new. */
@@ -131,7 +137,8 @@ export class CatalogService {
     const history = await this.d.references.history(k, code);
     const current = history.at(-1);
     const based = change.basedOnRevision ?? 0;
-    const same = (i: ReferenceItem) => sameContent(i, { labels, active, parent: change.parent ?? i.parent });
+    const definition = await this.definition(k, change.definition, current?.definition);
+    const same = (i: ReferenceItem) => sameContent(i, { labels, active, parent: change.parent ?? i.parent, definition });
 
     // A retry of a change already stored: the revision after `based` has the same content.
     const retried = history.find((i) => i.revision === based + 1);
@@ -158,6 +165,7 @@ export class CatalogService {
       ...(parent ? { parent } : {}),
       labels,
       active,
+      ...(definition ? { definition } : {}),
       revision: based + 1,
       changedBy: by,
       changedAt: this.d.clock.now(),
@@ -188,6 +196,25 @@ export class CatalogService {
     return parent;
   }
 
+  /** A price field's definition, checked against the one before; no other kind has one. */
+  private async definition(
+    kind: ReferenceKind,
+    d: PriceFieldDefinition | undefined,
+    previous: PriceFieldDefinition | undefined,
+  ): Promise<PriceFieldDefinition | undefined> {
+    if (kind !== 'price-field') {
+      if (d !== undefined) throw new CatalogError('validation', `A ${kind} has no definition`);
+      return undefined;
+    }
+    if (d === undefined) throw new CatalogError('validation', 'A price field needs a definition');
+    const problems = priceFieldDefinitionProblems(d, previous);
+    for (const species of d.species ?? []) {
+      if (!(await this.d.references.get('species', species))) problems.push(`The species '${species}' does not exist`);
+    }
+    if (problems.length > 0) throw new CatalogError('validation', problems.join('; '));
+    return normalizeDefinition(d);
+  }
+
   private labels(labels: Labels): Labels {
     const entries = Object.entries(labels ?? {});
     if (entries.length === 0) throw new CatalogError('validation', 'At least one label is required');
@@ -202,10 +229,35 @@ export class CatalogService {
   }
 }
 
-function sameContent(i: ReferenceItem, c: { labels: Labels; active: boolean; parent?: string }): boolean {
+function sameContent(i: ReferenceItem, c: { labels: Labels; active: boolean; parent?: string; definition?: PriceFieldDefinition }): boolean {
   const a = Object.entries(i.labels).sort(([x], [y]) => x.localeCompare(y));
   const b = Object.entries(c.labels).sort(([x], [y]) => x.localeCompare(y));
-  return i.active === c.active && i.parent === c.parent && JSON.stringify(a) === JSON.stringify(b);
+  return (
+    i.active === c.active &&
+    i.parent === c.parent &&
+    JSON.stringify(a) === JSON.stringify(b) &&
+    JSON.stringify(i.definition ? normalizeDefinition(i.definition) : null) === JSON.stringify(c.definition ?? null)
+  );
+}
+
+/** The definition with only its own keys, in a fixed order, and trimmed labels, so equal definitions compare equal. */
+function normalizeDefinition(d: PriceFieldDefinition): PriceFieldDefinition {
+  return {
+    appliesTo: d.appliesTo,
+    type: d.type,
+    ...(d.codes
+      ? {
+          codes: d.codes.map((c) => ({
+            code: c.code,
+            labels: Object.fromEntries(Object.entries(c.labels).sort(([x], [y]) => x.localeCompare(y)).map(([t, l]) => [t, l.trim()])),
+            active: c.active,
+          })),
+        }
+      : {}),
+    ...(d.min !== undefined ? { min: d.min } : {}),
+    ...(d.max !== undefined ? { max: d.max } : {}),
+    ...(d.species ? { species: [...d.species] } : {}),
+  };
 }
 
 /** In-memory store, for tests and the dev server without a database. */
@@ -231,4 +283,9 @@ export class InMemoryReferenceDataStore implements ReferenceDataStore {
     if (item.revision !== last + 1) throw new ReferenceConflictError(`Expected revision ${last + 1} of ${item.kind} '${item.code}', got ${item.revision}`);
     this.rows.push(structuredClone(item));
   }
+}
+
+/** The price fields in the reference data (ADR 0045), for the modules that store their values. */
+export async function priceFieldsFrom(references: Pick<ReferenceDataStore, 'list'>): Promise<PriceField[]> {
+  return (await references.list('price-field')).filter((i) => i.definition).map((i) => ({ code: i.code, active: i.active, definition: i.definition! }));
 }

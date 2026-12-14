@@ -14,6 +14,7 @@ Registret håller ordning på de försäkrade djuren: vad djuret är, hur det id
 | `name`, `birthDate` | Namn och födelsedatum | Med motivering |
 | `deceasedOn` | Dödsdatum | Med motivering |
 | `allowLookup` | Om djuret kan slås upp, till exempel av en klinik. Stängt om inget anges. | Med motivering |
+| `fields` | Bolagets egna fält för priset om djuret, till exempel `{ "horse-use": "competition" }` (se [Referensdata](referensdata.md#egna-fält-för-priset)). Varje fält ska gälla djur av artens slag, och värdet ska passa fältets typ. | Med motivering. Utelämnat vid rättelse: som förut. |
 | `identifiers` | Chip, registreringsnummer och pass | Läggs till, tas aldrig bort |
 | `ownerships` | Ägare med giltighetstid | Ägarbyte |
 | `litterId` | Kullen djuret föddes i, om det registrerades med en kull | Aldrig |

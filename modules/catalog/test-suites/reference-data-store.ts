@@ -55,5 +55,17 @@ export function referenceDataStoreSuite(name: string, factory: ReferenceDataStor
       await assert.rejects(store.append(item({ revision: 3, reason: 'x' })), ReferenceConflictError);
       assert.equal((await store.history('species', 'dog')).length, 1);
     });
+
+    it('a price field keeps its definition', async (store) => {
+      const field = item({
+        kind: 'price-field',
+        code: 'service-dog',
+        labels: { en: 'Service dog' },
+        definition: { appliesTo: 'policy', type: 'code', codes: [{ code: 'police', labels: { en: 'Police' }, active: true }] },
+      });
+      await store.append(field);
+      assert.deepEqual(await store.get('price-field', 'service-dog'), field);
+      assert.deepEqual(await store.get('species', 'dog'), null);
+    });
   });
 }

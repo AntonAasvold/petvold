@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { PriceField } from '@petvold/common';
 import { AnimalError, AnimalService, InMemoryAnimalStore, normalizeIdentifier, ownerOn, type LitterInput, type RegisterInput } from '../src/index.ts';
 
 const refs: Record<string, { active: boolean; parent?: string }> = {
@@ -12,13 +13,32 @@ const refs: Record<string, { active: boolean; parent?: string }> = {
   'sex:female': { active: true },
 };
 
+const priceFields: PriceField[] = [
+  {
+    code: 'working-dog',
+    active: true,
+    definition: {
+      appliesTo: 'animal',
+      type: 'code',
+      species: ['dog'],
+      codes: [
+        { code: 'police', labels: { en: 'Police' }, active: true },
+        { code: 'herding', labels: { en: 'Herding' }, active: false },
+      ],
+    },
+  },
+  { code: 'weight-kg', active: true, definition: { appliesTo: 'animal', type: 'integer', min: 1, max: 120 } },
+  { code: 'retired', active: false, definition: { appliesTo: 'animal', type: 'boolean' } },
+  { code: 'kennel', active: true, definition: { appliesTo: 'policy', type: 'boolean' } },
+];
+
 const stores = new WeakMap<AnimalService, InMemoryAnimalStore>();
 function setup() {
   let n = 0;
   const animalStore = new InMemoryAnimalStore();
   const service = new AnimalService({
     store: animalStore,
-    references: { get: async (kind, code) => refs[`${kind}:${code}`] ?? null },
+    references: { get: async (kind, code) => refs[`${kind}:${code}`] ?? null, priceFields: async () => priceFields },
     clock: { now: () => '2026-11-15T10:00:00.000Z' },
     ids: { next: (p) => `${p}_${++n}` },
   });
@@ -210,4 +230,26 @@ test('identifiers are normalized', () => {
   assert.deepEqual(normalizeIdentifier({ type: 'microchip', value: ' 752-0981-0000-0001 ' }), { type: 'microchip', value: '752098100000001' });
   assert.deepEqual(normalizeIdentifier({ type: 'passport', value: 'se  52 1234' }), { type: 'passport', value: 'SE 52 1234' });
   assert.throws(() => normalizeIdentifier({ type: 'tattoo' as never, value: 'x' }), /Unknown identifier type/);
+});
+
+test('price fields are stored on the revision, checked against their definitions (ADR 0045)', async () => {
+  const s = setup();
+  const a = await s.register(input({ fields: { 'weight-kg': 14, 'working-dog': 'police' } }), by);
+  assert.deepEqual(a.fields, { 'weight-kg': 14, 'working-dog': 'police' });
+  assert.deepEqual(Object.keys(a.fields!), ['weight-kg', 'working-dog']);
+
+  await rejects(s.register(input({ fields: { 'weight-kg': 200 } }), by), 'validation', /'weight-kg' must be 1-120/);
+  await rejects(s.register(input({ fields: { 'working-dog': 'herding' } }), by), 'validation', /'herding' of 'working-dog' is not active/);
+  await rejects(s.register(input({ fields: { retired: true } }), by), 'validation', /'retired' is not active/);
+  await rejects(s.register(input({ fields: { kennel: true } }), by), 'validation', /'kennel' is not a price field for the animal/);
+  await rejects(s.register(input({ species: 'cat', breed: 'cat-domestic', fields: { 'working-dog': 'police' } }), by), 'validation', /not a price field for the animal \(cat\)/);
+  await rejects(s.register(input({ fields: { owner: 'x' } }), by), 'validation', /'owner' is not a price field/);
+
+  const details = { basedOnRevision: 1, reason: 'Weighed', sex: a.sex, neutered: a.neutered, name: a.name, birthDate: a.birthDate, allowLookup: a.allowLookup, breed: a.breed! };
+  // Omitted: as before. Given: all of them.
+  assert.deepEqual((await s.correct(a.id, details, by)).fields, a.fields);
+  const c = await s.correct(a.id, { ...details, basedOnRevision: 2, fields: { 'weight-kg': 15 } }, by);
+  assert.deepEqual(c.fields, { 'weight-kg': 15 });
+  const none = await s.correct(a.id, { ...details, basedOnRevision: 3, fields: {} }, by);
+  assert.equal(none.fields, undefined);
 });

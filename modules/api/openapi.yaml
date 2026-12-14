@@ -1620,7 +1620,7 @@ paths:
         Requires the permission `catalog:read`.
 
         Reference data are the code lists other data point at: `species`,
-        `breed` and `sex` (ADR 0022). A code never changes and is never
+        `breed`, `sex` and `price-field` (ADR 0022, 0045). A code never changes and is never
         deleted; it is deactivated instead. `label` is in the language asked
         for with `Accept-Language`, and `labels` has every language.
       parameters:
@@ -1738,6 +1738,39 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/ReferenceItem' }
 
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+
+  /v1/price-facts:
+    get:
+      tags: [reference-data]
+      operationId: listPriceFacts
+      x-permission: catalog:read
+      summary: What a price may depend on
+      description: |
+        Requires the permission `catalog:read`.
+
+        The fact catalog (ADR 0045): the built-in facts Petvold reads through
+        its modules, then the price fields from the reference data
+        (`animal.field.<code>` and `policy.field.<code>`). A price can only
+        depend on a fact in this list. Facts about the policyholder as a
+        person (sex, age, citizenship, language) are never in it.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The built-in facts, then the price fields by key
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PriceFact' }
                   nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
 
   /v1/product-versions:
@@ -6478,8 +6511,8 @@ components:
       name: kind
       in: path
       required: true
-      description: The kind of reference data.
-      schema: { type: string, enum: [species, breed, sex] }
+      description: 'The kind of reference data. `price-field`: the insurer''s own facts about an animal or a policy that a price may depend on (ADR 0045).'
+      schema: { type: string, enum: [species, breed, sex, price-field] }
     ReferenceCode:
       name: code
       in: path
@@ -7869,9 +7902,10 @@ components:
       type: object
       required: [kind, code, label, labels, active, revision, changedBy, changedAt]
       properties:
-        kind: { type: string, enum: [species, breed, sex] }
+        kind: { type: string, enum: [species, breed, sex, price-field] }
         code: { type: string }
         parent: { type: string, description: 'The parent code, e.g. the species of a breed.' }
+        definition: { $ref: '#/components/schemas/PriceFieldDefinition' }
         label: { type: string, description: 'The label in the language asked for with Accept-Language, else English, else the first language.' }
         labels: { $ref: '#/components/schemas/Labels' }
         active: { type: boolean, description: 'Inactive codes stay readable for stored data but are not offered for new data.' }
@@ -7887,9 +7921,94 @@ components:
       properties:
         labels: { $ref: '#/components/schemas/Labels' }
         parent: { type: string, description: 'Required for a new breed: its species. Never changes.' }
+        definition: { $ref: '#/components/schemas/PriceFieldDefinition' }
         active: { type: boolean, default: true }
         basedOnRevision: { type: integer, minimum: 1, description: 'The current revision. Omitted for a new code.' }
         reason: { type: string, minLength: 1, maxLength: 2000, description: 'Required when changing an existing code.' }
+
+    PriceFieldDefinition:
+      type: object
+      additionalProperties: false
+      required: [appliesTo, type]
+      description: |
+        What a price field is (ADR 0045). Required for the kind `price-field`, and
+        only for it. `appliesTo` and `type` never change, and a code is never
+        removed, only deactivated. A field is never about the policyholder as a
+        person: it is about the animal or the policy.
+      properties:
+        appliesTo: { type: string, enum: [animal, policy], description: 'Where the value is stored: on the animal''s revision, or on the policy''s term.' }
+        type: { type: string, enum: [integer, boolean, code] }
+        codes:
+          type: array
+          minItems: 1
+          description: For the type code, its values.
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, labels, active]
+            properties:
+              code: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+              labels: { $ref: '#/components/schemas/Labels' }
+              active: { type: boolean }
+        min: { type: integer, description: For the type integer, the lowest value. }
+        max: { type: integer, description: For the type integer, the highest value. }
+        species:
+          type: array
+          minItems: 1
+          items: { type: string }
+          description: 'For an animal field, the species it is asked for. Omitted: every species.'
+
+    PriceFieldValues:
+      type: object
+      description: |
+        The insurer's price fields (ADR 0045): field code -> value, an integer,
+        true or false, or one of the field's codes. Each key is a price field
+        for the animal or the policy, as the reference data defines it.
+      propertyNames: { pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+      additionalProperties:
+        oneOf:
+          - { type: integer }
+          - { type: boolean }
+          - { type: string }
+
+    PriceFact:
+      type: object
+      required: [key, type, owner, occasions]
+      description: One fact a price may depend on (ADR 0045).
+      properties:
+        key: { type: string, description: 'e.g. animal.ageYears, holder.paymentMethod or animal.field.horse-use.' }
+        type: { type: string, enum: [integer, boolean, code, date] }
+        owner: { type: string, enum: [animals, policies, parties, billing, catalog, sales], description: The module that owns the fact. }
+        occasions:
+          type: array
+          items: { type: string, enum: [quote, issue, change, renewal] }
+        codes:
+          type: object
+          description: 'For the type code, where its codes come from: a kind of reference data, a fixed list, the product''s options, the tariff''s codes, or any (free).'
+          properties:
+            reference: { type: string, enum: [species, breed, sex] }
+            values: { type: array, items: { type: string } }
+            product: { type: string, enum: [deductible] }
+            tariff: { type: string, enum: [zone] }
+            free: { type: boolean }
+        field: { type: boolean, description: 'A price field from the reference data, not a built-in fact.' }
+        label: { type: string, description: 'A price field''s label in the language asked for with Accept-Language.' }
+        labels: { $ref: '#/components/schemas/Labels' }
+        active: { type: boolean, description: 'A price field: whether it is still asked for.' }
+        values:
+          type: array
+          description: A price field of the type code, its codes with labels.
+          items:
+            type: object
+            required: [code, label, labels, active]
+            properties:
+              code: { type: string }
+              label: { type: string }
+              labels: { $ref: '#/components/schemas/Labels' }
+              active: { type: boolean }
+        min: { type: integer }
+        max: { type: integer }
+        species: { type: array, items: { type: string } }
 
     Labels:
       type: object
@@ -8296,6 +8415,7 @@ components:
             annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
             deductible: { type: string, description: A deductible option code from the product. }
         life: { $ref: '#/components/schemas/LifeChoice' }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the policy (ADR 0045). Omitted: none.' }
         premium:
           type: object
           additionalProperties: false
@@ -9572,6 +9692,7 @@ components:
             annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
             deductible: { type: string, description: A deductible option code from the product. }
         life: { $ref: '#/components/schemas/LifeChoice' }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the policy (ADR 0045). Omitted: none.' }
         premium:
           type: object
           additionalProperties: false
@@ -9663,6 +9784,7 @@ components:
         groupId: { type: string }
         campaignCode: { type: string }
         paymentInterval: { $ref: '#/components/schemas/PaymentInterval' }
+        fields: { $ref: '#/components/schemas/PriceFieldValues' }
         offer: { $ref: '#/components/schemas/OfferUse' }
         acceptance: { $ref: '#/components/schemas/Acceptance' }
         premium:
@@ -9788,6 +9910,7 @@ components:
         transactionId: { type: string }
         pricing: { $ref: '#/components/schemas/TermPricing' }
         life: { $ref: '#/components/schemas/LifeTerms' }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the policy (ADR 0045). Omitted: none.' }
         changes:
           type: array
           description: Changes of the choices during the term, oldest first.
@@ -9804,6 +9927,7 @@ components:
               pricing: { $ref: '#/components/schemas/TermPricing' }
               life: { $ref: '#/components/schemas/LifeTerms', description: 'The life cover from the change on (ADR 0043).' }
               lifeRemoved: { type: boolean, description: 'The life cover ends from the change. Without it and life: as before.' }
+              fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields from the change on, all of them (ADR 0045). Omitted: none.' }
 
     PolicyVersion:
       type: object
@@ -10316,6 +10440,7 @@ components:
           properties:
             annualLimit: { $ref: '#/components/schemas/NonNegativeMoney' }
             deductible: { type: string }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the policy from the day, all of them (ADR 0045). Omitted: as before.' }
         premium:
           type: object
           additionalProperties: false
@@ -10706,6 +10831,7 @@ components:
         name: { type: string }
         birthDate: { $ref: '#/components/schemas/Date' }
         deceasedOn: { $ref: '#/components/schemas/Date' }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the animal (ADR 0045). Omitted: none.' }
         allowLookup: { type: boolean, description: 'Whether a lookup by identifier, e.g. by a clinic, finds the animal (ADR 0025).' }
         changedBy: { type: string }
         changedAt: { $ref: '#/components/schemas/DateTime' }
@@ -10779,6 +10905,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         birthDate: { $ref: '#/components/schemas/Date' }
         allowLookup: { type: boolean, default: false, description: 'Open for lookup by identifier (ADR 0025). Closed unless given.' }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the animal (ADR 0045).' }
         identifiers:
           type: array
           items: { $ref: '#/components/schemas/IdentifierInput' }
@@ -10804,6 +10931,7 @@ components:
         birthDate: { $ref: '#/components/schemas/Date' }
         deceasedOn: { $ref: '#/components/schemas/Date' }
         allowLookup: { type: boolean }
+        fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the animal (ADR 0045), all of them. Omitted: as before.' }
 
     Litter:
       type: object

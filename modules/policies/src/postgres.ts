@@ -10,7 +10,7 @@
  * offers (ADR 0047).
  */
 import type pg from 'pg';
-import { marketDate } from '@petvold/common';
+import { marketDate, sortedFieldValues } from '@petvold/common';
 import {
   PolicyConflictError,
   type Application,
@@ -55,12 +55,12 @@ export class PostgresPolicyStore implements PolicyStore {
     if (!p) return null;
     const terms = await this.pool.query(
       `select policy_id, term_no, start_date::text as start_date, end_date::text as end_date, product_version, currency, vet_care,
-         deductible_option, premium, riders, transaction_id, pricing, life from policies.term where policy_id = $1 order by term_no`,
+         deductible_option, premium, riders, transaction_id, pricing, life, fields from policies.term where policy_id = $1 order by term_no`,
       [id],
     );
     const versions = await this.pool.query(`select ${VERSION} from policies.policy_version where policy_id = $1 and sys_to is null order by valid_from`, [id]);
     const changes = await this.pool.query(
-      `select term_no, change_no, from_date::text as from_date, vet_care, deductible_option, premium, transaction_id, pricing, life, life_removed
+      `select term_no, change_no, from_date::text as from_date, vet_care, deductible_option, premium, transaction_id, pricing, life, life_removed, fields
        from policies.term_change where policy_id = $1 order by term_no, change_no`,
       [id],
     );
@@ -85,6 +85,7 @@ export class PostgresPolicyStore implements PolicyStore {
             ...(c.pricing === null ? {} : { pricing: c.pricing }),
             ...(c.life === null ? {} : { life: c.life }),
             ...(c.life_removed ? { lifeRemoved: true } : {}),
+            ...(c.fields === null ? {} : { fields: sortedFieldValues(c.fields) }),
           }));
         return own.length ? { ...t, changes: own } : t;
       }),
@@ -175,8 +176,8 @@ export class PostgresPolicyStore implements PolicyStore {
       for (const t of terms) await insertTerm(db, t);
       for (const c of changes) {
         await db.query(
-          `insert into policies.term_change (policy_id, term_no, change_no, from_date, vet_care, deductible_option, premium, transaction_id, pricing, life, life_removed)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          `insert into policies.term_change (policy_id, term_no, change_no, from_date, vet_care, deductible_option, premium, transaction_id, pricing, life, life_removed, fields)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
           [
             c.policyId,
             c.termNo,
@@ -189,6 +190,7 @@ export class PostgresPolicyStore implements PolicyStore {
             c.pricing ? JSON.stringify(c.pricing) : null,
             c.life ? JSON.stringify(c.life) : null,
             !!c.lifeRemoved,
+            c.fields ? JSON.stringify(c.fields) : null,
           ],
         );
       }
@@ -546,8 +548,8 @@ async function endMembership(
 
 async function insertTerm(db: pg.PoolClient, t: Term) {
   await db.query(
-    `insert into policies.term (policy_id, term_no, start_date, end_date, product_version, currency, vet_care, deductible_option, premium, riders, transaction_id, pricing, life)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    `insert into policies.term (policy_id, term_no, start_date, end_date, product_version, currency, vet_care, deductible_option, premium, riders, transaction_id, pricing, life, fields)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
     [
       t.policyId,
       t.termNo,
@@ -562,6 +564,7 @@ async function insertTerm(db: pg.PoolClient, t: Term) {
       t.transactionId,
       t.pricing ? JSON.stringify(t.pricing) : null,
       t.life ? JSON.stringify(t.life) : null,
+      t.fields ? JSON.stringify(t.fields) : null,
     ],
   );
 }
@@ -696,6 +699,7 @@ async function insertApplication(db: pg.PoolClient, a: Application) {
     ...(a.groupId ? { groupId: a.groupId } : {}),
     ...(a.campaignCode ? { campaignCode: a.campaignCode } : {}),
     ...(a.paymentInterval ? { paymentInterval: a.paymentInterval } : {}),
+    ...(a.fields ? { fields: a.fields } : {}),
     ...(a.offer ? { offer: a.offer } : {}),
   };
   await db.query(
@@ -771,6 +775,7 @@ function toTerm(r: Record<string, any>): Term {
     transactionId: r.transaction_id,
     ...(r.pricing === null || r.pricing === undefined ? {} : { pricing: r.pricing }),
     ...(r.life === null || r.life === undefined ? {} : { life: r.life }),
+    ...(r.fields === null || r.fields === undefined ? {} : { fields: sortedFieldValues(r.fields) }),
   };
 }
 

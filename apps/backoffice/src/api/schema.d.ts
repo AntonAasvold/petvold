@@ -1066,7 +1066,7 @@ export interface paths {
          * @description Requires the permission `catalog:read`.
          *
          *     Reference data are the code lists other data point at: `species`,
-         *     `breed` and `sex` (ADR 0022). A code never changes and is never
+         *     `breed`, `sex` and `price-field` (ADR 0022, 0045). A code never changes and is never
          *     deleted; it is deactivated instead. `label` is in the language asked
          *     for with `Accept-Language`, and `labels` has every language.
          */
@@ -1121,6 +1121,32 @@ export interface paths {
          * @description Requires the permission `catalog:read`. Shows who changed what, when and why.
          */
         get: operations["listReferenceItemRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/price-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a price may depend on
+         * @description Requires the permission `catalog:read`.
+         *
+         *     The fact catalog (ADR 0045): the built-in facts Petvold reads through
+         *     its modules, then the price fields from the reference data
+         *     (`animal.field.<code>` and `policy.field.<code>`). A price can only
+         *     depend on a fact in this list. Facts about the policyholder as a
+         *     person (sex, age, citizenship, language) are never in it.
+         */
+        get: operations["listPriceFacts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5340,10 +5366,11 @@ export interface components {
         };
         ReferenceItem: {
             /** @enum {string} */
-            kind: "species" | "breed" | "sex";
+            kind: "species" | "breed" | "sex" | "price-field";
             code: string;
             /** @description The parent code, e.g. the species of a breed. */
             parent?: string;
+            definition?: components["schemas"]["PriceFieldDefinition"];
             /** @description The label in the language asked for with Accept-Language, else English, else the first language. */
             label: string;
             labels: components["schemas"]["Labels"];
@@ -5358,12 +5385,89 @@ export interface components {
             labels: components["schemas"]["Labels"];
             /** @description Required for a new breed: its species. Never changes. */
             parent?: string;
+            definition?: components["schemas"]["PriceFieldDefinition"];
             /** @default true */
             active: boolean;
             /** @description The current revision. Omitted for a new code. */
             basedOnRevision?: number;
             /** @description Required when changing an existing code. */
             reason?: string;
+        };
+        /**
+         * @description What a price field is (ADR 0045). Required for the kind `price-field`, and
+         *     only for it. `appliesTo` and `type` never change, and a code is never
+         *     removed, only deactivated. A field is never about the policyholder as a
+         *     person: it is about the animal or the policy.
+         */
+        PriceFieldDefinition: {
+            /**
+             * @description Where the value is stored: on the animal's revision, or on the policy's term.
+             * @enum {string}
+             */
+            appliesTo: "animal" | "policy";
+            /** @enum {string} */
+            type: "integer" | "boolean" | "code";
+            /** @description For the type code, its values. */
+            codes?: {
+                code: string;
+                labels: components["schemas"]["Labels"];
+                active: boolean;
+            }[];
+            /** @description For the type integer */
+            min?: number;
+            /** @description For the type integer */
+            max?: number;
+            /** @description For an animal field, the species it is asked for. Omitted: every species. */
+            species?: string[];
+        };
+        /**
+         * @description The insurer's price fields (ADR 0045): field code -> value, an integer,
+         *     true or false, or one of the field's codes. Each key is a price field
+         *     for the animal or the policy, as the reference data defines it.
+         */
+        PriceFieldValues: {
+            [key: string]: number | boolean | string;
+        };
+        /** @description One fact a price may depend on (ADR 0045). */
+        PriceFact: {
+            /** @description e.g. animal.ageYears, holder.paymentMethod or animal.field.horse-use. */
+            key: string;
+            /** @enum {string} */
+            type: "integer" | "boolean" | "code" | "date";
+            /**
+             * @description The module that owns the fact.
+             * @enum {string}
+             */
+            owner: "animals" | "policies" | "parties" | "billing" | "catalog" | "sales";
+            occasions: ("quote" | "issue" | "change" | "renewal")[];
+            /** @description For the type code, where its codes come from: a kind of reference data, a fixed list, the product's options, the tariff's codes, or any (free). */
+            codes?: {
+                /** @enum {string} */
+                reference?: "species" | "breed" | "sex";
+                values?: string[];
+                /** @enum {string} */
+                product?: "deductible";
+                /** @enum {string} */
+                tariff?: "zone";
+                free?: boolean;
+            };
+            /** @description A price field from the reference data, not a built-in fact. */
+            field?: boolean;
+            /** @description A price field's label in the language asked for with Accept-Language. */
+            label?: string;
+            labels?: components["schemas"]["Labels"];
+            /** @description A price field: whether it is still asked for. */
+            active?: boolean;
+            /** @description A price field of the type code, its codes with labels. */
+            values?: {
+                code: string;
+                label: string;
+                labels: components["schemas"]["Labels"];
+                active: boolean;
+            }[];
+            min?: number;
+            max?: number;
+            species?: string[];
         };
         /** @description Language tag (BCP 47, e.g. sv, en, de-CH) -> label. */
         Labels: {
@@ -5707,6 +5811,8 @@ export interface components {
                 deductible?: string;
             };
             life?: components["schemas"]["LifeChoice"];
+            /** @description The price fields about the policy (ADR 0045). Omitted: none. */
+            fields?: components["schemas"]["PriceFieldValues"];
             /** @description The premium for the whole term. Omitted: the product's tariff prices it (ADR 0030). For a product with a tariff, a different premium is a manual price: it needs priceOverride and the permission policies:price-override. Required for a product without a tariff. */
             premium?: {
                 amount: components["schemas"]["NonNegativeMoney"];
@@ -6849,6 +6955,8 @@ export interface components {
                 deductible?: string;
             };
             life?: components["schemas"]["LifeChoice"];
+            /** @description The price fields about the policy (ADR 0045). Omitted: none. */
+            fields?: components["schemas"]["PriceFieldValues"];
             /** @description The premium for the whole term. Omitted: the product's tariff prices it (ADR 0030). For a product with a tariff, a different premium is a manual price: it needs priceOverride and the permission policies:price-override. Required for a product without a tariff. */
             premium?: {
                 amount: components["schemas"]["NonNegativeMoney"];
@@ -6918,6 +7026,7 @@ export interface components {
             groupId?: string;
             campaignCode?: string;
             paymentInterval?: components["schemas"]["PaymentInterval"];
+            fields?: components["schemas"]["PriceFieldValues"];
             offer?: components["schemas"]["OfferUse"];
             acceptance: components["schemas"]["Acceptance"];
             /** @description The premium for the term the customer applied at. */
@@ -7032,6 +7141,8 @@ export interface components {
             transactionId: string;
             pricing?: components["schemas"]["TermPricing"];
             life?: components["schemas"]["LifeTerms"];
+            /** @description The price fields about the policy (ADR 0045). Omitted: none. */
+            fields?: components["schemas"]["PriceFieldValues"];
             /** @description Changes of the choices during the term, oldest first. */
             changes?: {
                 changeNo: number;
@@ -7045,6 +7156,8 @@ export interface components {
                 life?: components["schemas"]["LifeTerms"];
                 /** @description The life cover ends from the change. Without it and life: as before. */
                 lifeRemoved?: boolean;
+                /** @description The price fields from the change on, all of them (ADR 0045). Omitted: none. */
+                fields?: components["schemas"]["PriceFieldValues"];
             }[];
         };
         PolicyVersion: {
@@ -7461,6 +7574,8 @@ export interface components {
                 annualLimit?: components["schemas"]["NonNegativeMoney"];
                 deductible?: string;
             };
+            /** @description The price fields about the policy from the day, all of them (ADR 0045). Omitted: as before. */
+            fields?: components["schemas"]["PriceFieldValues"];
             /** @description The premium for a whole term at the new choices. Omitted: the tariff prices it. A different premium needs priceOverride and policies:price-override. */
             premium?: {
                 amount: components["schemas"]["NonNegativeMoney"];
@@ -7755,6 +7870,8 @@ export interface components {
             name: string;
             birthDate: components["schemas"]["Date"];
             deceasedOn?: components["schemas"]["Date"];
+            /** @description The price fields about the animal (ADR 0045). Omitted: none. */
+            fields?: components["schemas"]["PriceFieldValues"];
             /** @description Whether a lookup by identifier, e.g. by a clinic, finds the animal (ADR 0025). */
             allowLookup: boolean;
             changedBy: string;
@@ -7814,6 +7931,8 @@ export interface components {
              * @default false
              */
             allowLookup: boolean;
+            /** @description The price fields about the animal (ADR 0045). */
+            fields?: components["schemas"]["PriceFieldValues"];
             identifiers?: components["schemas"]["IdentifierInput"][];
             owner: {
                 partyId: string;
@@ -7830,6 +7949,8 @@ export interface components {
             birthDate: components["schemas"]["Date"];
             deceasedOn?: components["schemas"]["Date"];
             allowLookup: boolean;
+            /** @description The price fields about the animal (ADR 0045), all of them. Omitted: as before. */
+            fields?: components["schemas"]["PriceFieldValues"];
         };
         Litter: {
             id: string;
@@ -8108,8 +8229,8 @@ export interface components {
         /** @description The job's name, e.g. policies.renewal. */
         Job: string;
         ClaimId: string;
-        /** @description The kind of reference data. */
-        ReferenceKind: "species" | "breed" | "sex";
+        /** @description The kind of reference data. `price-field`: the insurer's own facts about an animal or a policy that a price may depend on (ADR 0045). */
+        ReferenceKind: "species" | "breed" | "sex" | "price-field";
         /** @description The code, e.g. `dog` or `dog-labrador-retriever`. Never changes. */
         ReferenceCode: string;
         /** @description The product, e.g. SE-HUND-VV-LIV. */
@@ -9748,7 +9869,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The kind of reference data. */
+                /** @description The kind of reference data. `price-field`: the insurer's own facts about an animal or a policy that a price may depend on (ADR 0045). */
                 kind: components["parameters"]["ReferenceKind"];
             };
             cookie?: never;
@@ -9778,7 +9899,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The kind of reference data. */
+                /** @description The kind of reference data. `price-field`: the insurer's own facts about an animal or a policy that a price may depend on (ADR 0045). */
                 kind: components["parameters"]["ReferenceKind"];
                 /** @description The code, e.g. `dog` or `dog-labrador-retriever`. Never changes. */
                 code: components["parameters"]["ReferenceCode"];
@@ -9806,7 +9927,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The kind of reference data. */
+                /** @description The kind of reference data. `price-field`: the insurer's own facts about an animal or a policy that a price may depend on (ADR 0045). */
                 kind: components["parameters"]["ReferenceKind"];
                 /** @description The code, e.g. `dog` or `dog-labrador-retriever`. Never changes. */
                 code: components["parameters"]["ReferenceCode"];
@@ -9854,7 +9975,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The kind of reference data. */
+                /** @description The kind of reference data. `price-field`: the insurer's own facts about an animal or a policy that a price may depend on (ADR 0045). */
                 kind: components["parameters"]["ReferenceKind"];
                 /** @description The code, e.g. `dog` or `dog-labrador-retriever`. Never changes. */
                 code: components["parameters"]["ReferenceCode"];
@@ -9879,6 +10000,37 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPriceFacts: {
+        parameters: {
+            query?: {
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The built-in facts, then the price fields by key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PriceFact"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listProductVersionsOnSale: {

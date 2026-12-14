@@ -317,6 +317,22 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       assert.deepEqual((await store.get('pol_t1'))!.terms[0]!.changes, changes);
     });
 
+    it('the term and a change keep their price fields (ADR 0045)', async (store) => {
+      const t = issued();
+      await store.issue(t.policy, { ...t.term, fields: { 'breeder-referral': true, service: 'police' } }, t.version, t.transaction, []);
+      const change = { changeNo: 1, from: '2027-06-01', vetCare: t.term.vetCare, deductibleOption: t.term.deductibleOption, premium: 300_000, transactionId: 'ptx_f1', fields: { service: 'guide' } };
+      const tx: PolicyTransaction = { id: 'ptx_f1', policyId: 'pol_t1', type: 'change', steps: [{ step: 'issued', at }], requestedBy: 'cs', requestedAt: at, supersedes: ['pv_t1'],
+        change: { termNo: 1, changeNo: 1, from: change.from, annualLimit: t.term.vetCare.annualLimit, deductibleOption: t.term.deductibleOption, premium: { amount: 300_000, currency: 'SEK' }, premiumAdjustment: 0, reason: 'x' } };
+      const cur = (await store.get('pol_t1'))!.versions[0]!;
+      const later = '2027-06-01T10:00:00.000Z';
+      const cut: PolicyVersion = { ...cur, id: 'pv_f0', validTo: change.from, sysFrom: later, transactionId: 'ptx_f1' };
+      const next: PolicyVersion = { ...cur, id: 'pv_f1', validFrom: change.from, changeNo: 1, sysFrom: later, transactionId: 'ptx_f1' };
+      await store.apply('pol_t1', [cur.id], [cut, next], { ...tx, requestedAt: later }, [], { changes: [{ ...change, policyId: 'pol_t1', termNo: 1 }] });
+      const term = (await store.get('pol_t1'))!.terms[0]!;
+      assert.deepEqual(term.fields, { 'breeder-referral': true, service: 'police' });
+      assert.deepEqual(term.changes![0]!.fields, { service: 'guide' });
+    });
+
     it('groups keep their members over time, and a policy is in one group at a time', async (store) => {
       const t = issued();
       await store.issue(t.policy, t.term, t.version, t.transaction, []);

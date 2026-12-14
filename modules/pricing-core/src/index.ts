@@ -433,3 +433,4 @@ export function validatePriceTerms(c: PriceTermsContent): string[] {
   for (const k of Object.keys(c)) if (!known.has(k)) fail(`Unknown field '${k}' in the price terms`);
   return errors;
 }
+export * from './facts.ts';

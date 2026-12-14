@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-13 | [Generell prissättning, P1: uppgiftskatalogen och egna fält](2026-12-13-prissattning-p1.md) | #230 |
 | 2026-12-13 | [Offerter, O4: teckna från offerten, och knyta den till en kund](2026-12-13-offerter-o4.md) | #227 |
 | 2026-12-13 | [Offerter, O5: gallring och radering av offerter](2026-12-13-offerter-o5.md) | #228 |
 | 2026-12-13 | [Offerter, O6: offerterna i back office](2026-12-13-offerter-o6.md) | #229 |
@@ -58,6 +59,7 @@ Senaste först.
 | 2026-12-10 | [ADR 0046: dokumentationen i back office på två språk, föreslagen](2026-12-10-adr-0046.md) | #217 |
 | 2026-12-08 | [Ny produkt i back office](2026-12-08-ny-produkt.md) | #216 |
 | 2026-12-08 | [Scenarierna städade](2026-12-08-scenarierna-stadade.md) | #215 |
+| 2026-12-03 | [ADR 0045: generell prissättning, föreslagen](2026-12-03-adr-0045.md) | #214 |
 | 2026-12-02 | [ADR 0044, T3: höjd fast självrisk inom en öppen period](2026-12-02-adr-0044-t3.md) | #213 |
 | 2026-12-02 | [ADR 0044, T1 och T2: obrutet skydd och behandling över förnyelsen](2026-12-02-adr-0044-t1-t2.md) | #212 |
 | 2026-12-01 | [ADR 0044: självriskperiod och försäkringsbelopp över termgränsen, föreslagen](2026-12-01-adr-0044.md) | #211 |

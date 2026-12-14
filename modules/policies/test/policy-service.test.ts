@@ -1260,3 +1260,44 @@ test("a policy or application taken out from an offer gets the offer's price whe
   now = '2026-04-30T10:00:00.000Z';
   await rejects(s.issue(taking(late.id, { animalId: 'ani_young', startDate: '2026-05-01' }), 'cs'), 'conflict', /valid until 2026-04-24/);
 });
+
+function fieldSetup() {
+  let now = '2026-11-15T10:00:00.000Z';
+  let n = 0;
+  const s = new PolicyService({
+    store: new InMemoryPolicyStore(),
+    products: { offer: async () => offer(), versionOnSale: async () => 'SE-HUND@1' },
+    animals: { get: async () => ({ market: 'SE', species: 'dog', birthDate: '2024-03-01' }) },
+    parties: { marketOf: async () => 'SE' },
+    clock: { now: () => now },
+    ids: { next: (p) => `${p}_${++n}` },
+    priceFields: async () => [
+      { code: 'service', active: true, definition: { appliesTo: 'policy', type: 'code', codes: [{ code: 'police', labels: { en: 'Police' }, active: true }, { code: 'guide', labels: { en: 'Guide' }, active: true }] } },
+      { code: 'breeder-referral', active: true, definition: { appliesTo: 'policy', type: 'boolean' } },
+      { code: 'weight-kg', active: true, definition: { appliesTo: 'animal', type: 'integer' } },
+    ],
+  });
+  return { s, at: (iso: string) => (now = iso) };
+}
+
+test('price fields about the policy are kept on the term, changed from a day and follow at renewal (ADR 0045)', async () => {
+  const { s: s2, at: at2 } = fieldSetup();
+  await rejects(s2.issue({ ...yearly, fields: { 'weight-kg': 3 } }, by), 'validation', /'weight-kg' is not a price field for the policy/);
+  await rejects(s2.issue({ ...yearly, fields: { service: 'army' } }, by), 'validation', /'service' must be one of police, guide/);
+  const p = await s2.issue({ ...yearly, fields: { service: 'police', 'breeder-referral': true } }, by);
+  assert.deepEqual(p.terms[0]!.fields, { 'breeder-referral': true, service: 'police' });
+
+  at2('2027-06-01T10:00:00.000Z');
+  // Only the fields change: a change of its own, at the same premium.
+  const tx = await s2.change(p.id, { from: '2027-06-01', vetCare: {}, fields: { service: 'guide' }, premium: { amount: 365_000, currency: 'SEK' }, reason: 'Now a guide dog' }, 'cs');
+  assert.equal(tx.change?.premiumAdjustment, 0);
+  const after = await s2.get(p.id);
+  assert.deepEqual(after.terms[0]!.changes![0]!.fields, { service: 'guide' });
+  assert.deepEqual(effectiveTerms(after.terms[0]!, after.versions.at(-1)!).fields, { service: 'guide' });
+  // Omitted: as before, so nothing changes.
+  await rejects(s2.change(p.id, { from: '2027-07-01', vetCare: {}, premium: { amount: 365_000, currency: 'SEK' }, reason: 'x' }, 'cs'), 'conflict', /changes nothing/);
+
+  at2('2027-11-01T10:00:00.000Z');
+  await s2.renew(p.id, { premium: { amount: 365_000, currency: 'SEK' } }, 'cs');
+  assert.deepEqual((await s2.get(p.id)).terms[1]!.fields, { service: 'guide' });
+});

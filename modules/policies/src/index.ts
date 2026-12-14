@@ -22,7 +22,7 @@
  * and implements the claims engine's PolicyPort.
  */
 import type { ISODate, PolicyPort, PolicySnapshot, Rider, Timestamp, VetCareTerms } from '@petvold/claims-core';
-import { MARKET_LANGUAGES, marketDate } from '@petvold/common';
+import { MARKET_LANGUAGES, marketDate, priceFieldValueProblems, sortedFieldValues, type PriceField, type PriceFieldValues } from '@petvold/common';
 import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef } from '@petvold/pricing-core';
 import {
   underwrite,
@@ -132,6 +132,8 @@ export interface Term {
   pricing?: TermPricing;
   /** Life cover in the term (ADR 0043). Omitted: none. */
   life?: LifeTerms;
+  /** The insurer's price fields about the policy (ADR 0045), field -> value. Omitted: none. */
+  fields?: PriceFieldValues;
 }
 
 /**
@@ -184,6 +186,8 @@ export interface TermChange {
   life?: LifeTerms;
   /** The life cover ends from `from`. */
   lifeRemoved?: boolean;
+  /** The price fields about the policy from `from`, all of them (ADR 0045). Omitted: none. */
+  fields?: PriceFieldValues;
 }
 
 export interface PolicyVersion {
@@ -385,6 +389,8 @@ export interface Application {
   campaignCode?: string;
   /** How often the customer chose to pay (ADR 0040). */
   paymentInterval?: string;
+  /** The price fields about the policy (ADR 0045). */
+  fields?: PriceFieldValues;
   /** The offer it was applied for from (ADR 0047), and whether its price held. */
   offer?: OfferUse;
   acceptance: Acceptance;
@@ -867,6 +873,8 @@ export interface PolicyDeps {
   underwriting?: UnderwritingPort;
   /** Stored with every application's evidence (ADR 0018), e.g. the release version. */
   engineVersion?: string;
+  /** The price fields from the reference data (ADR 0045). Omitted: no policy can have fields. */
+  priceFields?: () => Promise<PriceField[]>;
 }
 
 export interface IssueInput {
@@ -890,6 +898,8 @@ export interface IssueInput {
   campaignCode?: string;
   /** How often the customer pays (ADR 0040), one the product allows. Omitted: the product's default. */
   paymentInterval?: string;
+  /** The insurer's price fields about the policy (ADR 0045), field -> value. */
+  fields?: PriceFieldValues;
   /** How the customer accepted the offer (ADR 0031). */
   acceptance: AcceptanceInput;
   /**
@@ -1041,9 +1051,18 @@ export function effectiveLife(t: Term, v: Pick<PolicyVersion, 'changeNo'>): Life
 }
 
 /** The choices and premium a version follows: the term's, or a change's. Pure. */
-export function effectiveTerms(t: Term, v: Pick<PolicyVersion, 'changeNo'>): { vetCare: VetCareTerms; deductibleOption: string; premium: number } {
+export function effectiveTerms(
+  t: Term,
+  v: Pick<PolicyVersion, 'changeNo'>,
+): { vetCare: VetCareTerms; deductibleOption: string; premium: number; fields?: PriceFieldValues } {
   const c = v.changeNo === undefined ? undefined : t.changes?.find((x) => x.changeNo === v.changeNo);
-  return c ? { vetCare: c.vetCare, deductibleOption: c.deductibleOption, premium: c.premium } : { vetCare: t.vetCare, deductibleOption: t.deductibleOption, premium: t.premium };
+  const from = c ?? t;
+  return { vetCare: from.vetCare, deductibleOption: from.deductibleOption, premium: from.premium, ...(from.fields ? { fields: from.fields } : {}) };
+}
+
+/** Whether two sets of price fields are the same. Pure. */
+function sameFields(a: PriceFieldValues | undefined, b: PriceFieldValues | undefined): boolean {
+  return JSON.stringify(sortedFieldValues(a) ?? null) === JSON.stringify(sortedFieldValues(b) ?? null);
 }
 
 /** The claims engine's view of a version: the term it belongs to and the policy year. Pure. */
@@ -1506,6 +1525,8 @@ export class PolicyService implements PolicyPort {
         riders: structuredClone(prev.riders),
         ...(premium.pricing ? { pricing: premium.pricing } : {}),
         ...(life ? { life } : {}),
+        // The price fields follow as they were at the end of the term (ADR 0045).
+        ...(current.fields ? { fields: structuredClone(current.fields) } : {}),
       },
     };
   }
@@ -1693,6 +1714,8 @@ export class PolicyService implements PolicyPort {
       vetCare: { annualLimit?: number; deductible?: string };
       /** New life sum (ADR 0043); 0 removes the life cover. Omitted: as before. */
       life?: { sum: number };
+      /** The price fields about the policy from the day, all of them (ADR 0045). Omitted: as before. */
+      fields?: PriceFieldValues;
       /** Omitted: the tariff prices the term at the new choices. */
       premium?: { amount: number; currency: string };
       priceOverride?: { reason: string };
@@ -1748,7 +1771,15 @@ export class PolicyService implements PolicyPort {
       ...(lifeAfter ? { life: lifeAfter } : {}),
     });
     const newPremium = this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, term.currency);
-    if (!lifeChanged && deductibleOption === before.deductibleOption && terms.annualLimit === before.vetCare.annualLimit && newPremium.amount === before.premium) {
+    const fieldsAfter = input.fields === undefined ? before.fields : await this.policyFields(input.fields, before.fields);
+    const fieldsChanged = !sameFields(fieldsAfter, before.fields);
+    if (
+      !lifeChanged &&
+      !fieldsChanged &&
+      deductibleOption === before.deductibleOption &&
+      terms.annualLimit === before.vetCare.annualLimit &&
+      newPremium.amount === before.premium
+    ) {
       throw new PolicyError('conflict', 'The change changes nothing');
     }
 
@@ -1764,6 +1795,7 @@ export class PolicyService implements PolicyPort {
       transactionId: txId,
       ...(newPremium.pricing ? { pricing: newPremium.pricing } : {}),
       ...(lifeChanged ? (lifeAfter ? { life: lifeAfter } : { lifeRemoved: true }) : {}),
+      ...(fieldsAfter ? { fields: fieldsAfter } : {}),
     };
     // Later changes registered before this one (ADR 0006): each is laid on top again from its day,
     // keeping what it changed, and the tariff prices it with the choices it now stands on.
@@ -1781,7 +1813,7 @@ export class PolicyService implements PolicyPort {
         delete change.life;
         change.lifeRemoved = true;
       }
-      let current = { annualLimit: terms.annualLimit, deductible: deductibleOption, life: lifeAfter };
+      let current = { annualLimit: terms.annualLimit, deductible: deductibleOption, life: lifeAfter, fields: fieldsAfter };
       for (const [i, l] of later.entries()) {
         const before = affected.find((v) => v.validTo === l.from && v.validFrom < l.from) ?? holderAt;
         const was = effectiveTerms(term, before);
@@ -1792,6 +1824,7 @@ export class PolicyService implements PolicyPort {
           annualLimit: l.vetCare.annualLimit !== was.vetCare.annualLimit ? l.vetCare.annualLimit : current.annualLimit,
           deductible: l.deductibleOption !== was.deductibleOption ? l.deductibleOption : current.deductible,
           life: (lLife?.sum ?? 0) !== (wasLife?.sum ?? 0) ? lLife : current.life,
+          fields: !sameFields(l.fields, was.fields) ? l.fields : current.fields,
         };
         const nextOffer = (await this.d.products.offer(term.productVersion, l.from)) ?? offer;
         let nextVet: VetCareTerms & { deductibleOption: string };
@@ -1825,6 +1858,7 @@ export class PolicyService implements PolicyPort {
           transactionId: txId,
           ...(nextPremium.pricing ? { pricing: nextPremium.pricing } : {}),
           ...(next.life ? { life: next.life } : { lifeRemoved: true }),
+          ...(next.fields ? { fields: next.fields } : {}),
         });
         rebased.push({ changeNo: l.changeNo, from: l.from, as });
         current = next;
@@ -2340,6 +2374,7 @@ export class PolicyService implements PolicyPort {
       ...(input.groupId ? { groupId: input.groupId } : {}),
       ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
       paymentInterval: plan.paymentInterval,
+      ...(plan.fields ? { fields: plan.fields } : {}),
       ...(plan.offerUse ? { offer: plan.offerUse } : {}),
       acceptance: plan.acceptance,
       premium: { amount: plan.premium.amount, currency: plan.offer.currency },
@@ -2435,6 +2470,7 @@ export class PolicyService implements PolicyPort {
       ...(a.groupId ? { groupId: a.groupId } : {}),
       ...(a.campaignCode ? { campaignCode: a.campaignCode } : {}),
       ...(a.paymentInterval ? { paymentInterval: a.paymentInterval } : {}),
+      ...(a.fields ? { fields: a.fields } : {}),
       // The customer accepted this premium; a different price from the tariff today is kept as a manual one with its reason.
       premium: a.premium,
       priceOverride: { reason: `The premium the customer applied at (${a.id})` },
@@ -2693,6 +2729,18 @@ export class PolicyService implements PolicyPort {
     }
   }
 
+  /**
+   * The price fields about a policy as stored (ADR 0045): each a policy field
+   * with a value of its type. A stored value may keep an inactive field or code.
+   */
+  private async policyFields(values: PriceFieldValues | undefined, stored?: PriceFieldValues): Promise<PriceFieldValues | undefined> {
+    if (values === undefined || (typeof values === 'object' && values !== null && Object.keys(values).length === 0)) return undefined;
+    const fields = new Map((await (this.d.priceFields?.() ?? Promise.resolve([]))).map((f) => [f.code, f]));
+    const problems = priceFieldValueProblems(values, fields, 'policy', stored ? { stored } : {});
+    if (problems.length > 0) throw new PolicyError('validation', problems.join('; '));
+    return sortedFieldValues(values);
+  }
+
   /** Everything an issue checks and computes before anything is stored. */
   private async planIssue(input: IssueInput, by: string, rights: CallerRights) {
     const profile = this.profile(input.market);
@@ -2727,6 +2775,7 @@ export class PolicyService implements PolicyPort {
     }
     const endDate = addMonths(input.startDate, offer.termMonths);
     const { deductibleOption, ...terms } = vetCare;
+    const fields = await this.policyFields(input.fields);
     const life = input.life ? this.lifeForNew(offer, animal, input.life.sum, input.startDate, endDate, input.productVersion) : undefined;
     let group: { kind: 'litter' | 'household'; memberNo: number } | undefined;
     if (input.groupId !== undefined) {
@@ -2760,7 +2809,22 @@ export class PolicyService implements PolicyPort {
     const allowed = offer.paymentIntervals ?? ['year'];
     const paymentInterval = input.paymentInterval ?? fromOffer?.offer.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
     if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
-    return { now, today, animal, offer, endDate, terms, deductibleOption, life, premium, acceptance, paymentInterval, offerUse: fromOffer?.use, policyId: this.d.ids.next('pol') };
+    return {
+      now,
+      today,
+      animal,
+      offer,
+      endDate,
+      terms,
+      deductibleOption,
+      life,
+      fields,
+      premium,
+      acceptance,
+      paymentInterval,
+      offerUse: fromOffer?.use,
+      policyId: this.d.ids.next('pol'),
+    };
   }
 
   /**
@@ -2834,6 +2898,7 @@ export class PolicyService implements PolicyPort {
       transactionId: txId,
       ...(premium.pricing ? { pricing: premium.pricing } : {}),
       ...(plan.life ? { life: plan.life } : {}),
+      ...(plan.fields ? { fields: plan.fields } : {}),
     };
     const version: PolicyVersion = {
       id: this.d.ids.next('pv'),
