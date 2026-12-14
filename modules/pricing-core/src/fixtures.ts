@@ -1,5 +1,5 @@
 /** Example data for tests and the dev server. Made up (ADR 0009). */
-import type { PriceTermsContent, TariffContent } from './index.ts';
+import type { PriceTermsContent, TariffContent, TariffV2Content } from './index.ts';
 
 /** A made-up Swedish dog tariff (ADR 0009). */
 export const TARIFF: TariffContent = {
@@ -41,4 +41,48 @@ export const PRICE_TERMS: PriceTermsContent = {
   ],
   campaigns: [{ code: 'PUPPY2026', validFrom: '2026-01-01', validTo: '2027-01-01', bp: 2_000, newPoliciesOnly: true }],
   maxTotalDiscountBp: 3_000,
+};
+
+/**
+ * A made-up tariff.v2 (ADR 0045, ADR 0009) for dogs and horses: age grouped
+ * into bands and crossed with the breed's risk group, neutering, the
+ * deductible, the zone, and for horses a price field for their use.
+ */
+export const TARIFF_V2: TariffV2Content = {
+  market: 'SE',
+  currency: 'SEK',
+  base: {
+    facts: ['animal.species', 'cover.annualLimit'],
+    rows: [
+      { values: ['dog', 6_000_000], amount: 300_000 },
+      { values: ['horse', 6_000_000], amount: 500_000 },
+    ],
+  },
+  zones: { prefixes: { '1': 'city', '41': 'city' }, default: 'rural' },
+  derived: [
+    { code: 'risk', kind: 'map', fact: 'animal.breed', values: { 'dog-bulldog': 'high' }, default: 'normal' },
+    { code: 'age-group', kind: 'bands', fact: 'animal.ageYears', bands: [{ from: 0, value: 'young' }, { from: 7, value: 'senior' }] },
+  ],
+  factors: [
+    {
+      code: 'age-risk',
+      labels: { en: 'Age and breed group', de: 'Alter und Rassegruppe' },
+      kind: 'grid',
+      facts: ['derived.age-group', 'derived.risk'],
+      values: { young: { normal: 10_000, high: 12_000 }, senior: { normal: 13_000, high: 17_000 } },
+    },
+    { code: 'neutered', labels: { en: 'Neutered' }, kind: 'map', fact: 'animal.neutered', values: { true: 9_500 }, default: 10_000 },
+    { code: 'deductible', kind: 'map', fact: 'cover.deductible', values: { standard: 10_000, high: 8_500 } },
+    { code: 'zone', kind: 'map', fact: 'holder.zone', values: { city: 11_500, rural: 9_500 } },
+    {
+      code: 'competition',
+      labels: { en: 'Competition horse' },
+      when: { all: [{ fact: 'animal.species', op: 'eq', value: 'horse' }, { fact: 'animal.field.usage', op: 'eq', value: 'competition' }] },
+      kind: 'map',
+      fact: 'animal.field.usage',
+      values: { competition: 14_000 },
+    },
+  ],
+  minimumAnnual: 120_000,
+  roundTo: 100,
 };

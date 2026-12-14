@@ -7,14 +7,26 @@
  * someone other than the one who submitted it. A published version never changes.
  *
  * A tariff (ADR 0030) is a series too, with the same lifecycle: its versions
- * have a tariff calculation model, e.g. 'tariff.v1', and tariff content. A
+ * have a tariff calculation model, 'tariff.v1' or 'tariff.v2' (ADR 0045), and tariff content. A
  * series holds either claims rules or tariffs, never both.
  *
  * Price terms (ADR 0030) and underwriting rules (ADR 0031, 'underwriting.v1')
  * are series of their own in the same way.
  */
 import { canonicalJson, sha256, type ClaimsRules, type ISODate, type RulesPort } from '@petvold/claims-core';
-import { PRICE_TERMS_MODELS, TARIFF_MODELS, validatePriceTerms, validateTariff, type PriceTermsContent, type TariffContent, type TariffRef } from '@petvold/pricing-core';
+import {
+  factCatalog,
+  PRICE_TERMS_MODELS,
+  TARIFF_MODELS,
+  validatePriceTerms,
+  validateTariff,
+  validateTariffV2,
+  type FactDefinition,
+  type PriceTermsContent,
+  type TariffContent,
+  type TariffRef,
+  type TariffV2Content,
+} from '@petvold/pricing-core';
 import { UNDERWRITING_MODELS, validateUnderwriting, type UnderwritingContent, type UnderwritingRef } from '@petvold/underwriting-core';
 
 export type RuleSetStatus = 'draft' | 'in_review' | 'published' | 'retired';
@@ -110,6 +122,8 @@ export interface DecisioningDeps {
   clock: { now(): string };
   /** The calculation models the engine has, e.g. Object.keys(CALCULATION_MODELS). Tariff models are always known. */
   calculationModels: readonly string[];
+  /** The fact catalog with the insurer's price fields (ADR 0045), which a tariff.v2 is checked against. Omitted: the built-in facts. */
+  priceFacts?: () => Promise<FactDefinition[]>;
 }
 
 /** The checksum of a rule set version's content (ADR 0021). */
@@ -166,7 +180,7 @@ export class DecisioningService {
   /** A new draft in the series, with the next version number. */
   async createDraft(series: string, input: DraftInput, by: string): Promise<RuleSetVersion> {
     if (!SERIES.test(series)) throw new RuleSetError('validation', `Invalid series '${series}': capital letters, digits and hyphens`);
-    this.validate(input);
+    await this.validate(input);
     const existing = await this.d.store.list(series);
     if (existing.length && familyOf(existing[0]!.calculationModel) !== familyOf(input.calculationModel)) {
       throw new RuleSetError('validation', `The series ${series} holds ${familyOf(existing[0]!.calculationModel)}`);
@@ -187,7 +201,7 @@ export class DecisioningService {
   /** Changes a draft. Only drafts can change. */
   async updateDraft(series: string, version: number, input: DraftInput): Promise<RuleSetVersion> {
     const v = await this.inStatus(series, version, 'draft');
-    this.validate(input);
+    await this.validate(input);
     if (familyOf(v.calculationModel) !== familyOf(input.calculationModel)) {
       throw new RuleSetError('validation', `The series ${series} holds ${familyOf(v.calculationModel)}`);
     }
@@ -230,10 +244,10 @@ export class DecisioningService {
   }
 
   /** The tariff in force in a series on a date (ADR 0030), with its reference for the evidence. */
-  async tariffInForce(series: string, onDate: ISODate): Promise<{ content: TariffContent; ref: TariffRef } | null> {
+  async tariffInForce(series: string, onDate: ISODate): Promise<{ content: TariffContent | TariffV2Content; ref: TariffRef } | null> {
     const v = inForce(await this.d.store.list(series), onDate);
     if (!v || !isTariffModel(v.calculationModel)) return null;
-    return { content: v.content as unknown as TariffContent, ref: { series: v.series, version: v.version, checksum: v.checksum! } };
+    return { content: v.content as unknown as TariffContent | TariffV2Content, ref: { series: v.series, version: v.version, checksum: v.checksum! } };
   }
 
   /** The price terms in force in a series on a date (ADR 0030), with their reference for the evidence. */
@@ -273,7 +287,7 @@ export class DecisioningService {
     throw e;
   };
 
-  private validate(input: DraftInput): void {
+  private async validate(input: DraftInput): Promise<void> {
     const fail = (m: string): never => {
       throw new RuleSetError('validation', m);
     };
@@ -286,7 +300,9 @@ export class DecisioningService {
     if (kind !== 'claims-rules') {
       const errors =
         kind === 'tariff'
-          ? validateTariff(c as unknown as TariffContent)
+          ? input.calculationModel === 'tariff.v2'
+            ? validateTariffV2(c as unknown as TariffV2Content, (await this.d.priceFacts?.()) ?? factCatalog())
+            : validateTariff(c as unknown as TariffContent)
           : kind === 'price-terms'
             ? validatePriceTerms(c as unknown as PriceTermsContent)
             : validateUnderwriting(c as unknown as UnderwritingContent);

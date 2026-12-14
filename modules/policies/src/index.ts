@@ -23,7 +23,7 @@
  */
 import type { ISODate, PolicyPort, PolicySnapshot, Rider, Timestamp, VetCareTerms } from '@petvold/claims-core';
 import { MARKET_LANGUAGES, marketDate, priceFieldValueProblems, sortedFieldValues, type PriceField, type PriceFieldValues } from '@petvold/common';
-import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef } from '@petvold/pricing-core';
+import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef, type TariffV2Content } from '@petvold/pricing-core';
 import {
   underwrite,
   UnderwritingError,
@@ -816,7 +816,7 @@ export interface PartyPort {
 
 /** The tariff in force, from the decisioning module (ADR 0030). */
 export interface TariffPort {
-  tariffInForce(series: string, onDate: ISODate): Promise<{ content: TariffContent; ref: TariffRef } | null>;
+  tariffInForce(series: string, onDate: ISODate): Promise<{ content: TariffContent | TariffV2Content; ref: TariffRef } | null>;
   priceTermsInForce?(series: string, onDate: ISODate): Promise<{ content: PriceTermsContent; ref: TariffRef } | null>;
 }
 

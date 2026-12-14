@@ -114,12 +114,69 @@ Svaret för ett eget fält (utdrag):
   "values": [{ "code": "family", "label": "Familj", "active": true }, { "code": "competition", "label": "Tävling", "active": true }] }
 ```
 
-*Inte byggt än:* tariffen och prisvillkoren läser ännu inte katalogen. Det kommer med `tariff.v2` (P2), `price-terms.v2` (P3) och uppgifterna som samlas vid prissättningen (P4).
+En `tariff.v2` läser katalogen, se nästa avsnitt.
+
+*Inte byggt än:* prisvillkoren läser ännu inte katalogen (`price-terms.v2`, P3). Prissättningen samlar ännu bara de uppgifter som prisindikationen och policyn redan har, se nästa avsnitt (P4).
+
+## Tariff med faktorer: `tariff.v2`
+
+En tariff med `calculationModel: "tariff.v2"` (ADR 0045) har samma livscykel och samma räkning som `tariff.v1`, men faktorerna är data:
+
+- **Grundpremien** är en tabell över en eller två uppgifter ur katalogen, oftast art och försäkringsbelopp.
+- **Härledda uppgifter** (`derived`) grupperar en uppgift först, till exempel ras till riskgrupp (`map`) eller ålder till åldersgrupp (`bands`). De läses som `derived.<kod>`.
+- **Zonerna** (`zones`) ger uppgiften `holder.zone` från postnumret, med det längsta matchande prefixet.
+- **Faktorerna** gäller i ordning. Varje faktor har en kod, etiketter per språk och en sort:
+  - `bands`: ett heltal, där det högsta `from` som inte är över värdet gäller
+  - `map`: ett värde till faktor
+  - `grid`: två uppgifter, för samverkan, till exempel åldersgrupp × riskgrupp
+- **Ett villkor** (`when`) gör att en faktor bara gäller ibland.
+- **`default`** är faktorn för ett värde som saknas eller inte står i tabellen. Utan förval går ett sådant värde inte att prissätta, och svaret blir `422`.
+
+Tabellens nycklar är värdet som text: en kod, `true` eller `false`, eller ett heltal.
+
+**Ett villkor** är ett jämförande eller en kombination:
+- `{ "fact": "animal.species", "op": "eq", "value": "horse" }`, där operatorerna är `eq`, `ne`, `in` (en lista), `gte`, `lt` och `between` (två gränser, båda med)
+- `all`, `any` eller `not` av andra villkor, högst tre nivåer
+
+Ett jämförande på en uppgift som inte är känd gäller inte.
+
+**Exempel:** en faktor för tävlingshästar, med bolagets egna fält `usage`:
+
+```json
+{ "code": "competition", "labels": { "sv": "Tävlingshäst" },
+  "when": { "all": [ { "fact": "animal.species", "op": "eq", "value": "horse" },
+                     { "fact": "animal.field.usage", "op": "eq", "value": "competition" } ] },
+  "kind": "map", "fact": "animal.field.usage", "values": { "competition": 14000 } }
+```
+
+och samverkan mellan ålder och rasgrupp:
+
+```json
+{ "derived": [
+    { "code": "risk", "kind": "map", "fact": "animal.breed", "values": { "dog-bulldog": "high" }, "default": "normal" },
+    { "code": "age-group", "kind": "bands", "fact": "animal.ageYears",
+      "bands": [ { "from": 0, "value": "young" }, { "from": 7, "value": "senior" } ] } ],
+  "factors": [
+    { "code": "age-risk", "kind": "grid", "facts": ["derived.age-group", "derived.risk"],
+      "values": { "young": { "normal": 10000, "high": 12000 }, "senior": { "normal": 13000, "high": 17000 } } } ] }
+```
+
+**Kontrollen** sker när versionen sparas. Varje uppgift ska finnas i katalogen, med bolagets egna fält. Sorten och operatorn ska passa uppgiftens typ, och en kod ska finnas där koderna är kända: fasta listor, tariffens zoner och de härledda uppgifternas koder. Felen kommer som en lista med `422`.
+
+**I förklaringen** blir varje faktor ett steg med `code: "factor"`, faktorns egen kod i `factor`, och värdet den kom från i `basis`. `facts.used` har värdet av varje uppgift tariffen läste, och `null` för en uppgift som inte var känd. Andra uppgifter finns inte där. `inputHash` räknas över dem, så en uppgift som tariffen inte läste ändrar inte priset eller hashen.
+
+```json
+{ "code": "factor", "factor": "neutered", "value": 9500, "basis": "true", "amount": 370500 }
+```
+
+**Från `tariff.v1`:** funktionen `tariffV2From` i `pricing-core` gör om en `tariff.v1` till en `tariff.v2` som ger samma pris i varje steg. Back office erbjuder det som ett nytt utkast i P5.
+
+**Uppgifterna som finns i dag:** prissättningen ger tariffen djurets art, ras och ålder i år och månader, försäkringsbelopp, självrisk och om livförsäkring ingår. Den ger också termens längd i månader, zonen, gruppen och kampanjkoden. Kastrering, betalningssätt, egna fält och övriga uppgifter samlas genom portar i P4. Till dess gäller förvalet för dem.
 
 ## Vad priset sparar
 
 Priset sparar inte postnumret, bara zonen (GDPR artikel 5.1 c). Svaret har:
-- `facts` med ålder, riskgrupp, zon och dagar
+- `facts` med ålder, riskgrupp (bara `tariff.v1`), zon och dagar, och för `tariff.v2` uppgifterna tariffen läste (`used`)
 - tariffens version och kontrollsumma
 - `inputHash`
 
@@ -127,7 +184,7 @@ Samma uppgifter ger samma `inputHash`.
 
 ## Tariffens fält
 
-En tariffversion skapas med `POST /v1/rule-sets/{serie}/versions` och `calculationModel: "tariff.v1"`. Den har samma livscykel som skaderegler (se [Produktkonfiguration](produktkonfiguration.md#regeluppsättningar)). En serie innehåller antingen tariffer eller skaderegler, aldrig båda.
+En tariffversion skapas med `POST /v1/rule-sets/{serie}/versions` och `calculationModel: "tariff.v1"`, eller `"tariff.v2"` med fälten i avsnittet ovan. Den har samma livscykel som skaderegler (se [Produktkonfiguration](produktkonfiguration.md#regeluppsättningar)). En serie innehåller antingen tariffer eller skaderegler, aldrig båda.
 
 | Fält | Betyder |
 | --- | --- |
@@ -153,5 +210,7 @@ Kampanjkoder:          PUPPY2026; 2026-01-01; 2027-01-01; 20; new
 ```
 
 Formuläret säger vad som är fel innan något skickas, till exempel en zon utan faktor eller en art utan åldersband från 0 år. Det går också att växla till JSON.
+
+Formuläret gäller `tariff.v1`. En `tariff.v2` redigeras som JSON tills P5.
 
 *Inte byggt än:* skatt per marknad, och simulering av tariffer och prisvilkor mot sparade priser.
