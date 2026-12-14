@@ -21,7 +21,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Offerter O5, PR #228: en offert som inte antogs tappar namn, e-postadress och djurets namn 90 dagar efter sista dagen, och PDF:en raderas (migration 0086). Detsamma sker på begäran med `POST /v1/offers/{id}/erasures` och när kunden anonymiseras. Lagringstiden `offerRetentionDays` sätts per marknad.
 - Offerter O6, PR #229: back office har Skicka som offert och Teckna från offert i Ny försäkring, sidan Offerter med sök på e-post och offertnummer, och offertens sida med mejlet, PDF:en, knyta till kund, dra tillbaka och radera. Kundens sida listar offerterna. ADR 0047 är klar.
 - Generell prissättning P1, PR #230: ADR 0045 beslutad med förslagen (från #214). Egna fält för priset som referensdatans sort `price-field` (migration 0087), med värden på djurets revision och på policyns term och ändring (0088, 0089), och katalogen över uppgifterna i `GET /v1/price-facts`.
-- Generell prissättning P2, PR #NNN: tariffmodellen `tariff.v2` med grundpremie och faktorer som tabeller (`bands`, `map`, `grid`), härledda uppgifter och villkor, kontrollerad mot katalogen med egna fält. Priset sparar de uppgifter tariffen läste (`facts.used`). `tariffV2From` gör om en `tariff.v1` till samma pris.
+- Generell prissättning P2, PR #231: tariffmodellen `tariff.v2` med grundpremie och faktorer som tabeller (`bands`, `map`, `grid`), härledda uppgifter och villkor, kontrollerad mot katalogen med egna fält. Priset sparar de uppgifter tariffen läste (`facts.used`). `tariffV2From` gör om en `tariff.v1` till samma pris.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).

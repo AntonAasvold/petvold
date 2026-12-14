@@ -1,4 +1,4 @@
-# Generell prissättning, P2: `tariff.v2` med faktorer som tabeller (PR #NNN)
+# Generell prissättning, P2: `tariff.v2` med faktorer som tabeller (PR #231)
 
 **Datum:** 2026-12-14 **ADR:** 0045, 0030, 0018 **Moduler:** `pricing-core`, `decisioning`, `policies`, `api`
 
