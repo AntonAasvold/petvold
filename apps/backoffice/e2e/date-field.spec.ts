@@ -34,3 +34,19 @@ test('a date is typed or picked in the calendar, and an invalid one is marked wi
   await expect(field.locator('vaadin-date-picker')).toHaveAttribute('invalid', '');
   await expect(field).toContainText('Give a date as YYYY-MM-DD within the allowed days');
 });
+
+test("a customer's date of birth is the same date field, with no day after today", async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Token' }).click();
+  await page.getByRole('option', { name: 'dev-seller', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.evaluate(() => (history.pushState({}, '', '/parties/new'), dispatchEvent(new PopStateEvent('popstate'))));
+  const field = page.locator('pv-party-register pv-date[label="Date of birth"]');
+  const input = field.getByRole('combobox', { name: 'Date of birth' });
+  await input.fill('19850314');
+  await input.press('Enter');
+  await expect(field).toHaveJSProperty('value', '1985-03-14');
+  await input.fill('2999-01-01');
+  await input.press('Enter');
+  await expect(field.locator('vaadin-date-picker')).toHaveAttribute('invalid', '');
+});
