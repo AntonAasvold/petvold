@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALCULATION_MODELS, ClaimsService } from '@petvold/claims-core';
 import { FixedClock, InMemoryClaimsStore, InMemoryPolicyPort, SequentialIds, fixtures } from '@petvold/claims-store-memory';
-import { PRICE_TERMS, TARIFF } from '@petvold/pricing-core/fixtures';
+import { PRICE_TERMS, TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
+import { factCatalog } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import {
   DecisioningRulesPort,
@@ -139,6 +140,20 @@ test('a tariff series has the same lifecycle, and is never mixed with claims rul
   await publish(service, input());
   assert.equal(await service.tariffInForce('SE-HUND-VV', '2026-06-01'), null);
   await assert.rejects(service.createDraft('SE-HUND-VV', tariff, AUTHOR), /holds claims rules/);
+});
+
+test('a tariff.v2 is checked against the fact catalog the installation gives, with its price fields (ADR 0045)', async () => {
+  const clock = new FixedClock('2026-11-14T10:00:00.000Z');
+  const draft = { content: TARIFF_V2 as never, calculationModel: 'tariff.v2', effectiveFrom: '2026-01-01' };
+  const without = new DecisioningService({ store: new InMemoryRuleSetStore(), clock, calculationModels: [] });
+  await assert.rejects(without.createDraft('SE-TARIFF-V2', draft, AUTHOR), /animal\.field\.usage' is not in the catalog/);
+  const usage = { code: 'usage', active: true, definition: { appliesTo: 'animal' as const, type: 'code' as const, codes: [{ code: 'family' }, { code: 'competition' }] } };
+  const service = new DecisioningService({ store: new InMemoryRuleSetStore(), clock, calculationModels: [], priceFacts: async () => factCatalog([usage]) });
+  const d = await service.createDraft('SE-TARIFF-V2', draft, AUTHOR);
+  await assert.rejects(service.createDraft('SE-TARIFF-V2', { ...draft, calculationModel: 'tariff.v1' }, AUTHOR), /Unknown field 'base'|basePremiums/);
+  await service.submit('SE-TARIFF-V2', d.version, AUTHOR);
+  await service.publish('SE-TARIFF-V2', d.version, PUBLISHER);
+  assert.deepEqual((await service.tariffInForce('SE-TARIFF-V2', '2026-06-01'))?.content, TARIFF_V2);
 });
 
 test('price terms are a series of their own, with the same lifecycle (ADR 0030)', async () => {

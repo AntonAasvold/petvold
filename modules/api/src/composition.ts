@@ -43,7 +43,7 @@ import { PostgresSchedulingStore } from '@petvold/scheduling/postgres';
 import { hostname } from 'node:os';
 import { defaultJobs } from './jobs.ts';
 import { PostgresPolicyStore } from '@petvold/policies/postgres';
-import { tariffCoverage } from '@petvold/pricing-core';
+import { factCatalog, tariffCoverage } from '@petvold/pricing-core';
 import { underwritingCoverage } from '@petvold/underwriting-core';
 import { InMemoryIdempotencyStore, type AppDeps, type IdempotencyStore } from './app.ts';
 import { assertRoleDefinitions, DEFAULT_ROLES, type RoleDefinitions } from './permissions.ts';
@@ -268,7 +268,13 @@ export async function compose(config: InstallationConfig): Promise<Installation>
 
   const rulesPool = pool('decisioning', 2);
   const ruleStore: RuleSetStore = rulesPool ? new PostgresRuleSetStore(rulesPool) : new InMemoryRuleSetStore();
-  const decisioning = new DecisioningService({ store: ruleStore, clock, calculationModels: Object.keys(CALCULATION_MODELS) });
+  // A tariff.v2 is checked against the fact catalog with the insurer's price fields (ADR 0045); the reference store is set below.
+  const decisioning = new DecisioningService({
+    store: ruleStore,
+    clock,
+    calculationModels: Object.keys(CALCULATION_MODELS),
+    priceFacts: async () => factCatalog(await priceFieldsFrom(referenceStore)),
+  });
 
   const catalogPool = pool('catalog', 2);
   const referenceStore: ReferenceDataStore = catalogPool ? new PostgresReferenceDataStore(catalogPool) : new InMemoryReferenceDataStore();

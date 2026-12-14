@@ -178,7 +178,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] Kö och beslut för manuell prövning, återkallelse och utgång
 - [ ] Generell prissättning: faktorer och rabatter som regler (ADR 0045):
   - [x] P1: uppgiftskatalogen och egna fält på djur och policy (#230)
-  - [ ] P2: `tariff.v2` med faktorer som tabeller och villkor
+  - [x] P2: `tariff.v2` med faktorer som tabeller och villkor (#231)
   - [ ] P3: `price-terms.v2` med rabatter som regler
   - [ ] P4: uppgifterna samlas genom portar och sparas med priset
   - [ ] P5: generella formulär i back office

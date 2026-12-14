@@ -12,6 +12,7 @@ import { animalPort, productPort } from '../src/wiring.ts';
 import { CALCULATION_MODELS } from '@petvold/claims-core';
 import { DecisioningService, InMemoryRuleSetStore } from '@petvold/decisioning';
 import { PRICE_TERMS, TARIFF } from '@petvold/pricing-core/fixtures';
+import { tariffV2From } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 
 const tokens: Record<string, Principal> = {
@@ -129,7 +130,7 @@ async function setup() {
     for (const e of events) await policies.handleAnimalEvent(e);
     await animalStore.markPublished(events.map((e) => e.id), clock.now());
   };
-  return Object.assign(call, { clock, animals, relay });
+  return Object.assign(call, { clock, animals, relay, decisioning });
 }
 
 const issueBody = {
@@ -310,6 +311,25 @@ test('a price indication from the product\'s tariff, with ids or with the facts'
   assert.equal((await call('POST', '/v1/quotes', 'sellerDe', body)).status, 403);
   assert.equal((await call('POST', '/v1/quotes', 'handler', body)).status, 403); // no policies:quote
   assert.equal((await call('POST', '/v1/quotes', 'seller', { ...body, animalId: undefined })).status, 422);
+});
+
+test('a tariff.v2 in force prices as the tariff.v1 it was converted from, with its factors in the breakdown (ADR 0045)', async () => {
+  const call = await setup();
+  await call.decisioning.createDraft('SE-HUND-TARIFF', { content: tariffV2From(TARIFF) as never, calculationModel: 'tariff.v2', effectiveFrom: '2026-12-01' }, 'author');
+  await call.decisioning.submit('SE-HUND-TARIFF', 2, 'author');
+  await call.decisioning.publish('SE-HUND-TARIFF', 2, 'publisher');
+  const body = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-12-01', animalId: 'ani_rex', policyholderPartyId: 'pty_anna' };
+  const res = await call('POST', '/v1/quotes', 'seller', body);
+  assert.equal(res.status, 200);
+  assert.ok(validatorFor('Quote')(structuredClone(res.body)), JSON.stringify(validatorFor('Quote').errors));
+  assert.equal(res.body.price.annualPremium, 256_500, 'as with tariff.v1');
+  assert.deepEqual(res.body.price.breakdown.filter((s: any) => s.code === 'factor').map((s: any) => s.factor), ['age', 'breed-group', 'deductible', 'zone']);
+  assert.deepEqual(res.body.price.tariff.version, 2);
+  assert.equal(res.body.price.facts.used['holder.zone'], 'rural');
+  // Issued with it, the policy keeps the price and the facts it read.
+  const issued = await call('POST', '/v1/policies', 'seller', issueBody);
+  assert.equal(issued.status, 201);
+  assert.equal(issued.body.terms[0].premium, REX_PREMIUM);
 });
 
 test('an offer to a prospective customer: made, found by email, withdrawn, and expired by the run (ADR 0047)', async () => {

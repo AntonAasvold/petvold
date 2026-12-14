@@ -26,7 +26,8 @@ import {
   type Principal,
   type RoleDefinitions,
 } from '@petvold/api';
-import { TARIFF } from '@petvold/pricing-core/fixtures';
+import { TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
+import { tariffV2From } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { docsPage, SCALAR_VERSION } from '../src/docs.ts';
 
@@ -684,6 +685,21 @@ test('a tariff is a rule set series with a tariff model; it cannot be simulated 
   assertSchema('RuleSetVersion', await published.json());
   const sim = await call('POST', `${base}/1/simulations`, { token: 'author', key: 'key-00000785', body: { from: '2026-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' } });
   assert.equal(sim.status, 422);
+});
+
+test('a tariff.v2 is checked against the fact catalog and follows the contract (ADR 0045)', async () => {
+  const { call } = setup();
+  const base = '/v1/rule-sets/SE-TARIFF-V2/versions';
+  // The example reads a price field this installation does not have.
+  const unknown = await call('POST', base, { token: 'author', key: 'key-00000791', body: { content: TARIFF_V2, calculationModel: 'tariff.v2', effectiveFrom: '2026-01-01' } });
+  assert.equal(unknown.status, 422);
+  assert.match(JSON.stringify(await unknown.json()), /animal\.field\.usage' is not in the catalog/);
+  const created = await call('POST', base, { token: 'author', key: 'key-00000792', body: { content: tariffV2From(TARIFF), calculationModel: 'tariff.v2', effectiveFrom: '2026-01-01' } });
+  assert.equal(created.status, 201);
+  assertSchema('RuleSetVersion', await created.json());
+  // tariff.v1 content under the model tariff.v2 is refused, and the other way round.
+  assert.equal((await call('POST', base, { token: 'author', key: 'key-00000793', body: { content: TARIFF, calculationModel: 'tariff.v2', effectiveFrom: '2026-01-01' } })).status, 422);
+  assert.equal((await call('POST', base, { token: 'author', key: 'key-00000794', body: { content: tariffV2From(TARIFF), calculationModel: 'tariff.v1', effectiveFrom: '2026-01-01' } })).status, 422);
 });
 
 test('rule sets: an author drafts and submits, a publisher publishes; the steps follow the contract', async () => {

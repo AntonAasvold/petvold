@@ -5152,8 +5152,8 @@ export interface components {
             };
             reason: string;
         };
-        /** @description Claims rules, a tariff (calculation model tariff.v1), price terms (price-terms.v1, ADR 0030) or underwriting rules (underwriting.v1, ADR 0031). */
-        RuleSetContent: components["schemas"]["ClaimsRulesContent"] | components["schemas"]["TariffContent"] | components["schemas"]["PriceTermsContent"] | components["schemas"]["UnderwritingContent"];
+        /** @description Claims rules, a tariff (calculation model tariff.v1, or tariff.v2 from ADR 0045), price terms (price-terms.v1, ADR 0030) or underwriting rules (underwriting.v1, ADR 0031). */
+        RuleSetContent: components["schemas"]["ClaimsRulesContent"] | components["schemas"]["TariffContent"] | components["schemas"]["TariffV2Content"] | components["schemas"]["PriceTermsContent"] | components["schemas"]["UnderwritingContent"];
         /**
          * @description Underwriting rules (ADR 0031): whether an application for a new policy
          *     is accepted, accepted with riders, referred to a person or declined.
@@ -5252,6 +5252,118 @@ export interface components {
             }[];
         };
         /**
+         * @description A tariff with the calculation model tariff.v2 (ADR 0045). The base
+         *     premium is a table over one or two facts from the catalog
+         *     (GET /v1/price-facts); each factor is a table over a fact, applied in
+         *     order when its condition holds. A table's keys are the fact's values as
+         *     text: a code, 'true' or 'false', or a whole number. A fact can be
+         *     grouped first into a derived fact, read as derived.<code>. The zones
+         *     give the fact holder.zone from the postal code. Then, as in tariff.v1:
+         *     at least the minimum, rounded half up to a multiple of roundTo.
+         */
+        TariffV2Content: {
+            market: components["schemas"]["Market"];
+            currency: components["schemas"]["Currency"];
+            base: {
+                /**
+                 * @example [
+                 *       "animal.species",
+                 *       "cover.annualLimit"
+                 *     ]
+                 */
+                facts: string[];
+                rows: {
+                    values: components["schemas"]["FactValue"][];
+                    amount: components["schemas"]["NonNegativeMoney"];
+                }[];
+            };
+            zones: {
+                /** @description Postal code prefix -> zone. The longest match applies. */
+                prefixes: {
+                    [key: string]: string;
+                };
+                default: string;
+            };
+            /** @description Groupings, in order; one may read those before it. map: a value to a code, with a default. bands: a whole number to a code, the highest from not above it. */
+            derived?: {
+                code: components["schemas"]["PriceCode"];
+                /** @enum {string} */
+                kind: "map" | "bands";
+                fact: string;
+                values?: {
+                    [key: string]: string;
+                };
+                default?: string;
+                bands?: {
+                    from: number;
+                    value: string;
+                }[];
+            }[];
+            factors: components["schemas"]["TariffFactor"][];
+            minimumAnnual: components["schemas"]["NonNegativeMoney"];
+            roundTo: number;
+            /** @description Life cover (ADR 0043), as in tariff.v1. */
+            lifeRates?: {
+                species: string;
+                fromYears: number;
+                bp: number;
+            }[];
+        };
+        /**
+         * @description A factor in a tariff.v2 (ADR 0045), in basis points (10 000 = 1.0).
+         *     bands: a whole number, the highest from not above it. map: a value to a
+         *     factor. grid: two facts, values[first][second]. default: the factor for
+         *     a value that is missing or not in the table; without it such a value
+         *     cannot be priced.
+         */
+        TariffFactor: {
+            code: components["schemas"]["PriceCode"];
+            /** @description The factor per language, for the explanation, e.g. { "sv": "Kastrerad" }. */
+            labels?: {
+                [key: string]: string;
+            };
+            when?: components["schemas"]["PriceCondition"];
+            /** @enum {string} */
+            kind: "bands" | "map" | "grid";
+            /** @description For bands and map. */
+            fact?: string;
+            /** @description For grid. */
+            facts?: string[];
+            bands?: {
+                from: number;
+                bp: number;
+            }[];
+            /** @description map: value -> factor. grid: first value -> second value -> factor. */
+            values?: {
+                [key: string]: number | {
+                    [key: string]: number;
+                };
+            };
+            default?: number;
+        };
+        /**
+         * @description A condition (ADR 0045): a comparison of a fact from the catalog with a
+         *     value, or all, any or not of other conditions, at most three deep. in
+         *     takes a list; between two bounds, both included. A comparison on a fact
+         *     that is not known does not hold.
+         */
+        PriceCondition: {
+            /** @example animal.species */
+            fact: string;
+            /** @enum {string} */
+            op: "eq" | "ne" | "in" | "gte" | "lt" | "between";
+            value: components["schemas"]["FactValue"] | components["schemas"]["FactValue"][];
+        } | {
+            all: components["schemas"]["PriceCondition"][];
+        } | {
+            any: components["schemas"]["PriceCondition"][];
+        } | {
+            not: components["schemas"]["PriceCondition"];
+        };
+        /** @description A fact's value (ADR 0045) - a code, a whole number or yes/no. */
+        FactValue: string | number | boolean;
+        PriceCode: string;
+        /**
          * @description Price terms (ADR 0030): discounts after the tariff's base price, in
          *     basis points of it (1 000 = 10 %). For a group, the best matching
          *     discount applies; a campaign code adds its own. Together never more
@@ -5297,7 +5409,7 @@ export interface components {
         };
         RuleSetDraft: {
             content: components["schemas"]["RuleSetContent"];
-            /** @description One of the engine's calculation models, e.g. vet-care.v1; tariff.v1 for a tariff; price-terms.v1 for price terms (ADR 0030); underwriting.v1 for underwriting rules (ADR 0031). */
+            /** @description One of the engine's calculation models, e.g. vet-care.v1; tariff.v1 or tariff.v2 for a tariff; price-terms.v1 for price terms (ADR 0030); underwriting.v1 for underwriting rules (ADR 0031). */
             calculationModel: string;
             effectiveFrom: components["schemas"]["Date"];
         };
@@ -7354,7 +7466,9 @@ export interface components {
             /** @description Every step of the price, in order. */
             breakdown: {
                 /** @enum {string} */
-                code: "base" | "age" | "breed-group" | "deductible" | "zone" | "minimum" | "rounding" | "life" | "group-discount" | "campaign" | "discount-cap" | "term";
+                code: "base" | "age" | "breed-group" | "deductible" | "zone" | "factor" | "minimum" | "rounding" | "life" | "group-discount" | "campaign" | "discount-cap" | "term";
+                /** @description For a tariff.v2 factor (code factor): the factor's own code. */
+                factor?: string;
                 /** @description A factor in basis points */
                 value: number;
                 /** @description What the factor came from, e.g. the age, the breed group or the zone. */
@@ -7366,7 +7480,12 @@ export interface components {
                 /** @description The total discount in basis points. */
                 discountBp: number;
                 ageYears: number;
-                breedGroup: string;
+                /** @description tariff.v1 only. */
+                breedGroup?: string;
+                /** @description tariff.v2 (ADR 0045): every catalog fact the tariff read, null if it was not known. */
+                used?: {
+                    [key: string]: components["schemas"]["FactValue"] | null;
+                };
                 zone: string;
                 termDays: number;
                 yearDays: number;

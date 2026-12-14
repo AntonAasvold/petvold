@@ -8,11 +8,13 @@
  * explained and recomputed like a claims decision (ADR 0018).
  */
 import { createHash } from 'node:crypto';
+import type { Facts, FactValue } from './conditions.ts';
+import { applyTariffV2, isTariffV2, TariffV2Error, tariffV2Coverage, type TariffV2Content } from './tariff-v2.ts';
 
 export type ISODate = string;
 
 /** The calculation models a tariff version can have. */
-export const TARIFF_MODELS = ['tariff.v1'] as const;
+export const TARIFF_MODELS = ['tariff.v1', 'tariff.v2'] as const;
 
 /** The calculation models a price terms version can have (ADR 0030). */
 export const PRICE_TERMS_MODELS = ['price-terms.v1'] as const;
@@ -99,10 +101,18 @@ export interface PriceInput {
   newPolicy?: boolean;
   /** Life cover (ADR 0043): the sum, and the day it ends if before endDate (exclusive). Omitted: no life cover. */
   life?: { sum: number; coverTo?: ISODate };
+  /**
+   * More facts from the catalog by key (ADR 0045), e.g. a price field
+   * 'animal.field.usage'. Only tariff.v2 reads them. The facts this input
+   * already gives, such as the age or the zone, cannot be given again here.
+   */
+  facts?: Facts;
 }
 
 export interface PriceStep {
-  code: 'base' | 'age' | 'breed-group' | 'deductible' | 'zone' | 'minimum' | 'rounding' | 'life' | 'group-discount' | 'campaign' | 'discount-cap' | 'term';
+  code: 'base' | 'age' | 'breed-group' | 'deductible' | 'zone' | 'factor' | 'minimum' | 'rounding' | 'life' | 'group-discount' | 'campaign' | 'discount-cap' | 'term';
+  /** For a tariff.v2 factor (code 'factor'): the factor's own code. */
+  factor?: string;
   /** For a factor, its basis points; for an amount, minor units. */
   value: number;
   /** e.g. the age, the breed group or the zone the factor came from. */
@@ -121,7 +131,18 @@ export interface PriceResult {
   termPremium: number;
   breakdown: PriceStep[];
   /** What the price depended on, without the postal code: only its zone. */
-  facts: { ageYears: number; breedGroup: string; zone: string; termDays: number; yearDays: number; discountBp: number; life?: { sum: number; rateBp: number; days: number; annual: number } };
+  facts: {
+    ageYears: number;
+    /** tariff.v1 only. */
+    breedGroup?: string;
+    zone: string;
+    termDays: number;
+    yearDays: number;
+    discountBp: number;
+    life?: { sum: number; rateBp: number; days: number; annual: number };
+    /** tariff.v2 (ADR 0045): every catalog fact the tariff read, null if it was not known. */
+    used?: Record<string, FactValue | null>;
+  };
   tariff?: TariffRef;
   /** The price terms version, if any applied. */
   priceTerms?: TariffRef;
@@ -153,6 +174,38 @@ function addYear(date: ISODate): ISODate {
   return d.toISOString().slice(0, 10);
 }
 
+/** Whole months from one date to another. Pure. */
+export function monthsBetween(from: ISODate, to: ISODate): number {
+  const [fy, fm, fd] = from.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = to.split('-').map(Number) as [number, number, number];
+  return (y - fy) * 12 + (m - fm) - (d < fd ? 1 : 0);
+}
+
+/**
+ * The catalog facts (ADR 0045) a price input gives, for tariff.v2: the animal,
+ * the cover, the term's length, the zone, the group and the campaign code,
+ * then the further facts the input has. The input's own facts win.
+ */
+export function inputFacts(input: PriceInput, ageYears: number, zone: string): Facts {
+  const own: Record<string, FactValue> = {
+    'animal.species': input.species,
+    ...(input.breed ? { 'animal.breed': input.breed } : {}),
+    'animal.ageYears': ageYears,
+    'animal.ageMonths': monthsBetween(input.birthDate, input.startDate),
+    'cover.annualLimit': input.annualLimit,
+    'cover.deductible': input.deductibleOption,
+    'cover.life': input.life !== undefined,
+    'term.months': monthsBetween(input.startDate, input.endDate),
+    'holder.zone': zone,
+    ...(input.group ? { 'group.kind': input.group.kind, 'group.memberNo': input.group.memberNo } : {}),
+    ...(input.campaignCode ? { 'sale.campaignCode': input.campaignCode.trim().toUpperCase() } : {}),
+  };
+  for (const key of Object.keys(input.facts ?? {})) {
+    if (key in own) throw new PricingError(`The fact ${key} comes from the price input and cannot be given again`);
+  }
+  return { ...input.facts, ...own };
+}
+
 /** a / b rounded half up, for non-negative integers. */
 function divRound(a: bigint, b: bigint): bigint {
   return (a * 2n + b) / (b * 2n);
@@ -173,7 +226,7 @@ export function zoneFor(t: Pick<TariffContent, 'zones' | 'defaultZone'>, postalC
  * the tariff has no price for them, e.g. an annual limit it does not cover.
  */
 export function price(
-  tariff: { content: TariffContent; ref?: TariffRef },
+  tariff: { content: TariffContent | TariffV2Content; ref?: TariffRef },
   input: PriceInput,
   priceTerms?: { content: PriceTermsContent; ref?: TariffRef },
 ): PriceResult {
@@ -181,35 +234,58 @@ export function price(
   if (input.market !== t.market) throw new PricingError(`The tariff is for ${t.market}, not ${input.market}`);
   for (const d of [input.birthDate, input.startDate, input.endDate]) if (!DATE.test(d)) throw new PricingError('Dates are YYYY-MM-DD');
   if (input.endDate <= input.startDate) throw new PricingError('The term must end after it starts');
-  const base = t.basePremiums.find((b) => b.species === input.species && b.annualLimit === input.annualLimit);
-  if (!base) throw new PricingError(`The tariff has no base premium for ${input.species} with annual limit ${input.annualLimit}`);
   const ageYears = ageInYears(input.birthDate, input.startDate);
   if (ageYears < 0) throw new PricingError('The animal is not born on the start date');
-  const band = t.ageBands
-    .filter((a) => a.species === input.species && a.fromYears <= ageYears)
-    .sort((a, b) => b.fromYears - a.fromYears)[0];
-  if (!band) throw new PricingError(`The tariff has no age band for a ${input.species} of ${ageYears} years`);
-  const breedGroup = (input.breed && t.breedGroups[input.breed]) || t.defaultBreedGroup;
-  const breedBp = t.breedGroupFactors[breedGroup];
-  if (breedBp === undefined) throw new PricingError(`The tariff has no factor for breed group ${breedGroup}`);
-  const deductibleBp = t.deductibleFactors[input.deductibleOption];
-  if (deductibleBp === undefined) throw new PricingError(`The tariff has no factor for deductible ${input.deductibleOption}`);
-  const zone = input.zone ?? zoneFor(t, input.postalCode);
-  const zoneBp = t.zoneFactors[zone];
-  if (zoneBp === undefined) throw new PricingError(`The tariff has no factor for zone ${zone}`);
 
-  const breakdown: PriceStep[] = [{ code: 'base', value: base.amount, amount: base.amount }];
-  let numerator = BigInt(base.amount);
+  // The base premium and the factors: tariff.v1's fixed ones or tariff.v2's tables.
+  let baseAmount: number;
+  let applied: { code: PriceStep['code']; factor?: string; bp: number; basis: string | number }[];
+  let zone: string;
+  let breedGroup: string | undefined;
+  let used: Record<string, FactValue | null> | undefined;
+  if (isTariffV2(t)) {
+    zone = input.zone ?? zoneFor({ zones: t.zones.prefixes, defaultZone: t.zones.default }, input.postalCode);
+    try {
+      const out = applyTariffV2(t, inputFacts(input, ageYears, zone));
+      baseAmount = out.base;
+      applied = out.factors.map((f) => ({ code: 'factor', factor: f.code, bp: f.bp, basis: f.basis }));
+      used = out.used;
+    } catch (e) {
+      if (e instanceof TariffV2Error) throw new PricingError(e.message);
+      throw e;
+    }
+  } else {
+    const base = t.basePremiums.find((b) => b.species === input.species && b.annualLimit === input.annualLimit);
+    if (!base) throw new PricingError(`The tariff has no base premium for ${input.species} with annual limit ${input.annualLimit}`);
+    const band = t.ageBands
+      .filter((a) => a.species === input.species && a.fromYears <= ageYears)
+      .sort((a, b) => b.fromYears - a.fromYears)[0];
+    if (!band) throw new PricingError(`The tariff has no age band for a ${input.species} of ${ageYears} years`);
+    breedGroup = (input.breed && t.breedGroups[input.breed]) || t.defaultBreedGroup;
+    const breedBp = t.breedGroupFactors[breedGroup];
+    if (breedBp === undefined) throw new PricingError(`The tariff has no factor for breed group ${breedGroup}`);
+    const deductibleBp = t.deductibleFactors[input.deductibleOption];
+    if (deductibleBp === undefined) throw new PricingError(`The tariff has no factor for deductible ${input.deductibleOption}`);
+    zone = input.zone ?? zoneFor(t, input.postalCode);
+    const zoneBp = t.zoneFactors[zone];
+    if (zoneBp === undefined) throw new PricingError(`The tariff has no factor for zone ${zone}`);
+    baseAmount = base.amount;
+    applied = [
+      { code: 'age', bp: band.bp, basis: ageYears },
+      { code: 'breed-group', bp: breedBp, basis: breedGroup },
+      { code: 'deductible', bp: deductibleBp, basis: input.deductibleOption },
+      { code: 'zone', bp: zoneBp, basis: zone },
+    ];
+  }
+
+  const breakdown: PriceStep[] = [{ code: 'base', value: baseAmount, amount: baseAmount }];
+  let numerator = BigInt(baseAmount);
   let denominator = 1n;
-  const factor = (code: PriceStep['code'], bp: number, basis: string | number) => {
-    numerator *= BigInt(bp);
+  for (const f of applied) {
+    numerator *= BigInt(f.bp);
     denominator *= 10_000n;
-    breakdown.push({ code, value: bp, basis, amount: Number(divRound(numerator, denominator)) });
-  };
-  factor('age', band.bp, ageYears);
-  factor('breed-group', breedBp, breedGroup);
-  factor('deductible', deductibleBp, input.deductibleOption);
-  factor('zone', zoneBp, zone);
+    breakdown.push({ code: f.code, ...(f.factor ? { factor: f.factor } : {}), value: f.bp, basis: f.basis, amount: Number(divRound(numerator, denominator)) });
+  }
   let annual = Number(divRound(numerator, denominator));
   if (annual < t.minimumAnnual) {
     annual = t.minimumAnnual;
@@ -230,6 +306,8 @@ export function price(
     const rate = (t.lifeRates ?? []).filter((r) => r.species === input.species && r.fromYears <= ageYears).sort((a, b) => b.fromYears - a.fromYears)[0];
     if (!rate) throw new PricingError(`The tariff has no life rate for a ${input.species} of ${ageYears} years`);
     lifeRateBp = rate.bp;
+    // The life rate reads species and age, so a tariff.v2 price keeps them with the facts it read.
+    if (used) Object.assign(used, { 'animal.species': input.species, 'animal.ageYears': ageYears });
     lifeAnnual = Number(divRound(divRound(BigInt(l.sum) * BigInt(rate.bp), 10_000n), BigInt(t.roundTo))) * t.roundTo;
     annual = vetAnnual + lifeAnnual;
     breakdown.push({ code: 'life', value: rate.bp, basis: l.sum, amount: annual });
@@ -289,20 +367,20 @@ export function price(
 
   const facts = {
     ageYears,
-    breedGroup,
+    ...(breedGroup !== undefined ? { breedGroup } : {}),
     zone,
     termDays,
     yearDays,
     discountBp,
     ...(input.life ? { life: { sum: input.life.sum, rateBp: lifeRateBp, days: lifeDays, annual: lifeAnnual } } : {}),
+    ...(used ? { used } : {}),
   };
+  // tariff.v1 hashes the choices it read besides the facts; tariff.v2 has them in `used`.
   const hashed = {
     tariff: tariff.ref ?? null,
     priceTerms: priceTerms?.ref ?? null,
     market: input.market,
-    species: input.species,
-    annualLimit: input.annualLimit,
-    deductibleOption: input.deductibleOption,
+    ...(used ? {} : { species: input.species, annualLimit: input.annualLimit, deductibleOption: input.deductibleOption }),
     facts,
   };
   return {
@@ -387,12 +465,13 @@ export function validateTariff(c: TariffContent): string[] {
  * or currency. Empty: the tariff covers the product. Pure.
  */
 export function tariffCoverage(
-  t: TariffContent,
+  t: TariffContent | TariffV2Content,
   product: { market: string; currency: string; species: string[]; annualLimits: number[]; deductibleOptions: string[]; life?: boolean },
 ): string[] {
   const out: string[] = [];
   if (t.market !== product.market) out.push(`The tariff is for ${t.market}, the product for ${product.market}`);
   if (t.currency !== product.currency) out.push(`The tariff is in ${t.currency}, the product in ${product.currency}`);
+  if (isTariffV2(t)) return [...out, ...tariffV2Coverage(t, product)];
   for (const species of product.species) {
     for (const limit of product.annualLimits) {
       if (!t.basePremiums.some((b) => b.species === species && b.annualLimit === limit)) out.push(`No base premium for ${species} with annual limit ${limit}`);
@@ -434,3 +513,5 @@ export function validatePriceTerms(c: PriceTermsContent): string[] {
   return errors;
 }
 export * from './facts.ts';
+export * from './conditions.ts';
+export * from './tariff-v2.ts';
