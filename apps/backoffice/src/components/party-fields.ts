@@ -8,6 +8,7 @@ import '@awesome.me/webawesome/dist/components/input/input.js';
 import '@awesome.me/webawesome/dist/components/select/select.js';
 import '@awesome.me/webawesome/dist/components/option/option.js';
 import type { PartyForm } from '../party-logic.ts';
+import './pv-date.ts';
 
 export function partyFields(f: PartyForm, set: (patch: Partial<PartyForm>) => void, o: { fixed: boolean }) {
   const input = (key: keyof PartyForm, label: string, extra: { type?: string; hint?: string; autocomplete?: string } = {}) =>
@@ -32,7 +33,12 @@ export function partyFields(f: PartyForm, set: (patch: Partial<PartyForm>) => vo
     ${f.kind === 'person'
       ? html`<div class="row">
           ${input('givenName', msg('Given name', { id: 'party.givenName' }))} ${input('familyName', msg('Family name', { id: 'party.familyName' }))}
-          ${input('birthDate', msg('Date of birth', { id: 'party.birthDate' }), { type: 'date' })}
+          <pv-date
+            label=${msg('Date of birth', { id: 'party.birthDate' })}
+            max=${new Date().toISOString().slice(0, 10)}
+            .value=${f.birthDate}
+            @change=${(e: Event) => set({ birthDate: (e.target as HTMLInputElement).value })}
+          ></pv-date>
         </div>`
       : html`<div class="row">${input('name', msg('Name', { id: 'party.name' }))}</div>`}
     <div class="row">

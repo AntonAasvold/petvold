@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyIssue, type ProductLike } from '../src/policy-form.ts';
-import { emptyOfferForm, emptyProspect, firstOpen, fromOffer, offerBody, offerDifferences, offerFormProblems, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type OfferToTake, type SalesState } from '../src/sales-logic.ts';
+import { animalStepStart, emptyOfferForm, emptyProspect, firstOpen, stepAfter, stepBefore, fromOffer, offerBody, offerDifferences, offerFormProblems, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type OfferToTake, type SalesState } from '../src/sales-logic.ts';
 
 const TODAY = '2026-12-10';
 const NOW = '2026-12-10T10:00';
@@ -81,6 +81,31 @@ test('continue stops at the first earlier step with something missing', () => {
   const ready = state({ form: { ...state().form, policyholderPartyId: 'pty_lena', animalId: 'ani_kajsa', documents: ['terms:sv', 'pre-contract:sv'] }, animalSpecies: 'dog' });
   assert.equal(firstOpen(steps, 'summary', ready, TODAY, NOW), null);
   assert.deepEqual(stepProblems('summary', ready, TODAY, NOW), []);
+});
+
+test('from an animal\'s page the customer and the animal are given: continue and back pass over them while they are settled', () => {
+  const steps = stepsFor(product());
+  const given = new Set(['customer', 'animal'] as const);
+  const settled = state({ form: { ...state().form, policyholderPartyId: 'pty_lena', animalId: 'ani_kajsa' }, animalSpecies: 'dog' });
+  assert.equal(stepAfter(steps, 'price', given, settled, TODAY, NOW), 'acceptance');
+  assert.equal(stepBefore(steps, 'acceptance', given, settled, TODAY, NOW), 'price');
+  // Nothing given: every step in turn.
+  assert.equal(stepAfter(steps, 'price', new Set(), settled, TODAY, NOW), 'customer');
+  // A given animal that is insured already is not passed over.
+  assert.equal(stepAfter(steps, 'price', given, { ...settled, insured: true }, TODAY, NOW), 'animal');
+  assert.equal(stepAfter(steps, 'summary', given, settled, TODAY, NOW), 'result');
+});
+
+test('the animal step chooses the customer\'s one animal that fits the price step, or opens the register form', () => {
+  const x = { ...emptyProspect(), species: 'dog', birthDate: '2024-03-01' };
+  const kajsa = { id: 'ani_kajsa', species: 'dog', birthDate: '2024-03-01' };
+  const rex = { id: 'ani_rex', species: 'dog', birthDate: '2021-05-05' };
+  const mio = { id: 'ani_mio', species: 'cat', birthDate: '2024-03-01' };
+  assert.deepEqual(animalStepStart([kajsa, rex, mio], x), { choose: 'ani_kajsa' });
+  assert.equal(animalStepStart([rex], x), 'choice');
+  assert.equal(animalStepStart([kajsa, { ...kajsa, id: 'ani_twin' }], x), 'choice', 'two of the same litter: the seller chooses');
+  assert.equal(animalStepStart([mio], x), 'register');
+  assert.equal(animalStepStart([], x), 'register');
 });
 
 test('the summary warns only when the final price differs from the indication', () => {

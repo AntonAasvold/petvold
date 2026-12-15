@@ -60,6 +60,9 @@ import {
   priceChanged,
   prospectProblems,
   salesQuoteBody,
+  animalStepStart,
+  stepAfter,
+  stepBefore,
   stepProblems,
   stepsFor,
   type OfferForm,
@@ -135,6 +138,8 @@ export class PolicyIssue extends LitElement {
   @state() private notice: Notice | null = null;
   @state() private busy = '';
   private keys = new IdempotencyKeys();
+  /** The steps settled when the page opened (the customer and the animal from their pages, the customer from an offer): passed over. */
+  private given = new Set<Step>();
   /** The number of the latest price request. */
   private quoting = 0;
 
@@ -313,7 +318,9 @@ export class PolicyIssue extends LitElement {
     void (async () => {
       if (/^ofr_/.test(offerId)) return this.takeOffer(offerId);
       if (/^pty_/.test(holder)) await this.chooseHolder(holder);
+      if (this.holder) this.given.add('customer');
       if (/^ani_/.test(animalId)) await this.chooseAnimal(animalId);
+      if (this.animal) this.given.add('animal');
       if (this.animal) await this.compare();
     })();
   }
@@ -335,6 +342,7 @@ export class PolicyIssue extends LitElement {
     this.form = filled.form;
     this.prospect = filled.prospect;
     if (o.partyId) await this.chooseHolder(o.partyId);
+    if (this.holder) this.given.add('customer');
     await this.compare();
   }
 
@@ -467,22 +475,28 @@ export class PolicyIssue extends LitElement {
     this.notice = null;
     this.step = to;
     if (to === 'health') void this.loadQuestions();
+    if (to === 'animal') void this.startAnimalStep();
     if (to === 'acceptance' && this.form.acceptedAt < nowLocal().slice(0, 13)) this.form = { ...this.form, acceptedAt: nowLocal() };
     if (to === 'summary') void this.requote();
     this.renderRoot.querySelector('h1')?.scrollIntoView({ block: 'start' });
   }
 
   private next() {
-    const steps = this.steps();
-    const i = steps.indexOf(this.step);
-    const following = steps[i + 1];
+    const following = stepAfter(this.steps(), this.step, this.given, this.state(), today(), nowLocal());
     if (following) this.go(following);
   }
 
   private back() {
-    const steps = this.steps();
-    const before = steps[steps.indexOf(this.step) - 1];
+    const before = stepBefore(this.steps(), this.step, this.given, this.state(), today(), nowLocal());
     if (before) this.go(before);
+  }
+
+  /** The animal step without an animal: the customer's one that fits the price step, or the register form when they have none of the species. */
+  private async startAnimalStep() {
+    if (this.form.animalId || this.newAnimal) return;
+    const start = animalStepStart(this.holderAnimals, this.prospect);
+    if (start === 'register') this.startAnimal();
+    else if (start !== 'choice') await this.chooseAnimal(start.choose);
   }
 
   // ---- rendering ----
@@ -605,6 +619,8 @@ export class PolicyIssue extends LitElement {
     const setProspect = (patch: Partial<Prospect>) => {
       this.prospect = { ...this.prospect, ...patch };
       this.compared = null;
+      // An animal registered later gets these facts: a new request, not a repeat of an earlier one.
+      this.keys.done('animal');
     };
     const breeds = (this.refs?.breeds ?? []).filter((b) => b.parent === x.species);
     return html`
@@ -918,7 +934,12 @@ export class PolicyIssue extends LitElement {
     return html`<section class="pv-card" aria-labelledby="register-animal">
       <div class="pv-card__head"><h2 class="pv-card__title" id="register-animal">${msg('Register a new animal', { id: 'sales.newAnimal' })}</h2></div>
       <div class="pv-card__body">
-        ${animalFields(this.newAnimal!, this.refs, set, { correcting: false })}
+        <p>
+          ${labelOf(this.refs?.species ?? [], this.prospect.species)}${this.prospect.breed ? `, ${labelOf(this.refs?.breeds ?? [], this.prospect.breed)}` : ''},
+          ${msg('born', { id: 'sales.born' })} ${formatDate(this.prospect.birthDate, getLocale())}.
+          <a href="#" @click=${(e: Event) => (e.preventDefault(), this.go('price'))}>${msg('Change in the price step', { id: 'sales.changeInPrice' })}</a>
+        </p>
+        ${animalFields(this.newAnimal!, this.refs, set, { correcting: false, fromPrice: { breed: !!this.prospect.breed } })}
         <div class="row">
           <wa-input label=${msg('Microchip (optional)', { id: 'animal.chipOptional' })} hint=${msg('15 digits', { id: 'animal.chipHint' })} .value=${this.newAnimal!.microchip} @input=${(e: Event) => set({ microchip: (e.target as HTMLInputElement).value })}></wa-input>
         </div>
@@ -931,7 +952,9 @@ export class PolicyIssue extends LitElement {
   }
 
   private async registerAnimal() {
-    const a = this.newAnimal!;
+    // Species, breed and birth date as the price step has them now: the form does not ask for them again.
+    const x = this.prospect;
+    const a: AnimalForm = { ...this.newAnimal!, species: x.species, birthDate: x.birthDate, ...(x.breed ? { breed: x.breed } : {}) };
     this.shown = animalProblems(a, today());
     if (this.shown.length) return;
     this.busy = 'animal';
