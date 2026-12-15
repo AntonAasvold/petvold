@@ -23,7 +23,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Generell prissättning P1, PR #230: ADR 0045 beslutad med förslagen (från #214). Egna fält för priset som referensdatans sort `price-field` (migration 0087), med värden på djurets revision och på policyns term och ändring (0088, 0089), och katalogen över uppgifterna i `GET /v1/price-facts`.
 - Generell prissättning P2, PR #231: tariffmodellen `tariff.v2` med grundpremie och faktorer som tabeller (`bands`, `map`, `grid`), härledda uppgifter och villkor, kontrollerad mot katalogen med egna fält. Priset sparar de uppgifter tariffen läste (`facts.used`). `tariffV2From` gör om en `tariff.v1` till samma pris.
 - Ny försäkring, PR #232: kunden och djuret som följde med från djurets, kundens eller offertens sida hoppas över. Steg 3 väljer kundens enda djur som stämmer med prissteget, eller öppnar registreringen utan att fråga efter art, ras och födelsedag igen. Kundens födelsedag har också `<pv-date>`.
-- Generell prissättning P3, PR #NNN: prisvillkoren `price-terms.v2` med rabatter som regler: villkor, giltighet, procent eller belopp per år, och exklusiva grupper. Policymodulen anger `term.transaction`. `priceTermsV2From` gör om `price-terms.v1` till samma pris.
+- Generell prissättning P3, PR #233: prisvillkoren `price-terms.v2` med rabatter som regler: villkor, giltighet, procent eller belopp per år, och exklusiva grupper. Policymodulen anger `term.transaction`. `priceTermsV2From` gör om `price-terms.v1` till samma pris.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).

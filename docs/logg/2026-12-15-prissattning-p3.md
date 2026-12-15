@@ -1,4 +1,4 @@
-# Generell prissättning, P3: `price-terms.v2` med rabatter som regler (PR #NNN)
+# Generell prissättning, P3: `price-terms.v2` med rabatter som regler (PR #233)
 
 **Datum:** 2026-12-15 **ADR:** 0045, 0030 **Moduler:** `pricing-core`, `decisioning`, `policies`, `api`
 
