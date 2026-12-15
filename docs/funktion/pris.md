@@ -47,6 +47,55 @@ Rabatterna räknas i baspunkter av grundpriset (1 000 = 10 %). En grupprabatt oc
 
 **Exempel:** Bellas grundpris är 4 934 kr. Med kampanjkoden `PUPPY2026` (20 %) blir det 3 947,20 kr, avrundat till 3 947 kr. Om hon också var tredje djuret i en kull skulle 15 % + 20 % = 35 % begränsas till taket 30 %.
 
+### Rabatter som regler: `price-terms.v2`
+
+Med `calculationModel: "price-terms.v2"` (ADR 0045) är rabatterna regler. Varje regel har:
+- `code`, och etiketter per språk (`labels`)
+- giltighet: `validFrom` och `validTo`, för termer som börjar inom dem
+- ett villkor (`when`) på uppgifter ur katalogen, med samma språk som tariffens faktorer (se `tariff.v2` nedan)
+- en effekt (`effect`): `{ "bp": 500 }` av grundpriset, eller `{ "amount": 10000 }` per år i öre
+- valfritt en exklusiv grupp (`exclusive`): av de regler i gruppen som gäller, bara den som ger mest
+
+Så räknas rabatterna:
+1. **Procentrabatterna** som gäller läggs ihop, med den bästa per exklusiv grupp.
+2. **Taket:** summan begränsas av `maxTotalDiscountBp`.
+3. **Beloppsrabatterna** dras av efter procentrabatterna. Taket gäller inte dem.
+4. **Lägsta premie:** priset blir aldrig lägre än tariffens lägsta premie.
+5. **Avrundning:** priset avrundas igen.
+
+**En kampanjkod** som ingen gällande regel frågar efter (ett villkor på `sale.campaignCode`) ger `422`, som förut. "Bara nya policyer" skrivs `term.transaction = issue`. Prisvillkoren sänker bara priset. Pålägg hör till tariffen.
+
+**Exempel** ur exempeldatan (`PRICE_TERMS_V2`):
+
+```json
+{ "market": "SE", "currency": "SEK", "maxTotalDiscountBp": 3000, "rules": [
+  { "code": "litter", "effect": { "bp": 1500 }, "exclusive": "group",
+    "when": { "all": [ { "fact": "group.kind", "op": "eq", "value": "litter" },
+                       { "fact": "group.memberNo", "op": "gte", "value": 2 } ] } },
+  { "code": "loyal", "effect": { "bp": 500 }, "exclusive": "loyalty",
+    "when": { "fact": "holder.tenureYears", "op": "gte", "value": 3 } },
+  { "code": "more-policies", "effect": { "bp": 700 }, "exclusive": "loyalty",
+    "when": { "fact": "holder.otherActivePolicies", "op": "gte", "value": 1 } },
+  { "code": "autogiro", "effect": { "amount": 10000 },
+    "when": { "fact": "holder.paymentMethod", "op": "eq", "value": "autogiro" } } ] }
+```
+
+Bella är andra valpen i en kull, hennes ägare har en annan försäkring och betalar med autogiro:
+
+| Steg | Belopp |
+| --- | --- |
+| Grundpris | 4 934 kr |
+| − 15 % (`litter`) | 4 193,90 kr |
+| − 7 % till, totalt 22 % (`more-policies`, bättre än `loyal` i gruppen) | 3 848,52 kr |
+| − 100 kr (`autogiro`) | 3 748,52 kr |
+| Avrundat till hela kronor | **3 749 kr om året** |
+
+I förklaringen blir en procentrabatt steget `discount` och en beloppsrabatt steget `amount-discount`, båda med regelns kod i `rule`. `facts.discountAmount` är beloppen tillsammans, och `facts.used` har de uppgifter reglerna läste.
+
+**Från `price-terms.v1`:** `priceTermsV2From` i `pricing-core` gör om prisvillkoren till regler som ger samma pris. Grupprabatterna hamnar i den exklusiva gruppen `group`, och kampanjerna blir regler på sin kod.
+
+**Uppgifterna som finns i dag:** utöver det tariffen får anger prissättningen `term.transaction` (`issue`, `change` eller `renewal`). Försäkringstagarens uppgifter (`holder.tenureYears`, `holder.otherActivePolicies` och `holder.paymentMethod`) samlas i P4. Till dess gäller inte regler på dem.
+
 ## Produktens tariff
 
 Produktversionen pekar på en tariffserie med `tariffSeries`. När versionen skickas till granskning kontrolleras att en tariffversion gäller när försäljningen börjar. Tariffen ska också täcka produkten:
@@ -116,7 +165,7 @@ Svaret för ett eget fält (utdrag):
 
 En `tariff.v2` läser katalogen, se nästa avsnitt.
 
-*Inte byggt än:* prisvillkoren läser ännu inte katalogen (`price-terms.v2`, P3). Prissättningen samlar ännu bara de uppgifter som prisindikationen och policyn redan har, se nästa avsnitt (P4).
+*Inte byggt än:* prissättningen samlar ännu bara de uppgifter som prisindikationen och policyn redan har, se nästa avsnitt (P4).
 
 ## Tariff med faktorer: `tariff.v2`
 
@@ -211,6 +260,6 @@ Kampanjkoder:          PUPPY2026; 2026-01-01; 2027-01-01; 20; new
 
 Formuläret säger vad som är fel innan något skickas, till exempel en zon utan faktor eller en art utan åldersband från 0 år. Det går också att växla till JSON.
 
-Formuläret gäller `tariff.v1`. En `tariff.v2` redigeras som JSON tills P5.
+Formuläret gäller `tariff.v1` och `price-terms.v1`. En `tariff.v2` och `price-terms.v2` redigeras som JSON tills P5.
 
 *Inte byggt än:* skatt per marknad, och simulering av tariffer och prisvilkor mot sparade priser.

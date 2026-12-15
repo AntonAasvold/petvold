@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALCULATION_MODELS, ClaimsService } from '@petvold/claims-core';
 import { FixedClock, InMemoryClaimsStore, InMemoryPolicyPort, SequentialIds, fixtures } from '@petvold/claims-store-memory';
-import { PRICE_TERMS, TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
+import { PRICE_TERMS, PRICE_TERMS_V2, TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
 import { factCatalog } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import {
@@ -154,6 +154,20 @@ test('a tariff.v2 is checked against the fact catalog the installation gives, wi
   await service.submit('SE-TARIFF-V2', d.version, AUTHOR);
   await service.publish('SE-TARIFF-V2', d.version, PUBLISHER);
   assert.deepEqual((await service.tariffInForce('SE-TARIFF-V2', '2026-06-01'))?.content, TARIFF_V2);
+});
+
+test('price-terms.v2 is checked against the fact catalog with the price fields (ADR 0045)', async () => {
+  const clock = new FixedClock('2026-11-14T10:00:00.000Z');
+  const usage = { code: 'service', active: true, definition: { appliesTo: 'policy' as const, type: 'boolean' as const } };
+  const rule = { ...PRICE_TERMS_V2, rules: [{ code: 'service-dog', when: { fact: 'policy.field.service', op: 'eq', value: true }, effect: { bp: 1_000 } }] };
+  const draft = { content: rule as never, calculationModel: 'price-terms.v2', effectiveFrom: '2026-01-01' };
+  const without = new DecisioningService({ store: new InMemoryRuleSetStore(), clock, calculationModels: [] });
+  await assert.rejects(without.createDraft('SE-TERMS-V2', draft, AUTHOR), /policy\.field\.service' is not in the catalog/);
+  const service = new DecisioningService({ store: new InMemoryRuleSetStore(), clock, calculationModels: [], priceFacts: async () => factCatalog([usage]) });
+  const d = await service.createDraft('SE-TERMS-V2', draft, AUTHOR);
+  await service.submit('SE-TERMS-V2', d.version, AUTHOR);
+  await service.publish('SE-TERMS-V2', d.version, PUBLISHER);
+  assert.deepEqual((await service.priceTermsInForce('SE-TERMS-V2', '2026-06-01'))?.content, rule);
 });
 
 test('price terms are a series of their own, with the same lifecycle (ADR 0030)', async () => {

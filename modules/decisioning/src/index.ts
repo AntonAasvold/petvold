@@ -19,10 +19,12 @@ import {
   PRICE_TERMS_MODELS,
   TARIFF_MODELS,
   validatePriceTerms,
+  validatePriceTermsV2,
   validateTariff,
   validateTariffV2,
   type FactDefinition,
   type PriceTermsContent,
+  type PriceTermsV2Content,
   type TariffContent,
   type TariffRef,
   type TariffV2Content,
@@ -122,7 +124,7 @@ export interface DecisioningDeps {
   clock: { now(): string };
   /** The calculation models the engine has, e.g. Object.keys(CALCULATION_MODELS). Tariff models are always known. */
   calculationModels: readonly string[];
-  /** The fact catalog with the insurer's price fields (ADR 0045), which a tariff.v2 is checked against. Omitted: the built-in facts. */
+  /** The fact catalog with the insurer's price fields (ADR 0045), which a tariff.v2 and price-terms.v2 are checked against. Omitted: the built-in facts. */
   priceFacts?: () => Promise<FactDefinition[]>;
 }
 
@@ -251,10 +253,10 @@ export class DecisioningService {
   }
 
   /** The price terms in force in a series on a date (ADR 0030), with their reference for the evidence. */
-  async priceTermsInForce(series: string, onDate: ISODate): Promise<{ content: PriceTermsContent; ref: TariffRef } | null> {
+  async priceTermsInForce(series: string, onDate: ISODate): Promise<{ content: PriceTermsContent | PriceTermsV2Content; ref: TariffRef } | null> {
     const v = inForce(await this.d.store.list(series), onDate);
     if (!v || !isPriceTermsModel(v.calculationModel)) return null;
-    return { content: v.content as unknown as PriceTermsContent, ref: { series: v.series, version: v.version, checksum: v.checksum! } };
+    return { content: v.content as unknown as PriceTermsContent | PriceTermsV2Content, ref: { series: v.series, version: v.version, checksum: v.checksum! } };
   }
 
   /** The underwriting rules in force in a series on a date (ADR 0031): the application date. */
@@ -304,7 +306,9 @@ export class DecisioningService {
             ? validateTariffV2(c as unknown as TariffV2Content, (await this.d.priceFacts?.()) ?? factCatalog())
             : validateTariff(c as unknown as TariffContent)
           : kind === 'price-terms'
-            ? validatePriceTerms(c as unknown as PriceTermsContent)
+            ? input.calculationModel === 'price-terms.v2'
+              ? validatePriceTermsV2(c as unknown as PriceTermsV2Content, (await this.d.priceFacts?.()) ?? factCatalog())
+              : validatePriceTerms(c as unknown as PriceTermsContent)
             : validateUnderwriting(c as unknown as UnderwritingContent);
       if (errors.length) fail(errors.join('; '));
       return;

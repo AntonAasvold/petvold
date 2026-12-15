@@ -2,7 +2,7 @@
 
 Läses i början och uppdateras i slutet av varje arbetspass. Här står bara det senaste passet, med nästa steg och det som är öppet. Äldre pass finns i [statusarkivet](status-arkiv.md), och detaljerna i [byggloggen](logg/README.md).
 
-## 2026-12-08 – 2026-12-14 (pass 30)
+## 2026-12-08 – 2026-12-15 (pass 30)
 
 **Gjort**
 - Scenarierna städade, PR #215: tabellen i scenario 3, Autogiro efter scenario 6, steg för ADR 0044 och ändring i fel ordning, och en ny räkning av det som saknas i back office (31 av 211 operationer).
@@ -23,11 +23,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Generell prissättning P1, PR #230: ADR 0045 beslutad med förslagen (från #214). Egna fält för priset som referensdatans sort `price-field` (migration 0087), med värden på djurets revision och på policyns term och ändring (0088, 0089), och katalogen över uppgifterna i `GET /v1/price-facts`.
 - Generell prissättning P2, PR #231: tariffmodellen `tariff.v2` med grundpremie och faktorer som tabeller (`bands`, `map`, `grid`), härledda uppgifter och villkor, kontrollerad mot katalogen med egna fält. Priset sparar de uppgifter tariffen läste (`facts.used`). `tariffV2From` gör om en `tariff.v1` till samma pris.
 - Ny försäkring, PR #232: kunden och djuret som följde med från djurets, kundens eller offertens sida hoppas över. Steg 3 väljer kundens enda djur som stämmer med prissteget, eller öppnar registreringen utan att fråga efter art, ras och födelsedag igen. Kundens födelsedag har också `<pv-date>`.
+- Generell prissättning P3, PR #NNN: prisvillkoren `price-terms.v2` med rabatter som regler: villkor, giltighet, procent eller belopp per år, och exklusiva grupper. Policymodulen anger `term.transaction`. `priceTermsV2From` gör om `price-terms.v1` till samma pris.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn och datumfälten på demoservern, och scenarierna för hand mot demotjänsten.
-3. Pröva offerterna på demoservern: skicka, läs mejlet i demotjänstens brevlåda, teckna och radera. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna (`offers:*`, och `offers:read` för `document-service` och `privacy-officer`). Därefter ADR 0045, P3 till P6.
+3. Pröva offerterna på demoservern: skicka, läs mejlet i demotjänstens brevlåda, teckna och radera. Kör `npm run roles:sync -- --apply` på demoservern för de nya rättigheterna (`offers:*`, och `offers:read` för `document-service` och `privacy-officer`). Därefter ADR 0045, P4 till P6.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

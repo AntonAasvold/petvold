@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import type { Facts, FactValue } from './conditions.ts';
 import { applyTariffV2, isTariffV2, TariffV2Error, tariffV2Coverage, type TariffV2Content } from './tariff-v2.ts';
+import { applyPriceTermsV2, isPriceTermsV2, PriceTermsV2Error, type PriceTermsV2Content } from './price-terms-v2.ts';
 
 export type ISODate = string;
 
@@ -17,7 +18,7 @@ export type ISODate = string;
 export const TARIFF_MODELS = ['tariff.v1', 'tariff.v2'] as const;
 
 /** The calculation models a price terms version can have (ADR 0030). */
-export const PRICE_TERMS_MODELS = ['price-terms.v1'] as const;
+export const PRICE_TERMS_MODELS = ['price-terms.v1', 'price-terms.v2'] as const;
 
 /**
  * Price terms (ADR 0030): discounts applied after the base price from the
@@ -99,6 +100,8 @@ export interface PriceInput {
   campaignCode?: string;
   /** For price terms: a new policy (issue), not a renewal or change. Default true. */
   newPolicy?: boolean;
+  /** What the price is for, the fact term.transaction (ADR 0045). Omitted: issue, unless newPolicy is false. */
+  transaction?: 'issue' | 'change' | 'renewal';
   /** Life cover (ADR 0043): the sum, and the day it ends if before endDate (exclusive). Omitted: no life cover. */
   life?: { sum: number; coverTo?: ISODate };
   /**
@@ -110,9 +113,26 @@ export interface PriceInput {
 }
 
 export interface PriceStep {
-  code: 'base' | 'age' | 'breed-group' | 'deductible' | 'zone' | 'factor' | 'minimum' | 'rounding' | 'life' | 'group-discount' | 'campaign' | 'discount-cap' | 'term';
+  code:
+    | 'base'
+    | 'age'
+    | 'breed-group'
+    | 'deductible'
+    | 'zone'
+    | 'factor'
+    | 'minimum'
+    | 'rounding'
+    | 'life'
+    | 'group-discount'
+    | 'campaign'
+    | 'discount'
+    | 'discount-cap'
+    | 'amount-discount'
+    | 'term';
   /** For a tariff.v2 factor (code 'factor'): the factor's own code. */
   factor?: string;
+  /** For a price-terms.v2 rule (code 'discount' or 'amount-discount'): the rule's own code. */
+  rule?: string;
   /** For a factor, its basis points; for an amount, minor units. */
   value: number;
   /** e.g. the age, the breed group or the zone the factor came from. */
@@ -139,8 +159,10 @@ export interface PriceResult {
     termDays: number;
     yearDays: number;
     discountBp: number;
+    /** price-terms.v2: the amounts a year taken off after the percentages, in minor units. */
+    discountAmount?: number;
     life?: { sum: number; rateBp: number; days: number; annual: number };
-    /** tariff.v2 (ADR 0045): every catalog fact the tariff read, null if it was not known. */
+    /** tariff.v2 and price-terms.v2 (ADR 0045): every catalog fact they read, null if it was not known. */
     used?: Record<string, FactValue | null>;
   };
   tariff?: TariffRef;
@@ -199,6 +221,7 @@ export function inputFacts(input: PriceInput, ageYears: number, zone: string): F
     'holder.zone': zone,
     ...(input.group ? { 'group.kind': input.group.kind, 'group.memberNo': input.group.memberNo } : {}),
     ...(input.campaignCode ? { 'sale.campaignCode': input.campaignCode.trim().toUpperCase() } : {}),
+    ...(input.transaction ? { 'term.transaction': input.transaction } : input.newPolicy !== false ? { 'term.transaction': 'issue' } : {}),
   };
   for (const key of Object.keys(input.facts ?? {})) {
     if (key in own) throw new PricingError(`The fact ${key} comes from the price input and cannot be given again`);
@@ -228,7 +251,7 @@ export function zoneFor(t: Pick<TariffContent, 'zones' | 'defaultZone'>, postalC
 export function price(
   tariff: { content: TariffContent | TariffV2Content; ref?: TariffRef },
   input: PriceInput,
-  priceTerms?: { content: PriceTermsContent; ref?: TariffRef },
+  priceTerms?: { content: PriceTermsContent | PriceTermsV2Content; ref?: TariffRef },
 ): PriceResult {
   const t = tariff.content;
   if (input.market !== t.market) throw new PricingError(`The tariff is for ${t.market}, not ${input.market}`);
@@ -314,10 +337,51 @@ export function price(
   }
   const basePremium = annual;
 
-  // Price terms after the base price (ADR 0030).
+  // Price terms after the base price (ADR 0030), as rules for price-terms.v2 (ADR 0045).
   let discountBp = 0;
-  if (priceTerms) {
+  let discountAmount = 0;
+  const tariffUsed = used;
+  if (priceTerms && isPriceTermsV2(priceTerms.content)) {
     const pt = priceTerms.content;
+    if (pt.market !== t.market || pt.currency !== t.currency) throw new PricingError('The price terms are for another market or currency than the tariff');
+    let out;
+    try {
+      out = applyPriceTermsV2(pt, inputFacts(input, ageYears, zone), input.startDate, basePremium);
+    } catch (e) {
+      if (e instanceof PriceTermsV2Error) throw new PricingError(e.message);
+      throw e;
+    }
+    used = { ...out.used, ...used };
+    const after = (bp: number) => Number(divRound(BigInt(basePremium) * BigInt(10_000 - Math.min(bp, 10_000)), 10_000n));
+    for (const r of out.applied) {
+      if (!('bp' in r.effect)) continue;
+      discountBp += r.effect.bp;
+      breakdown.push({ code: 'discount', rule: r.code, value: r.effect.bp, amount: after(discountBp) });
+    }
+    if (discountBp > pt.maxTotalDiscountBp) {
+      discountBp = pt.maxTotalDiscountBp;
+      breakdown.push({ code: 'discount-cap', value: discountBp, amount: after(discountBp) });
+    }
+    let left = after(discountBp);
+    for (const r of out.applied) {
+      if (!('amount' in r.effect)) continue;
+      const taken = Math.min(r.effect.amount, left);
+      discountAmount += taken;
+      left -= taken;
+      breakdown.push({ code: 'amount-discount', rule: r.code, value: r.effect.amount, amount: left });
+    }
+    if (discountBp > 0 || discountAmount > 0) {
+      annual = left;
+      if (annual < t.minimumAnnual) {
+        annual = t.minimumAnnual;
+        breakdown.push({ code: 'minimum', value: t.minimumAnnual, amount: annual });
+      }
+      const again = Number(divRound(BigInt(annual), BigInt(t.roundTo))) * t.roundTo;
+      if (again !== annual) breakdown.push({ code: 'rounding', value: t.roundTo, amount: again });
+      annual = Math.max(again, t.minimumAnnual);
+    }
+  } else if (priceTerms) {
+    const pt = priceTerms.content as PriceTermsContent;
     if (pt.market !== t.market || pt.currency !== t.currency) throw new PricingError('The price terms are for another market or currency than the tariff');
     const found: { code: PriceStep['code']; bp: number; basis: string }[] = [];
     if (input.group) {
@@ -372,6 +436,7 @@ export function price(
     termDays,
     yearDays,
     discountBp,
+    ...(discountAmount ? { discountAmount } : {}),
     ...(input.life ? { life: { sum: input.life.sum, rateBp: lifeRateBp, days: lifeDays, annual: lifeAnnual } } : {}),
     ...(used ? { used } : {}),
   };
@@ -380,7 +445,7 @@ export function price(
     tariff: tariff.ref ?? null,
     priceTerms: priceTerms?.ref ?? null,
     market: input.market,
-    ...(used ? {} : { species: input.species, annualLimit: input.annualLimit, deductibleOption: input.deductibleOption }),
+    ...(tariffUsed ? {} : { species: input.species, annualLimit: input.annualLimit, deductibleOption: input.deductibleOption }),
     facts,
   };
   return {
@@ -515,3 +580,4 @@ export function validatePriceTerms(c: PriceTermsContent): string[] {
 export * from './facts.ts';
 export * from './conditions.ts';
 export * from './tariff-v2.ts';
+export * from './price-terms-v2.ts';
