@@ -2,6 +2,8 @@
 
 Mål: kunna teckna en hundförsäkring och reglera en skada från början till slut, i en marknad, med alla delar i Petvold. Sedan katt, häst och en EUR-marknad.
 
+Varje öppen punkt `- [ ]` är ett uppdrag som kan tas i en egen PR. En punkt som börjar med ADR görs först, och punkterna under den väntar på att ADR:en beslutas. Idéer som inte är beslutade står i [funktionslistan](funktionslista.md).
+
 ## Nu
 
 **M0 – Grund**
@@ -271,44 +273,46 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
     - [x] 8d: dagsavslut och kontoplan
     - [x] Återkrav, del 1: förslag i `billing` från `claim.payout_reduced`, beslut och bokföring
     - [x] Återkrav, del 2: kön under Pengar i back office
-- Premieåterbetalning vid avslut och ny premieplan vid förnyelse.
-- Distribution och provision (ny ADR):
-  - vem som sålde en policy: försäkringsbolagets egen kanal, en säljare eller ett ombud (förmedlare), sparat på tecknandet och på varje förnyelse
-  - provisionsavtal per förmedlare och produkt, versionerade som tariffen: andel av premien första året och vid förnyelse, eller fast belopp
-  - provision räknas på premien när den betalas, och återtas per dag vid ånger och avslut
-  - redovisning till förmedlaren, och krav på information om ersättning enligt lagen om försäkringsdistribution (2018:1219) och IDD (EU 2016/97)
-- Betalningsmodul (ADR 0017): porten `PaymentProvider`, tillståndsmaskin, fake-adapter och gemensam testsvit.
-- Betalintegrationer, en adapter per tjänst:
-  - Stripe (kort, sparat kort)
-  - Swish (betalning och utbetalning)
-  - Open banking (PSD2, betalningsinitiering)
-  - Autogiro (Bankgirot)
-  - SEPA Direct Debit
-  - Bankfil ISO 20022 (`pain.001`, `camt.054`)
-- Utbetalning av ersättning från skademotorn. Obetald, förfallen premie kvittas först om villkoren tillåter det, och kvittningen syns i utbetalningsordern och i förklaringen till kunden.
-- Billing: premieplaner, fakturor, påminnelser, tillgodohavande och utebliven betalning.
-- Ledger för premier och betalningar, med bokföringsperioder som skärs på bokföringsdatum och dagsavslut. En stängd period ändras aldrig: en rättelse bokas i en öppen period.
+- [ ] Kvittning av obetald, förfallen premie mot ersättning (ADR 0040 punkt 8, UTB-10): kvittningsrad i utbetalningsordern och i förklaringen till kunden, styrt av marknadsprofilen och `billing.offsetUnpaidPremium`
+- [ ] Bokföring: SIE 4 och perioder som stängs för hand, när en installation behöver dem (ADR 0040, steg 6b)
+- [ ] Fler betalsätt: sparat kort via Stripe, och betalningsinitiering med open banking (PSD2)
+- [ ] ADR: distribution och provision
+  - [ ] vem som sålde en policy: försäkringsbolagets egen kanal, en säljare eller ett ombud (förmedlare), sparat på tecknandet och på varje förnyelse
+  - [ ] provisionsavtal per förmedlare och produkt, versionerade som tariffen: andel av premien första året och vid förnyelse, eller fast belopp
+  - [ ] provision räknas på premien när den betalas, och återtas per dag vid ånger och avslut
+  - [ ] redovisning till förmedlaren, och information om ersättning enligt lagen om försäkringsdistribution (2018:1219) och IDD (EU 2016/97)
 
-**M6 – Stöd**: dokument, utskick med preferenser, ärenden, interaktionslogg, klinikintegration.
+**M6 – Stöd**
+- [x] Meddelanden och dokument till kunden (ADR 0032, 0038)
+- [ ] Kundens preferenser för utskick: kanal och språk
+- [ ] ADR: ärenden och interaktionslogg
+- [ ] Integration med klinikernas journalsystem, utöver API:t för kliniker
 
-**Händelser utåt**: CloudEvents-kuvert och AsyncAPI när det finns en mottagare utanför Petvold (ADR 0008). Varje händelse bär ärendets id och ett spårnings-id (W3C Trace Context), så att allt som hänt i ett ärende kan följas över moduler.
+**Händelser utåt**
+- [x] Webhooks med CloudEvents och AsyncAPI (ADR 0033)
+- [ ] Spårnings-id (W3C Trace Context) i varje händelse, så att allt som hänt i ett ärende kan följas över moduler
 
 **Insikt – läsmodell för portföljen**: en egen modul som bara läser händelser och kan byggas om genom att spela upp dem. Den visar till exempel automatiseringsgrad, andel avvikelser, tid till utbetalning och prövningar. Belopp läses ur ledgern, och modulen håller inga egna. Kärnan ändras inte.
+- [ ] ADR och modulen
+- [ ] Underlag för aktuarien ([FL-01](funktionslista.md)) kan byggas här när det beslutas
 
-**M7 – Drift**: Kubernetes med CloudNativePG, observabilitet, säkerhetskopiering, DORA-anpassning. Volymprov med genererade portföljer (tusentals försäkringar och skador) mot Postgres, med mål för svarstid och genomströmning.
+**M7 – Drift**
+- [ ] Kubernetes med CloudNativePG
+- [ ] Observabilitet: loggar, mätvärden och spårning
+- [ ] Säkerhetskopiering med återställningsprov
+- [ ] DORA-anpassning
+- [ ] Volymprov med genererade portföljer (tusentals försäkringar och skador) mot Postgres, med mål för svarstid och genomströmning
 
 ## Öppna frågor
 
 Funktioner som diskuterats men inte är beslutade står i [funktionslistan](funktionslista.md).
 
-- Kvittning av premie mot ersättning: ADR 0040 föreslår att det bara sker när marknadsprofilen tillåter det och produkten slår på det (förval av). Kvar: om kunden ska kunna välja bort det.
+- Kvittning av premie mot ersättning: om kunden ska kunna välja bort den (ADR 0040 punkt 8).
 
 - Licens: stängd, källkod tillgänglig eller öppen källkod?
 - Gemensamt försäkringsbelopp för en kull.
 - Överlåtelseregler per marknad.
 - Självriskperiod över förnyelse: konfigurerbart per produkt (`periodEndsAtRenewal`, standard är att perioden fortsätter). Kvar: perioden ska bara fortsätta så länge skyddet är oavbrutet, inte över avslut, uppehåll eller ny ägare.
-- Retroaktivt avslut när ersättning redan är betald för tiden efter avslutet: ADR 0040 föreslår ett förslag till återkrav i en kö, där handläggaren väljer återkrav, avräkning eller avskrivning.
-- Premieåterbetalning vid avslut: ADR 0040 föreslår per dag, också vid ånger, enligt FAL 5 kap. 6 § och distansavtalslagen 3 kap. 20 §.
 - Moln och klientlager.
 
 ## Källor för punkter som lagts till 2026-11-14
