@@ -10,7 +10,7 @@ Hur skademotorn bedömer, räknar ut och beslutar ett ärende. Exemplen bygger p
 4. **Beslut.** Handläggaren godkänner det som bedömningen föreslår eller avslår. Beslutet bokförs.
 5. **Omprövning.** Om policyn ändras i efterhand bedöms ärendet om, till exempel om en ny självrisk gäller retroaktivt eller om policyn avslutas från ett tidigare datum. Det sker automatiskt när policymodulen ersätter den version som beslutet fattades på (`policy.version_superseded`). Om ersättningen ändras blir det ett nytt beslut som bokför skillnaden.
 
-*(Planerat i M1: reserv när skadan anmäls, attest av beslut över en beloppsgräns, och utbetalning. Se ADR 0016.)*
+Reserven bokas när ärendet går till en handläggare och löses upp vid beslut. Ett beslut över handläggarens beloppsgräns attesteras av någon annan ([Behörighet](behorighet.md#beloppsgränser-och-fyra-ögon)), och ersättningen betalas ut av `payments` ([Premier och betalningar](premier.md)).
 
 ## Arbetsköer
 
