@@ -1,4 +1,4 @@
-# Generell prissättning, P5 del 2: formulären för tariff.v2 och price-terms.v2 (PR #NNN)
+# Generell prissättning, P5 del 2: formulären för tariff.v2 och price-terms.v2 (PR #237)
 
 **Datum:** 2026-12-17 **ADR:** 0045, 0030 **Moduler:** `api`, back office
 
