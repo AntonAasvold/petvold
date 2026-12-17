@@ -26,7 +26,7 @@ Ett gränssnitt för handläggare och back office, byggt på Petvolds API (ADR 0
 | Bokföring | Dagsavslut med summor, kontrollsumma och fil, saldo per konto, verifikationer med rader, och kontoplanen med versioner | `accounting:read`, och `accounting:configure` för att ändra kontoplanen |
 | Dokumentation | Affärsprocesserna och affärsreglerna, och funktionerna, sökbara | Inloggad |
 | Arter och raser | Arter, raser och kön med namn per språk, om koden erbjuds för ny data och historiken. En ny kod, och en ändring som ny revision med skäl. | `catalog:read`, `catalog:write` för att ändra |
-| Regler och tariffer | Serierna (skaderegler, tariffer, prisvillkor och teckningsregler) och varje version med livscykel. Seriens sida är byggd som produktens. | `rules:read`, `rules:write` för utkast, `rules:publish` för att publicera, skicka tillbaka och avveckla |
+| Regler och tariffer | Serierna (skaderegler, tariffer, prisvillkor och teckningsregler) och varje version med livscykel. Seriens sida är byggd som produktens. Tariffer och prisvillkor i v1 och v2 har formulär, och en v1 kan bli ett nytt utkast i v2 ([pris](pris.md)). | `rules:read`, `rules:write` för utkast, `rules:publish` för att publicera, skicka tillbaka och avveckla |
 
 ## Översikt
 

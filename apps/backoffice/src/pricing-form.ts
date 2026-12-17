@@ -64,11 +64,11 @@ export function percentOf(text: string): number | null {
   const bp = Math.round(Number(s) * 100);
   return bp <= 10_000 ? bp : null;
 }
-const percentText = (bp: number) => String(bp / 100);
+export const percentText = (bp: number): string => String(bp / 100);
 const intOf = (text: string): number | null => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null);
 
 /** Lines of fields separated by semicolons; empty lines left out. */
-const rows = (text: string): string[][] =>
+export const rows = (text: string): string[][] =>
   text
     .split('\n')
     .map((l) => l.trim())
@@ -125,7 +125,7 @@ function ageBandsOf(text: string) {
   return out;
 }
 
-function lifeRatesOf(text: string) {
+export function lifeRatesOf(text: string) {
   const out: { species: string; fromYears: number; bp: number }[] = [];
   for (const [species, from, pct, ...rest] of rows(text)) {
     const fromYears = intOf(from ?? '');

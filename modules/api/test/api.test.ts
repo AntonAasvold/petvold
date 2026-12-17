@@ -26,7 +26,7 @@ import {
   type Principal,
   type RoleDefinitions,
 } from '@petvold/api';
-import { PRICE_TERMS_V2, TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
+import { PRICE_TERMS, PRICE_TERMS_V2, TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
 import { tariffV2From } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { docsPage, SCALAR_VERSION } from '../src/docs.ts';
@@ -685,6 +685,29 @@ test('a tariff is a rule set series with a tariff model; it cannot be simulated 
   assertSchema('RuleSetVersion', await published.json());
   const sim = await call('POST', `${base}/1/simulations`, { token: 'author', key: 'key-00000785', body: { from: '2026-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' } });
   assert.equal(sim.status, 422);
+});
+
+test('a tariff.v1 and price-terms.v1 are offered as the equivalent v2, which a new draft can be (ADR 0045)', async () => {
+  const { call } = setup();
+  const base = '/v1/rule-sets/SE-HUND-TARIFF/versions';
+  await call('POST', base, { token: 'author', key: 'key-00000786', body: { content: TARIFF, calculationModel: 'tariff.v1', effectiveFrom: '2026-01-01' } });
+  const res = await call('GET', `${base}/1/v2-content`, { token: 'author' });
+  assert.equal(res.status, 200);
+  const v2 = (await res.json()) as any;
+  assertSchema('RuleSetV2Content', v2);
+  assert.equal(v2.calculationModel, 'tariff.v2');
+  assert.deepEqual(v2.content, tariffV2From(TARIFF));
+  const draft = await call('POST', base, { token: 'author', key: 'key-00000787', body: { ...v2, effectiveFrom: '2026-02-01' } });
+  assert.equal(draft.status, 201);
+  // A v2 has no v2 of its own, and a version that does not exist is 404.
+  assert.equal((await call('GET', `${base}/2/v2-content`, { token: 'author' })).status, 422);
+  assert.equal((await call('GET', `${base}/9/v2-content`, { token: 'author' })).status, 404);
+
+  const terms = '/v1/rule-sets/SE-TERMS/versions';
+  await call('POST', terms, { token: 'author', key: 'key-00000788', body: { content: PRICE_TERMS, calculationModel: 'price-terms.v1', effectiveFrom: '2026-01-01' } });
+  const t = (await (await call('GET', `${terms}/1/v2-content`, { token: 'author' })).json()) as any;
+  assert.equal(t.calculationModel, 'price-terms.v2');
+  assert.equal(t.content.rules.length, PRICE_TERMS.groupDiscounts.length + PRICE_TERMS.campaigns.length);
 });
 
 test('a tariff.v2 is checked against the fact catalog and follows the contract (ADR 0045)', async () => {

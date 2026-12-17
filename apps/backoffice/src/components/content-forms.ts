@@ -60,7 +60,7 @@ export interface ContentResult {
   content: unknown;
 }
 
-const styles = [
+export const contentStyles = [
   pvComponents,
   css`
     :host {
@@ -131,7 +131,7 @@ const styles = [
   `,
 ];
 
-const value = (e: Event) => (e.target as HTMLInputElement).value;
+export const value = (e: Event): string => (e.target as HTMLInputElement).value;
 
 @customElement('pv-product-content')
 export class ProductContentForm extends LitElement {
@@ -146,7 +146,7 @@ export class ProductContentForm extends LitElement {
     updateWhenLocaleChanges(this);
   }
 
-  static styles = styles;
+  static styles = contentStyles;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('content')) this.form = productFormFrom((this.content ?? {}) as Record<string, unknown>);
@@ -416,7 +416,7 @@ export class RulesContentForm extends LitElement {
     updateWhenLocaleChanges(this);
   }
 
-  static styles = styles;
+  static styles = contentStyles;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('content')) this.form = rulesFormFrom((this.content ?? {}) as Record<string, unknown>);
@@ -477,7 +477,7 @@ export class RulesContentForm extends LitElement {
 }
 
 /** A textarea for a table, one row per line, in a monospace font. */
-const table = (label: string, hint: string, text: string, rows: number, on: (v: string) => void) =>
+export const table = (label: string, hint: string, text: string, rows: number, on: (v: string) => void) =>
   html`<wa-textarea class="mono" label=${label} hint=${hint} rows=${rows} .value=${text} @input=${(e: Event) => on(value(e))}></wa-textarea>`;
 
 @customElement('pv-tariff-content')
@@ -490,7 +490,7 @@ export class TariffContentForm extends LitElement {
     updateWhenLocaleChanges(this);
   }
 
-  static styles = styles;
+  static styles = contentStyles;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('content')) this.form = tariffFormFrom((this.content ?? {}) as Record<string, unknown>);
@@ -597,7 +597,7 @@ export class PriceTermsContentForm extends LitElement {
     updateWhenLocaleChanges(this);
   }
 
-  static styles = styles;
+  static styles = contentStyles;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('content')) this.form = priceTermsFormFrom((this.content ?? {}) as Record<string, unknown>);
@@ -659,7 +659,7 @@ export class UnderwritingContentForm extends LitElement {
     updateWhenLocaleChanges(this);
   }
 
-  static styles = styles;
+  static styles = contentStyles;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('content')) this.form = underwritingFormFrom((this.content ?? {}) as Record<string, unknown>);

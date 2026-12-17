@@ -12,11 +12,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - #174 (Cloudflare Tunnel) och #169 (arkitekturdiagram) stängda efter beslut.
 - Generell prissättning P4, PR #235: uppgifterna samlas genom portar vid prisindikation, offert, tecknande, ändring och förnyelse. Det gäller kastrering, egna fält, betalningstermin, år som kund, andra policyer, betalningssätt (ny port till `billing`) och kanal. Kanalen kan ange det Petvold inte vet i `facts`. Priset sparar bara det som lästes, och en offert faller med skälet `facts`.
 - Generell prissättning P5 del 1, PR #236: kanalen får de uppgifter en produkt frågar efter (`GET /v1/price-facts?productVersion=…&startDate=…`, med `givenByChannel`). Egna fält redigeras under Arter och raser, och värdena anges på djurets och policyns sidor.
+- Generell prissättning P5 del 2, PR #NNN: formulär för `tariff.v2` och `price-terms.v2` med uppgifter ur katalogen, tabeller en rad per värde och villkor som rader. En v1 blir ett nytt utkast i v2 med `GET …/v2-content`.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Granska och slå ihop ADR 0045 P3 (#233), P4 (#235) och P5 del 1 (#236), som bygger på varandra. Därefter P5 del 2 (formulären) och P6. Välj därefter vilka punkter i funktionslistan som blir ADR.
+3. Granska och slå ihop ADR 0045 P3 (#233), P4 (#235), P5 del 1 (#236) och P5 del 2 (#NNN), som bygger på varandra. Därefter P6. Välj därefter vilka punkter i funktionslistan som blir ADR.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.
