@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-17 | [Funktionslistan för det som inte är beslutat](2026-12-17-funktionslista.md) | #234 |
 | 2026-12-13 | [Generell prissättning, P1: uppgiftskatalogen och egna fält](2026-12-13-prissattning-p1.md) | #230 |
 | 2026-12-14 | [Generell prissättning, P2: `tariff.v2` med faktorer som tabeller](2026-12-14-prissattning-p2.md) | #231 |
 | 2026-12-14 | [Ny försäkring: djuret väljs inte två gånger](2026-12-14-ny-forsakring-djur.md) | #232 |

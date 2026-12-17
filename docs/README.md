@@ -46,6 +46,7 @@ För utvecklare och drift.
 
 - [Arbetssätt](arbetssatt.md): roller, flöde och vad klart betyder
 - [Roadmap](roadmap.md): milstolpar
+- [Funktionslista](funktionslista.md): funktioner som diskuterats men inte är beslutade
 - [Status](status.md): senaste passet, nästa steg och det som är öppet
 - [Statusarkiv](status-arkiv.md): tidigare pass
 - [Beslut (ADR)](adr/README.md): arkitekturbeslut med motivering och källor
