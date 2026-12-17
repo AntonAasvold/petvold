@@ -625,5 +625,470 @@
       ],
       "breedRules": []
     }
+  },
+  {
+    "series": "SE-HUND-EXTRA-TARIFF",
+    "version": 2,
+    "effectiveFrom": "2027-01-01",
+    "calculationModel": "tariff.v2",
+    "content": {
+      "market": "SE",
+      "currency": "SEK",
+      "base": {
+        "facts": [
+          "animal.species",
+          "cover.annualLimit"
+        ],
+        "rows": [
+          {
+            "values": [
+              "dog",
+              3000000
+            ],
+            "amount": 420000
+          },
+          {
+            "values": [
+              "dog",
+              6000000
+            ],
+            "amount": 520000
+          },
+          {
+            "values": [
+              "dog",
+              12000000
+            ],
+            "amount": 650000
+          }
+        ]
+      },
+      "zones": {
+        "prefixes": {
+          "1": "city",
+          "41": "city",
+          "411": "centre"
+        },
+        "default": "rural"
+      },
+      "derived": [
+        {
+          "code": "breed-group",
+          "kind": "map",
+          "fact": "animal.breed",
+          "values": {
+            "dog-labrador-retriever": "B",
+            "dog-golden-retriever": "B",
+            "dog-german-shepherd": "C"
+          },
+          "default": "A"
+        }
+      ],
+      "factors": [
+        {
+          "code": "age",
+          "kind": "bands",
+          "fact": "animal.ageYears",
+          "bands": [
+            {
+              "from": 0,
+              "bp": 9000
+            },
+            {
+              "from": 3,
+              "bp": 10000
+            },
+            {
+              "from": 6,
+              "bp": 12000
+            },
+            {
+              "from": 8,
+              "bp": 14500
+            },
+            {
+              "from": 10,
+              "bp": 17000
+            }
+          ]
+        },
+        {
+          "code": "breed-group",
+          "kind": "map",
+          "fact": "derived.breed-group",
+          "values": {
+            "A": 10000,
+            "B": 11500,
+            "C": 13000
+          }
+        },
+        {
+          "code": "neutered",
+          "labels": {
+            "sv": "Kastrerad",
+            "en": "Neutered"
+          },
+          "kind": "map",
+          "fact": "animal.neutered",
+          "values": {
+            "true": 9500
+          },
+          "default": 10000
+        },
+        {
+          "code": "deductible",
+          "kind": "map",
+          "fact": "cover.deductible",
+          "values": {
+            "f1600-v15": 11500,
+            "f1600-v25": 10500,
+            "f2700-v15": 10000,
+            "f2700-v25": 9200,
+            "f3600-v15": 9000,
+            "f3600-v25": 8300
+          }
+        },
+        {
+          "code": "zone",
+          "kind": "map",
+          "fact": "holder.zone",
+          "values": {
+            "city": 11500,
+            "centre": 12000,
+            "rural": 9500
+          }
+        }
+      ],
+      "minimumAnnual": 150000,
+      "roundTo": 100
+    }
+  },
+  {
+    "series": "SE-HUND-EXTRA-TERMS",
+    "version": 2,
+    "effectiveFrom": "2027-01-01",
+    "calculationModel": "price-terms.v2",
+    "content": {
+      "market": "SE",
+      "currency": "SEK",
+      "rules": [
+        {
+          "code": "group-any-2",
+          "when": {
+            "fact": "group.memberNo",
+            "op": "gte",
+            "value": 2
+          },
+          "effect": {
+            "bp": 1000
+          },
+          "exclusive": "group"
+        },
+        {
+          "code": "group-litter-2",
+          "when": {
+            "all": [
+              {
+                "fact": "group.kind",
+                "op": "eq",
+                "value": "litter"
+              },
+              {
+                "fact": "group.memberNo",
+                "op": "gte",
+                "value": 2
+              }
+            ]
+          },
+          "effect": {
+            "bp": 1500
+          },
+          "exclusive": "group"
+        },
+        {
+          "code": "campaign-puppy30",
+          "validFrom": "2026-01-01",
+          "validTo": "2028-01-01",
+          "when": {
+            "all": [
+              {
+                "fact": "sale.campaignCode",
+                "op": "eq",
+                "value": "PUPPY30"
+              },
+              {
+                "fact": "term.transaction",
+                "op": "eq",
+                "value": "issue"
+              }
+            ]
+          },
+          "effect": {
+            "bp": 3000
+          }
+        },
+        {
+          "code": "more-policies",
+          "labels": {
+            "sv": "Fler försäkringar",
+            "en": "More policies"
+          },
+          "when": {
+            "fact": "holder.otherActivePolicies",
+            "op": "gte",
+            "value": 1
+          },
+          "effect": {
+            "bp": 500
+          },
+          "exclusive": "group"
+        },
+        {
+          "code": "autogiro",
+          "labels": {
+            "sv": "Autogiro",
+            "en": "Direct debit"
+          },
+          "when": {
+            "fact": "holder.paymentMethod",
+            "op": "eq",
+            "value": "autogiro"
+          },
+          "effect": {
+            "amount": 10000
+          }
+        }
+      ],
+      "maxTotalDiscountBp": 5000
+    }
+  },
+  {
+    "series": "SE-KATT-EXTRA-TARIFF",
+    "version": 2,
+    "effectiveFrom": "2027-01-01",
+    "calculationModel": "tariff.v2",
+    "content": {
+      "market": "SE",
+      "currency": "SEK",
+      "base": {
+        "facts": [
+          "animal.species",
+          "cover.annualLimit"
+        ],
+        "rows": [
+          {
+            "values": [
+              "cat",
+              3000000
+            ],
+            "amount": 260000
+          },
+          {
+            "values": [
+              "cat",
+              6000000
+            ],
+            "amount": 320000
+          },
+          {
+            "values": [
+              "cat",
+              12000000
+            ],
+            "amount": 400000
+          }
+        ]
+      },
+      "zones": {
+        "prefixes": {
+          "1": "city",
+          "41": "city",
+          "411": "centre"
+        },
+        "default": "rural"
+      },
+      "derived": [
+        {
+          "code": "breed-group",
+          "kind": "map",
+          "fact": "animal.breed",
+          "values": {
+            "cat-maine-coon": "B"
+          },
+          "default": "A"
+        }
+      ],
+      "factors": [
+        {
+          "code": "age",
+          "kind": "bands",
+          "fact": "animal.ageYears",
+          "bands": [
+            {
+              "from": 0,
+              "bp": 9000
+            },
+            {
+              "from": 3,
+              "bp": 10000
+            },
+            {
+              "from": 8,
+              "bp": 12000
+            },
+            {
+              "from": 12,
+              "bp": 14000
+            }
+          ]
+        },
+        {
+          "code": "breed-group",
+          "kind": "map",
+          "fact": "derived.breed-group",
+          "values": {
+            "A": 10000,
+            "B": 11500
+          }
+        },
+        {
+          "code": "neutered",
+          "labels": {
+            "sv": "Kastrerad",
+            "en": "Neutered"
+          },
+          "kind": "map",
+          "fact": "animal.neutered",
+          "values": {
+            "true": 9000
+          },
+          "default": 10000
+        },
+        {
+          "code": "deductible",
+          "kind": "map",
+          "fact": "cover.deductible",
+          "values": {
+            "f1600-v15": 11500,
+            "f1600-v25": 10500,
+            "f2700-v15": 10000,
+            "f2700-v25": 9200,
+            "f3600-v15": 9000,
+            "f3600-v25": 8300
+          }
+        },
+        {
+          "code": "zone",
+          "kind": "map",
+          "fact": "holder.zone",
+          "values": {
+            "city": 11500,
+            "centre": 12000,
+            "rural": 9500
+          }
+        }
+      ],
+      "minimumAnnual": 100000,
+      "roundTo": 100
+    }
+  },
+  {
+    "series": "SE-KATT-EXTRA-TERMS",
+    "version": 2,
+    "effectiveFrom": "2027-01-01",
+    "calculationModel": "price-terms.v2",
+    "content": {
+      "market": "SE",
+      "currency": "SEK",
+      "rules": [
+        {
+          "code": "group-any-2",
+          "when": {
+            "fact": "group.memberNo",
+            "op": "gte",
+            "value": 2
+          },
+          "effect": {
+            "bp": 1000
+          },
+          "exclusive": "group"
+        },
+        {
+          "code": "group-litter-2",
+          "when": {
+            "all": [
+              {
+                "fact": "group.kind",
+                "op": "eq",
+                "value": "litter"
+              },
+              {
+                "fact": "group.memberNo",
+                "op": "gte",
+                "value": 2
+              }
+            ]
+          },
+          "effect": {
+            "bp": 1500
+          },
+          "exclusive": "group"
+        },
+        {
+          "code": "campaign-kitten30",
+          "validFrom": "2026-01-01",
+          "validTo": "2028-01-01",
+          "when": {
+            "all": [
+              {
+                "fact": "sale.campaignCode",
+                "op": "eq",
+                "value": "KITTEN30"
+              },
+              {
+                "fact": "term.transaction",
+                "op": "eq",
+                "value": "issue"
+              }
+            ]
+          },
+          "effect": {
+            "bp": 3000
+          }
+        },
+        {
+          "code": "more-policies",
+          "labels": {
+            "sv": "Fler försäkringar",
+            "en": "More policies"
+          },
+          "when": {
+            "fact": "holder.otherActivePolicies",
+            "op": "gte",
+            "value": 1
+          },
+          "effect": {
+            "bp": 500
+          },
+          "exclusive": "group"
+        },
+        {
+          "code": "autogiro",
+          "labels": {
+            "sv": "Autogiro",
+            "en": "Direct debit"
+          },
+          "when": {
+            "fact": "holder.paymentMethod",
+            "op": "eq",
+            "value": "autogiro"
+          },
+          "effect": {
+            "amount": 10000
+          }
+        }
+      ],
+      "maxTotalDiscountBp": 5000
+    }
   }
 ]

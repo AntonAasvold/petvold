@@ -84,3 +84,39 @@ test('a quote, the three health questions, and applications that are accepted an
   assert.equal(referred.status, 201, JSON.stringify(referred.body));
   assert.deepEqual([referred.body.status, referred.body.policyId, referred.body.underwriting.result.reasons], ['referred', undefined, ['ongoing-symptoms']]);
 });
+
+test('from 2027 the Extra products are priced by tariff.v2 and price-terms.v2: neutering, more policies and autogiro (ADR 0045)', async () => {
+  const call = await setup();
+  for (const series of ['SE-HUND-EXTRA-TARIFF', 'SE-HUND-EXTRA-TERMS', 'SE-KATT-EXTRA-TARIFF', 'SE-KATT-EXTRA-TERMS']) {
+    const v = await call('GET', `/v1/rule-sets/${series}/versions/2`);
+    assert.equal(v.status, 200, series);
+    assert.deepEqual([v.body.status, v.body.effectiveFrom], ['published', '2027-01-01'], series);
+    // The checks a version passes on review find nothing.
+    const draft = await call('POST', `/v1/rule-sets/${series}/versions`, { content: v.body.content, calculationModel: v.body.calculationModel, effectiveFrom: '2027-06-01' });
+    assert.equal(draft.status, 201, JSON.stringify(draft.body));
+    const submitted = await call('POST', `/v1/rule-sets/${series}/versions/${draft.body.version}/submissions`, {});
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  }
+
+  const facts = await call('GET', '/v1/price-facts?productVersion=SE-HUND-EXTRA@2026.1&startDate=2027-01-01');
+  const asked = facts.body.items.filter((f: any) => f.givenByChannel).map((f: any) => f.key);
+  for (const key of ['animal.neutered', 'holder.paymentMethod']) assert.ok(asked.includes(key), `${key} in ${asked}`);
+  const before = await call('GET', '/v1/price-facts?productVersion=SE-HUND-EXTRA@2026.1&startDate=2026-12-31');
+  assert.ok(!before.body.items.some((f: any) => f.key === 'animal.neutered'), 'tariff.v1 until the end of 2026');
+
+  const quote = (startDate: string, facts?: Record<string, unknown>) =>
+    call('POST', '/v1/quotes', { market: 'SE', productVersion: 'SE-HUND-EXTRA@2026.1', startDate, animal: { species: 'dog', breed: 'dog-labrador-retriever', birthDate: '2024-03-01' }, postalCode: '41120', vetCare: { annualLimit: 6_000_000, deductible: 'f2700-v15' }, ...(facts ? { facts } : {}) });
+  const v1 = await quote('2026-12-31');
+  const plain = await quote('2027-01-01');
+  const neutered = await quote('2027-01-01', { 'animal.neutered': true });
+  const autogiro = await quote('2027-01-01', { 'animal.neutered': true, 'holder.paymentMethod': 'autogiro' });
+  for (const r of [v1, plain, neutered, autogiro]) assert.equal(r.status, 200, JSON.stringify(r.body));
+  // 5 200 kr times 0.9 (2 years), 1.15 (Labrador), 1.0 (f2700-v15) and 1.2 (411, centre): the same as tariff.v1.
+  assert.equal(plain.body.price.annualPremium, v1.body.price.annualPremium);
+  assert.equal(plain.body.price.annualPremium, 645_800);
+  // Neutered: times 0.95.
+  assert.equal(neutered.body.price.annualPremium, 613_500);
+  // Autogiro: 100 kr a year off.
+  assert.equal(autogiro.body.price.annualPremium, 603_500);
+  assert.ok(autogiro.body.price.breakdown.some((s: any) => s.rule === 'autogiro'), JSON.stringify(autogiro.body.price.breakdown));
+});
