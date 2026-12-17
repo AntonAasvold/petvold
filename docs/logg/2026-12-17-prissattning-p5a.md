@@ -1,4 +1,4 @@
-# Generell prissättning, P5 del 1: egna fält i back office och vad en produkt frågar efter (PR #NNN)
+# Generell prissättning, P5 del 1: egna fält i back office och vad en produkt frågar efter (PR #236)
 
 **Datum:** 2026-12-17 **ADR:** 0045, 0022 **Moduler:** `pricing-core`, `policies`, `api`, back office
 
