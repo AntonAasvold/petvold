@@ -284,6 +284,8 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 
 ## Öppna frågor
 
+Funktioner som diskuterats men inte är beslutade står i [funktionslistan](funktionslista.md).
+
 - Kvittning av premie mot ersättning: ADR 0040 föreslår att det bara sker när marknadsprofilen tillåter det och produkten slår på det (förval av). Kvar: om kunden ska kunna välja bort det.
 
 - Licens: stängd, källkod tillgänglig eller öppen källkod?
