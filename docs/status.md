@@ -5,7 +5,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 ## 2026-12-17 (pass 31)
 
 **Gjort**
-- Funktionslistan, PR #…: `docs/funktionslista.md` med det som diskuterats men inte är beslutat (FL-01 till FL-07): underlag för aktuarien, ändrad reserv, kvittning mot kommande premie, inkasso i detalj, tak för prishöjning, högsta premie och skadefria år.
+- Funktionslistan, PR #234: `docs/funktionslista.md` med det som diskuterats men inte är beslutat (FL-01 till FL-07): underlag för aktuarien, ändrad reserv, kvittning mot kommande premie, inkasso i detalj, tak för prishöjning, högsta premie och skadefria år.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).

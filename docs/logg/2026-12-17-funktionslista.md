@@ -1,4 +1,4 @@
-# Funktionslistan för det som inte är beslutat (PR #…)
+# Funktionslistan för det som inte är beslutat (PR #234)
 
 **Datum:** 2026-12-17 **ADR:** 0030, 0036, 0040, 0045 **Moduler:** inga, bara dokumentation
 
