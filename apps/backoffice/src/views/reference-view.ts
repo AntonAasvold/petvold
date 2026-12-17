@@ -1,8 +1,9 @@
 /**
- * <pv-reference-data>: species, breeds and sexes (ADR 0022), with their labels
- * in every language, whether they are offered for new data, and their history.
- * A change is a new revision with a reason; a code never changes, and an
- * inactive one stays readable for what is stored.
+ * <pv-reference-data>: species, breeds, sexes (ADR 0022) and the insurer's
+ * price fields (ADR 0045), with their labels in every language, whether they
+ * are offered for new data, and their history. A change is a new revision with
+ * a reason; a code never changes, and an inactive one stays readable for what
+ * is stored. A price field keeps where it applies and its type.
  */
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -27,13 +28,15 @@ import { tabFromUrl } from '../overview-logic.ts';
 import type { Me } from '../permissions.ts';
 import { REFERENCE_KINDS, referenceBody, referenceProblems, suggestCode, type ReferenceForm, type ReferenceKind, type ReferenceProblem } from '../reference-logic.ts';
 import { pvComponents } from '../styles/pv-components.ts';
+import { definitionFormFrom, emptyDefinition, type DefinitionForm } from '../price-field-logic.ts';
+import { forgetPriceFields } from '../reference.ts';
 
 type Item = components['schemas']['ReferenceItem'];
 
 /** The languages the form always offers; a code's other languages are kept and shown too. */
 const LANGUAGES = ['sv', 'en'];
 const value = (e: Event) => (e.target as HTMLInputElement).value;
-const empty = (): ReferenceForm => ({ code: '', labels: { sv: '', en: '' }, parent: '', active: true, reason: '' });
+const empty = (): ReferenceForm => ({ code: '', labels: { sv: '', en: '' }, parent: '', active: true, reason: '', definition: emptyDefinition() });
 
 @customElement('pv-reference-data')
 export class ReferenceView extends LitElement {
@@ -127,7 +130,14 @@ export class ReferenceView extends LitElement {
     this.shown = [];
     this.revisions = [];
     this.form = item
-      ? { code: item.code, labels: { ...Object.fromEntries(LANGUAGES.map((l) => [l, ''])), ...item.labels }, parent: item.parent ?? '', active: item.active, reason: '' }
+      ? {
+          code: item.code,
+          labels: { ...Object.fromEntries(LANGUAGES.map((l) => [l, ''])), ...item.labels },
+          parent: item.parent ?? '',
+          active: item.active,
+          reason: '',
+          definition: item.definition ? definitionFormFrom(item.definition) : emptyDefinition(),
+        }
       : { ...empty(), parent: this.kind === 'breed' ? (this.species[0]?.code ?? '') : '' };
     if (item) {
       const { data } = await this.api.GET('/v1/reference-data/{kind}/{code}/revisions', { params: { path: { kind: this.kind, code: item.code } } });
@@ -143,6 +153,23 @@ export class ReferenceView extends LitElement {
         return msg('Breeds', { id: 'reference.breeds' });
       case 'sex':
         return msg('Sexes', { id: 'reference.sexes' });
+      case 'price-field':
+        return msg('Price fields', { id: 'reference.priceFields' });
+    }
+  }
+
+  private appliesToLabel(a: DefinitionForm['appliesTo']) {
+    return a === 'animal' ? msg('The animal', { id: 'priceField.animal' }) : msg('The policy', { id: 'priceField.policy' });
+  }
+
+  private typeLabel(t: DefinitionForm['type']) {
+    switch (t) {
+      case 'boolean':
+        return msg('Yes or no', { id: 'priceField.boolean' });
+      case 'integer':
+        return msg('Whole number', { id: 'priceField.integer' });
+      case 'code':
+        return msg('One of a list', { id: 'priceField.code' });
     }
   }
 
@@ -152,6 +179,12 @@ export class ReferenceView extends LitElement {
       { key: 'sv', header: msg('Swedish', { id: 'reference.sv' }), value: (i) => i.labels.sv ?? '–' },
       { key: 'en', header: msg('English', { id: 'reference.en' }), value: (i) => i.labels.en ?? '–' },
       ...(this.kind === 'breed' ? [{ key: 'parent', header: msg('Species', { id: 'reference.species' }), value: (i: Item) => i.parent ?? '–' }] : []),
+      ...(this.kind === 'price-field'
+        ? [
+            { key: 'appliesTo', header: msg('About', { id: 'priceField.appliesTo' }), value: (i: Item) => (i.definition ? this.appliesToLabel(i.definition.appliesTo) : '–') },
+            { key: 'type', header: msg('Type', { id: 'priceField.type' }), value: (i: Item) => (i.definition ? this.typeLabel(i.definition.type) : '–') },
+          ]
+        : []),
       {
         key: 'active',
         header: msg('Offered', { id: 'reference.active' }),
@@ -164,7 +197,7 @@ export class ReferenceView extends LitElement {
   private async save(e: Event) {
     e.preventDefault();
     const isNew = !this.selected;
-    this.shown = referenceProblems(this.kind, this.form, isNew);
+    this.shown = referenceProblems(this.kind, this.form, isNew, this.selected?.definition);
     if (this.shown.length) return;
     const code = (isNew ? this.form.code : this.selected!.code).trim();
     this.busy = true;
@@ -179,6 +212,7 @@ export class ReferenceView extends LitElement {
     this.busy = false;
     this.notice = notice;
     if (ok) {
+      if (this.kind === 'price-field') forgetPriceFields();
       await this.load();
       await this.select(this.items.find((i) => i.code === code) ?? null);
     }
@@ -194,7 +228,46 @@ export class ReferenceView extends LitElement {
         return msg('Choose the species of the breed.', { id: 'reference.parentProblem' });
       case 'reason':
         return msg('Give a reason for the change.', { id: 'settings.needReason' });
+      case 'definition':
+        return msg('Check the field: a list needs codes, one per line as code; Swedish; English, and a code is never removed. A range is whole numbers, the lowest first.', { id: 'priceField.problem' });
     }
+  }
+
+  /** A price field's definition: where it applies and its type are chosen once. */
+  private definitionFields(isNew: boolean, writable: boolean) {
+    const d = this.form.definition ?? emptyDefinition();
+    const set = (patch: Partial<DefinitionForm>) => (this.form = { ...this.form, definition: { ...d, ...patch } });
+    return html`${isNew
+        ? html`<wa-select label=${msg('About', { id: 'priceField.appliesTo' })} value=${d.appliesTo} @change=${(e: Event) => set({ appliesTo: value(e) as DefinitionForm['appliesTo'] })}>
+              ${(['animal', 'policy'] as const).map((a) => html`<wa-option value=${a}>${this.appliesToLabel(a)}</wa-option>`)}
+            </wa-select>
+            <wa-select label=${msg('Type', { id: 'priceField.type' })} value=${d.type} @change=${(e: Event) => set({ type: value(e) as DefinitionForm['type'] })}>
+              ${(['boolean', 'integer', 'code'] as const).map((t) => html`<wa-option value=${t}>${this.typeLabel(t)}</wa-option>`)}
+            </wa-select>`
+        : html`<p>${this.appliesToLabel(d.appliesTo)} · ${this.typeLabel(d.type)}</p>`}
+      ${d.type === 'code'
+        ? html`<wa-textarea
+            label=${msg('Codes', { id: 'priceField.codes' })}
+            hint=${msg('One per line: code; Swedish label; English label. Add ; inactive to stop offering one.', { id: 'priceField.codesHint' })}
+            rows="4"
+            .value=${d.codes}
+            ?disabled=${!writable}
+            @input=${(e: Event) => set({ codes: value(e) })}
+          ></wa-textarea>`
+        : nothing}
+      ${d.type === 'integer'
+        ? html`<wa-input label=${msg('Lowest (optional)', { id: 'priceField.min' })} inputmode="numeric" .value=${d.min} ?disabled=${!writable} @input=${(e: Event) => set({ min: value(e) })}></wa-input>
+            <wa-input label=${msg('Highest (optional)', { id: 'priceField.max' })} inputmode="numeric" .value=${d.max} ?disabled=${!writable} @input=${(e: Event) => set({ max: value(e) })}></wa-input>`
+        : nothing}
+      ${d.appliesTo === 'animal'
+        ? html`<wa-input
+            label=${msg('Species (optional)', { id: 'priceField.species' })}
+            hint=${msg('Codes separated by commas, e.g. horse. Empty: every species.', { id: 'priceField.speciesHint' })}
+            .value=${d.species}
+            ?disabled=${!writable}
+            @input=${(e: Event) => set({ species: value(e) })}
+          ></wa-input>`
+        : nothing}`;
   }
 
   private formCard() {
@@ -223,6 +296,7 @@ export class ReferenceView extends LitElement {
                 @input=${(e: Event) => set({ code: value(e) })}
               ></wa-input>`
           : html`<p>${msg('A code never changes. A change is a new revision; data already stored keeps its code.', { id: 'reference.how' })}</p>`}
+        ${this.kind === 'price-field' ? this.definitionFields(isNew, writable) : nothing}
         ${Object.keys(f.labels).map(
           (l) => html`<wa-input
             label=${`${msg('Label', { id: 'reference.label' })} (${l})`}
@@ -263,6 +337,9 @@ export class ReferenceView extends LitElement {
   render() {
     return html`
       <h2>${msg('Species and breeds', { id: 'nav.reference' })}</h2>
+      ${this.kind === 'price-field'
+        ? html`<p>${msg('The insurer’s own facts about an animal or a policy that a tariff or price terms may read, as animal.field.<code> or policy.field.<code>. Never about the policyholder as a person.', { id: 'priceField.how' })}</p>`
+        : nothing}
       <wa-tab-group @wa-tab-show=${(e: CustomEvent<{ name: string }>) => this.show(e.detail.name as ReferenceKind)}>
         ${REFERENCE_KINDS.map((k) => html`<wa-tab panel=${k} ?active=${k === this.kind}>${this.kindLabel(k)}</wa-tab>`)}
       </wa-tab-group>

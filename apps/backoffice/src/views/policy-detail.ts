@@ -7,7 +7,10 @@
  * cancellation, renewal) and the history.
  */
 import { LitElement, css, html, nothing } from 'lit';
-import { currentLife, lifeSharesText } from '../policy-form.ts';
+import { currentFields, currentLife, lifeSharesText } from '../policy-form.ts';
+import { loadPriceFields } from '../reference.ts';
+import type { PriceFieldItem } from '../price-field-logic.ts';
+import { priceFieldRows } from '../components/price-field-inputs.ts';
 import { customElement, property, state } from 'lit/decorators.js';
 import { msg, updateWhenLocaleChanges } from '@lit/localize';
 import '@awesome.me/webawesome/dist/components/badge/badge.js';
@@ -54,6 +57,8 @@ export class PolicyDetail extends LitElement {
   @property({ attribute: false }) me: Me | null = null;
   @property({ attribute: 'policy-id' }) policyId = '';
   @state() private policy: Policy | null = null;
+  /** The insurer's price fields (ADR 0045), for the labels of the policy's values. */
+  @state() private priceFields: PriceFieldItem[] = [];
   @state() private history: { versions: Version[]; transactions: Transaction[] } | null = null;
   @state() private proposals: Proposal[] = [];
   @state() private problem: Problem | null = null;
@@ -204,6 +209,7 @@ export class PolicyDetail extends LitElement {
   /** The animal, the policyholder, the annual limit used and the claims. Not needed to act, so a missing permission only leaves them out. */
   private async loadAround() {
     const p = this.policy!;
+    void loadPriceFields(this.api).then((f) => (this.priceFields = f), () => undefined);
     const holderId = versionOn(p.versions, today())?.policyholderPartyId;
     const [animal, holder, limits, claims] = await Promise.all([
       this.api.GET('/v1/animals/{animalId}', { params: { path: { animalId: p.animalId } } }).then((r) => r.data ?? null, () => null),
@@ -316,6 +322,7 @@ export class PolicyDetail extends LitElement {
           ${row(msg('Period', { id: 'policy.period' }), `${formatDate(t.startDate, lang)} – ${formatDate(t.endDate, lang)}`)}
           ${row(msg('Premium', { id: 'policy.premium' }), money(t.premium))} ${row(msg('Deductible', { id: 'policy.deductible' }), t.deductibleOption)}
           ${row(msg('Annual limit', { id: 'policy.annualLimit' }), money(t.vetCare.annualLimit))}
+          ${priceFieldRows(this.priceFields, currentFields(t))}
           ${life
             ? html`${row(msg('Life cover', { id: 'policy.life' }), `${money(life.sum)}, ${formatDate(life.coverFrom, lang)} – ${formatDate(life.coverTo, lang)}`)}
               ${row(msg('Paid by age in years', { id: 'policy.lifeShares' }), lifeSharesText(life.valueByAge, msg('from', { id: 'policy.lifeFrom' })))}

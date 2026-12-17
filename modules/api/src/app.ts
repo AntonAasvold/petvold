@@ -20,7 +20,7 @@ import { InMemoryPaymentsStore, PaymentsError, PaymentsService, ProviderNotifica
 import { AccountingError, AccountingService, InMemoryAccountingStore } from '@petvold/accounting';
 import { InMemoryWebhookStore, SecretBox, WebhookError, WebhookService, type Subscription } from '@petvold/webhooks';
 import { animalPort, billingPolicySource, billingProductSource, claimSource, claimsActivity, partySource, policySource, productPort } from './wiring.ts';
-import { factCatalog, tariffCoverage } from '@petvold/pricing-core';
+import { channelGives, factCatalog, pricedFacts, tariffCoverage } from '@petvold/pricing-core';
 import { questionsFor, underwritingCoverage } from '@petvold/underwriting-core';
 import { marketDate } from '@petvold/common';
 import { InMemorySchedulingStore, JobError, Scheduler, nextDailyRun } from '@petvold/scheduling';
@@ -652,16 +652,38 @@ export function createApp(d: AppDeps) {
   });
 
   // The fact catalog (ADR 0045): what a price may depend on, the built-in facts and the price fields.
+  // With a product version and a start date: only what its tariff and price terms read then.
   app.get('/v1/price-facts', async (c) => {
+    const productVersion = c.req.query('productVersion');
+    const startDate = c.req.query('startDate');
+    let read: string[] | null = null;
+    if (productVersion !== undefined || startDate !== undefined) {
+      const at = productVersion?.lastIndexOf('@') ?? -1;
+      if (!productVersion || at < 1 || !startDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        return problem(c, 422, 'productVersion (product@version) and startDate (YYYY-MM-DD) are given together');
+      }
+      const v = await products.get(productVersion.slice(0, at), productVersion.slice(at + 1));
+      read = [];
+      if (v.content.tariffSeries) {
+        const tariff = await decisioning.tariffInForce(v.content.tariffSeries, startDate);
+        if (!tariff) return problem(c, 422, `No version of the tariff ${v.content.tariffSeries} is in force on ${startDate}`);
+        const terms = v.content.priceTermsSeries ? await decisioning.priceTermsInForce(v.content.priceTermsSeries, startDate) : null;
+        if (v.content.priceTermsSeries && !terms) return problem(c, 422, `No version of the price terms ${v.content.priceTermsSeries} is in force on ${startDate}`);
+        read = pricedFacts(tariff.content, terms?.content);
+      }
+    }
     const fields = await catalog.listReferences('price-field');
     const byKey = new Map(fields.map((f) => [`${f.definition!.appliesTo}.field.${f.code}`, f]));
     const lang = c.req.header('accept-language');
-    const items = factCatalog(fields.map((f) => ({ code: f.code, active: f.active, definition: f.definition! }))).map((fact) => {
+    const all = factCatalog(fields.map((f) => ({ code: f.code, active: f.active, definition: f.definition! })));
+    const facts = read ? read.flatMap((key) => all.filter((f) => f.key === key)) : all;
+    const items = facts.map((fact) => {
       const f = byKey.get(fact.key);
-      if (!f) return fact;
+      if (!f) return { ...fact, givenByChannel: channelGives(fact.key) };
       const d = f.definition!;
       return {
         ...fact,
+        givenByChannel: channelGives(fact.key),
         label: labelFor(f.labels, lang),
         labels: f.labels,
         active: f.active,

@@ -198,7 +198,23 @@ Uppgifter som Petvold har får inte anges: djurets när det är registrerat, och
 
 **Vad priset beror på ändras under termen**, till exempel betalningssättet eller antalet policyer. Då ändras inte priset förrän vid nästa ändring eller förnyelse, som för åldern.
 
-*Inte byggt än:* en lista per produkt över de uppgifter dess tariff och prisvillkor läser, så att kanalen vet vad den ska fråga efter (P5).
+### Vad en produkt frågar efter
+
+Med `productVersion` och `startDate` ger `GET /v1/price-facts` bara de uppgifter som produktversionens tariff och prisvillkor läser för en term som börjar den dagen. Tariffens uppgifter kommer först, sedan prisvillkorens. En härledd uppgift visas som det den läser, till exempel `animal.breed` för en riskgrupp. `givenByChannel` säger om kanalen får ange uppgiften i `facts`. Övriga läser Petvold själv, och kampanjkoden anges som `campaignCode`.
+
+```
+GET /v1/price-facts?productVersion=SE-HUND@1&startDate=2026-12-01
+```
+
+```json
+{ "items": [
+  { "key": "animal.species", "type": "code", "owner": "animals", "givenByChannel": false, … },
+  { "key": "animal.neutered", "type": "boolean", "owner": "animals", "givenByChannel": true, … },
+  { "key": "policy.field.service-dog", "type": "boolean", "field": true, "label": "Tjänstehund", "givenByChannel": true, … },
+  { "key": "holder.paymentMethod", "type": "code", "owner": "billing", "givenByChannel": true, … } ] }
+```
+
+En version utan tariff läser inga uppgifter. Bara det ena av `productVersion` och `startDate` ger `422`, och så gör en tariff eller prisvillkor som inte gäller den dagen. En okänd version ger `404`.
 
 ## Tariff med faktorer: `tariff.v2`
 

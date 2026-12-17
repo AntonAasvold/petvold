@@ -24,6 +24,7 @@ import {
   cancelBody,
   cancelProblems,
   changeBody,
+  currentFields,
   currentLifeSum,
   changeProblems,
   reversibleCancellation,
@@ -32,6 +33,9 @@ import {
   type ProductLike,
 } from '../policy-form.ts';
 import { toMinorUnits } from '../settings-logic.ts';
+import { loadPriceFields } from '../reference.ts';
+import { fieldProblems, fieldValues, fieldsFor, fieldsText, sameValues, type PriceFieldItem } from '../price-field-logic.ts';
+import { priceFieldInputs } from './price-field-inputs.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { cancellationLabel, problemLabel } from '../views/labels.ts';
 import './pv-date.ts';
@@ -47,6 +51,9 @@ export class PolicyActions extends LitElement {
   @property({ attribute: false }) policy!: Policy;
   @property({ attribute: false }) transactions: Transaction[] = [];
   @state() private product: ProductLike | null = null;
+  /** The insurer's price fields (ADR 0045), and the policy's values in the change as text. */
+  @state() private priceFields: PriceFieldItem[] = [];
+  @state() private fieldText: Record<string, string> = {};
   @state() private open: '' | 'change' | 'cancel' | 'reinstate' | 'renew' = '';
   @state() private change: ChangeForm = { from: today(), annualLimit: null, deductible: '', premium: '', reason: '' };
   @state() private cancel: CancelForm = { reason: '', receivedOn: today(), effectiveDate: '', note: '' };
@@ -107,6 +114,13 @@ export class PolicyActions extends LitElement {
     this.product = (data as unknown as ProductLike) ?? null;
     const t = this.term();
     this.change = { ...this.change, annualLimit: t.vetCare.annualLimit, deductible: t.deductibleOption, lifeSum: currentLifeSum(t) };
+    this.fieldText = fieldsText(currentFields(t));
+    this.priceFields = await loadPriceFields(this.api).catch(() => []);
+  }
+
+  /** The policy's price fields to show in the change: the active ones, and any with a value. */
+  private shownFields() {
+    return fieldsFor(this.priceFields, 'policy', undefined, currentFields(this.term()));
   }
 
   render() {
@@ -172,6 +186,7 @@ export class PolicyActions extends LitElement {
               ${p.content.life.sums.map((l) => html`<wa-option value=${String(l)}>${money(l)}</wa-option>`)}
             </wa-select>`
           : nothing}
+        ${priceFieldInputs(this.shownFields(), this.fieldText, (code, v) => (this.fieldText = { ...this.fieldText, [code]: v }))}
         ${this.premiumInput(this.change.premium, (v) => (this.change = { ...this.change, premium: v }))}
         <wa-textarea label=${msg('Reason', { id: 'claim.reason' })} rows="2" .value=${this.change.reason} @input=${(e: Event) => (this.change = { ...this.change, reason: value(e) })}></wa-textarea>
         ${this.problems()}
@@ -230,9 +245,14 @@ export class PolicyActions extends LitElement {
     e.preventDefault();
     const priced = !!this.product?.content.tariffSeries;
     const currency = this.term().currency;
-    this.shown = changeProblems(this.change, today(), priced, currency);
+    const shownFields = this.shownFields();
+    this.shown = [...changeProblems(this.change, today(), priced, currency), ...(fieldProblems(shownFields, this.fieldText).length ? ['priceField.badValue'] : [])];
     if (this.shown.length) return;
-    await this.send('change', (key) => this.api.POST('/v1/policies/{policyId}/changes', { params: { path: { policyId: this.policy.id }, header: { 'Idempotency-Key': key } }, body: changeBody(this.change, priced, currency, currentLifeSum(this.term())) as never }), msg('The choices are changed.', { id: 'policy.changed' }));
+    // The fields are sent only when they change: omitted, they stay as before.
+    const now = currentFields(this.term());
+    const fields = fieldValues(shownFields, this.fieldText, now);
+    const change = { ...this.change, ...(sameValues(fields, now) ? {} : { fields }) };
+    await this.send('change', (key) => this.api.POST('/v1/policies/{policyId}/changes', { params: { path: { policyId: this.policy.id }, header: { 'Idempotency-Key': key } }, body: changeBody(change, priced, currency, currentLifeSum(this.term())) as never }), msg('The choices are changed.', { id: 'policy.changed' }));
   }
 
   private async doCancel(e: Event) {

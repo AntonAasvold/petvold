@@ -27,7 +27,9 @@ import { formatDate } from '../format.ts';
 import { getLocale } from '../i18n.ts';
 import type { Me } from '../permissions.ts';
 import { versionOn } from '../policy-logic.ts';
-import { labelOf, loadReferences, type References } from '../reference.ts';
+import { labelOf, loadPriceFields, loadReferences, type References } from '../reference.ts';
+import { fieldProblems, fieldValues, fieldsFor, fieldsText, type PriceFieldItem } from '../price-field-logic.ts';
+import { priceFieldInputs, priceFieldRows } from '../components/price-field-inputs.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { identifierLabel, policyStatusLabel, problemLabel } from './labels.ts';
@@ -48,6 +50,9 @@ export class AnimalDetail extends LitElement {
   @state() private revisions: Revision[] = [];
   @state() private policies: Policy[] = [];
   @state() private refs: References | null = null;
+  /** The insurer's price fields (ADR 0045), and their values in the correction as text. */
+  @state() private priceFields: PriceFieldItem[] = [];
+  @state() private fieldText: Record<string, string> = {};
   @state() private problem: Problem | null = null;
   @state() private editing: AnimalForm | null = null;
   @state() private reason = '';
@@ -137,6 +142,7 @@ export class AnimalDetail extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     void loadReferences(this.api).then((r) => (this.refs = r), () => undefined);
+    void loadPriceFields(this.api).then((f) => (this.priceFields = f), () => undefined);
   }
 
   protected updated(changed: Map<string, unknown>): void {
@@ -232,6 +238,7 @@ export class AnimalDetail extends LitElement {
                 html`<a href=${`/litters/${a.litterId}`} @click=${(e: Event) => (e.preventDefault(), navigate(`/litters/${encodeURIComponent(a.litterId!)}`))} class="pv-mono">${a.litterId}</a>`,
               )
             : nothing}
+          ${priceFieldRows(this.priceFields, a.fields)}
         </dl>
       </div>
     </section>`;
@@ -299,7 +306,7 @@ export class AnimalDetail extends LitElement {
         <div class="pv-card__head"><h2 class="pv-card__title" id="correct">${msg('Correct the details', { id: 'animal.correct' })}</h2></div>
         <div class="pv-card__body">
           <p>${msg('For example neutered, a corrected breed or a date of death. Species and market never change.', { id: 'animal.correctHow' })}</p>
-          <wa-button appearance="outlined" @click=${() => (this.editing = animalToForm(a))}>${msg('Correct the details', { id: 'animal.correct' })}</wa-button>
+          <wa-button appearance="outlined" @click=${() => ((this.editing = animalToForm(a)), (this.fieldText = fieldsText(a.fields)))}>${msg('Correct the details', { id: 'animal.correct' })}</wa-button>
         </div>
       </section>`;
     }
@@ -308,6 +315,7 @@ export class AnimalDetail extends LitElement {
       <div class="pv-card__head"><h2 class="pv-card__title" id="correct">${msg('Correct the details', { id: 'animal.correct' })}</h2></div>
       <form class="pv-card__body" @submit=${this.correct} novalidate>
         ${animalFields({ ...this.editing, species: a.species }, this.refs, set, { correcting: true })}
+        ${priceFieldInputs(fieldsFor(this.priceFields, 'animal', a.species, a.fields), this.fieldText, (code, v) => (this.fieldText = { ...this.fieldText, [code]: v }))}
         <wa-textarea label=${msg('Reason', { id: 'claim.reason' })} rows="2" .value=${this.reason} @input=${(e: Event) => (this.reason = (e.target as HTMLTextAreaElement).value)}></wa-textarea>
         ${this.shown.length ? html`<wa-callout variant="danger" role="alert">${this.shown.map((x) => html`<div>${problemLabel(x)}</div>`)}</wa-callout>` : nothing}
         <div class="row">
@@ -351,11 +359,14 @@ export class AnimalDetail extends LitElement {
   private async correct(e: Event) {
     e.preventDefault();
     const f = this.editing!;
-    this.shown = correctionProblems(f, this.reason, today());
+    const a = this.animal!;
+    const shownFields = fieldsFor(this.priceFields, 'animal', a.species, a.fields);
+    this.shown = [...correctionProblems(f, this.reason, today()), ...(fieldProblems(shownFields, this.fieldText).length ? ['priceField.badValue'] : [])];
     if (this.shown.length) return;
+    const fields = fieldValues(shownFields, this.fieldText, a.fields);
     await this.send(
       'correct',
-      () => this.api.PUT('/v1/animals/{animalId}', { params: { path: { animalId: this.animalId } }, body: correctionBody(f, this.animal!.revision, this.reason) as never }),
+      () => this.api.PUT('/v1/animals/{animalId}', { params: { path: { animalId: this.animalId } }, body: { ...correctionBody(f, a.revision, this.reason), fields } as never }),
       msg('The details are changed.', { id: 'party.changed' }),
       () => ((this.editing = null), (this.reason = '')),
     );

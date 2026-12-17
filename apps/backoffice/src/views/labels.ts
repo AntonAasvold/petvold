@@ -144,6 +144,8 @@ export function recipientLabel(r: string): string {
 
 export function problemLabel(id: string): string {
   switch (id) {
+    case 'priceField.badValue':
+      return msg('A price field has a value it cannot have: check the number against its range.', { id: 'priceField.badValue' });
     case 'offer.needName':
       return msg('Give the name of the person the offer is for.', { id: 'offer.needName' });
     case 'offer.needEmail':
