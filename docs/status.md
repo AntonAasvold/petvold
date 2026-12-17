@@ -10,12 +10,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Städning, samma PR: färdplanens text utan kryssrutor blev uppdrag `- [ ]`, det som redan är byggt i M5 togs bort, två avgjorda öppna frågor togs bort och `skadereglering.md` beskriver reserv, attest och utbetalning som de är.
 - Generell prissättning P3, PR #233: prisvillkoren `price-terms.v2` med rabatter som regler: villkor, giltighet, procent eller belopp per år, och exklusiva grupper. Policymodulen anger `term.transaction`. `priceTermsV2From` gör om `price-terms.v1` till samma pris.
 - #174 (Cloudflare Tunnel) och #169 (arkitekturdiagram) stängda efter beslut.
-- Generell prissättning P4, PR #NNN: uppgifterna samlas genom portar vid prisindikation, offert, tecknande, ändring och förnyelse. Det gäller kastrering, egna fält, betalningstermin, år som kund, andra policyer, betalningssätt (ny port till `billing`) och kanal. Kanalen kan ange det Petvold inte vet i `facts`. Priset sparar bara det som lästes, och en offert faller med skälet `facts`.
+- Generell prissättning P4, PR #235: uppgifterna samlas genom portar vid prisindikation, offert, tecknande, ändring och förnyelse. Det gäller kastrering, egna fält, betalningstermin, år som kund, andra policyer, betalningssätt (ny port till `billing`) och kanal. Kanalen kan ange det Petvold inte vet i `facts`. Priset sparar bara det som lästes, och en offert faller med skälet `facts`.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Granska och slå ihop ADR 0045 P3 (#233) och P4 (#NNN), som bygger på P3. Därefter P5 och P6. Välj därefter vilka punkter i funktionslistan som blir ADR.
+3. Granska och slå ihop ADR 0045 P3 (#233) och P4 (#235), som bygger på P3. Därefter P5 och P6. Välj därefter vilka punkter i funktionslistan som blir ADR.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

@@ -1,4 +1,4 @@
-# Generell prissättning, P4: uppgifterna samlas genom portar och sparas med priset (PR #NNN)
+# Generell prissättning, P4: uppgifterna samlas genom portar och sparas med priset (PR #235)
 
 **Datum:** 2026-12-17 **ADR:** 0045, 0001, 0018 **Moduler:** `policies`, `api`, back office
 
