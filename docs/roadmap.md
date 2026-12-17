@@ -216,6 +216,21 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] Kontrollerna B1, B2 och B5–B7, automatiskt läge och knappar för körningarna
 - [x] Demotjänsten, fas 4: en guide för bolag om att ta emot händelser
 
+**Kundkanal med självservice** (ny ADR). Rollen `customer-channel` får i dag bara läsa och betala. Kunden ska kunna sköta sina egna försäkringar, men bara sina egna.
+- [ ] ADR: skrivrätt bunden till kunden: egna policyer (`policyIds`), egen part och egna betalarkonton i tokenen, och vilka ändringar kunden får göra själv
+- [ ] Mina uppgifter: läsa och ändra egna kontaktuppgifter och adress (`GET /v1/parties/{id}`, `POST …/revisions`)
+- [ ] Betalsätt: byta betalsätt och ge autogiromedgivande för eget betalarkonto (`payment-method-changes`, `mandates`). API:t finns, rättigheten saknas.
+- [ ] Betaltermin: byta betalningsintervall från nästa period eller nästa förnyelse, med en ny premieplan. Finns inte i dag: intervallet väljs vid tecknandet och behålls vid förnyelse.
+- [ ] Anmäla skada: `POST /v1/claims` med bilagor för egna policyer
+- [ ] Förnyelse: se kommande förnyelse och nytt pris, och avböja den (uppsägning till termens slut)
+- [ ] Teckna själv och godkänna en överlåtelse, för en kund som ännu inte har någon policy
+- Betala faktura finns redan: `GET /v1/invoices` och `POST /v1/invoices/{id}/checkout-sessions` (kort och Swish via Stripe).
+
+**Extraskydd som moment** (ny ADR). I dag finns veterinärvård och liv (ADR 0043). Ett bolag ska kunna erbjuda fler valfria tillägg, till exempel reseskydd.
+- [ ] ADR: en generell modell för valfria moment i produktversionen, med egen premie i tariffen, egen bedömning i skademotorn och egen förklaring
+- [ ] Lägga till och ta bort ett moment mitt i en term, som en ändring med premiedifferens
+- [ ] Reseskydd som första exempel, med villkor från publika källor (ADR 0009)
+
 **M5 – Pengar**
 - [x] ADR 0040: premieplaner, fakturor, inbetalningar, utbetalningar och bokföring (beslutad 2026-11-21). Byggs i åtta steg:
   - [x] `billing-core`: premieplan, fördelning av betalningar och avräkning vid avslut
