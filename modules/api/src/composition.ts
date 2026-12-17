@@ -323,6 +323,8 @@ export async function compose(config: InstallationConfig): Promise<Installation>
     underwriting: decisioning,
     engineVersion: config.engineVersion,
     priceFields,
+    // How the policyholder pays, for a price that reads holder.paymentMethod (ADR 0045); the billing store is set below.
+    paymentMethodOf: async (partyId, market, currency) => (await billingStore.accountFor(partyId, market, currency))?.paymentMethod ?? null,
     clock,
     ids,
   });

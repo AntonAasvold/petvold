@@ -768,6 +768,8 @@ export function offerDifferenceLabel(d: string): string {
       return msg('another zone', { id: 'offer.diff.zone' });
     case 'group':
       return msg('a group', { id: 'offer.diff.group' });
+    case 'facts':
+      return msg('other facts the price read', { id: 'offer.diff.facts' });
     default:
       return d;
   }

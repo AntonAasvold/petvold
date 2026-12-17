@@ -5393,6 +5393,24 @@ export interface components {
         } | {
             not: components["schemas"]["PriceCondition"];
         };
+        /**
+         * @description Facts from the catalog (GET /v1/price-facts) a channel gives for the
+         *     price (ADR 0045): animal.sex, animal.neutered and animal.field.<code>
+         *     when the animal is not registered (with animalId they come from the
+         *     register), policy.field.<code>, term.paymentInterval,
+         *     holder.paymentMethod when no policyholder is given (with one it comes
+         *     from the payer account), and sale.channel. Petvold reads the rest,
+         *     e.g. holder.tenureYears from the policyholder's policies. Only the
+         *     facts the tariff and price terms read are kept with the price.
+         * @example {
+         *       "animal.neutered": true,
+         *       "policy.field.service-dog": false,
+         *       "holder.paymentMethod": "autogiro"
+         *     }
+         */
+        GivenPriceFacts: {
+            [key: string]: components["schemas"]["FactValue"];
+        };
         /** @description A fact's value (ADR 0045) - a code, a whole number or yes/no. */
         FactValue: string | number | boolean;
         PriceCode: string;
@@ -5969,7 +5987,7 @@ export interface components {
             campaignCode?: string;
             /** @description How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the offer's, else the product's default. Another gives 422. */
             paymentInterval?: components["schemas"]["PaymentInterval"];
-            /** @description The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once. */
+            /** @description The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date), the zone and the facts the offer's price read (ADR 0045, those known then) are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once. */
             offerId?: string;
         };
         /**
@@ -7113,7 +7131,7 @@ export interface components {
             campaignCode?: string;
             /** @description How often the customer pays (ADR 0040), one of the product's billing.paymentIntervals. Omitted: the offer's, else the product's default. Another gives 422. */
             paymentInterval?: components["schemas"]["PaymentInterval"];
-            /** @description The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once. */
+            /** @description The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date), the zone and the facts the offer's price read (ADR 0045, those known then) are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once. */
             offerId?: string;
             /** @description An answer to every question for the animal's species (GET /v1/application-questions). */
             answers: components["schemas"]["UnderwritingAnswer"][];
@@ -7486,6 +7504,7 @@ export interface components {
                 memberNo: number;
             };
             campaignCode?: string;
+            facts?: components["schemas"]["GivenPriceFacts"];
             /** @description Answers to the underwriting questions (ADR 0031): the quote then says what an application would lead to. Nothing is stored. */
             answers?: components["schemas"]["UnderwritingAnswer"][];
         };
@@ -7573,6 +7592,8 @@ export interface components {
             campaignCode?: string;
             /** @description One of the product's payment intervals. Omitted: the product's default. */
             paymentInterval?: string;
+            /** @description Facts for the price as in a price indication (ADR 0045); the payment interval is paymentInterval. */
+            facts?: components["schemas"]["GivenPriceFacts"];
             recipient: components["schemas"]["OfferRecipient"];
             /**
              * @description How the person asked for the offer (GDPR art. 6.1 b).
@@ -7679,7 +7700,7 @@ export interface components {
             /** @description The offer's premium was used, as a manual price with the offer as its reason. */
             priceHeld: boolean;
             /** @description Why the price did not hold; the tariff priced it instead. */
-            differences?: ("product-version" | "choices" | "animal" | "zone" | "group")[];
+            differences?: ("product-version" | "choices" | "animal" | "zone" | "group" | "facts")[];
         };
         OfferPartyRequest: {
             partyId: string;
