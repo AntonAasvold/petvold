@@ -1,4 +1,4 @@
-# Simulering av tariffer och prisvillkor mot sparade priser (PR #NNN)
+# Simulering av tariffer och prisvillkor mot sparade priser (PR #239)
 
 **Datum:** 2026-12-18 **ADR:** 0018, 0030, 0045 **Moduler:** `pricing-core`, `policies`, `api`, back office
 
