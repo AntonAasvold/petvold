@@ -35,6 +35,7 @@ Ett eget fält är en uppgift om djuret eller policyn som bolaget vill att prise
 - **Fälten är valfria.** Ett djur eller en policy utan värde för ett fält har inget värde. Tariffen bestämmer i P2 vad som gäller då.
 - **Ett avaktiverat fält eller värde** kan inte anges på nytt, men ett djur eller en policy som redan har det behåller det.
 - **Katalogen.** `GET /v1/price-facts` listar allt ett pris kan bero på: de inbyggda uppgifterna och de egna fälten, med nycklarna `animal.field.<kod>` och `policy.field.<kod>`. Se [Pris](pris.md#uppgifterna-priset-kan-bero-på).
+- **I back office** redigeras fälten under **Arter och raser**, fliken **Egna fält**. Var fältet gäller och typen väljs när det läggs till. Koderna skrivs en per rad som `kod; svenska; engelska`, och `; inactive` sist avaktiverar en kod. En kod som tas bort ur listan vägras. Värdena anges på djurets sida under **Rätta uppgifterna** och på policyns sida under **Ändra valen**. Där visas de aktiva fälten som gäller djurets art, och de fält som redan har ett värde. Ja och nej har ett tomt val, eftersom ett fält kan sakna värde.
 
 **Skapa ett fält för hästens användning:**
 
@@ -109,4 +110,4 @@ Dev-servern läser in exempeldata från `modules/catalog/seed/reference-data.jso
 
 En installation läser in sina egna listor via API:et, till exempel en raslista byggd på FCI:s publika nomenklatur.
 
-*Inte byggt än:* fler sorter (diagnoskoder, fakturakategorier). En ny sort kräver en migration. Egna fält redigeras i back office i P5.
+*Inte byggt än:* fler sorter (diagnoskoder, fakturakategorier). En ny sort kräver en migration.

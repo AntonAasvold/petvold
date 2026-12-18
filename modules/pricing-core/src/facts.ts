@@ -98,3 +98,12 @@ export function factCatalog(fields: readonly FieldForCatalog[] = []): FactDefini
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return [...BUILT_IN_FACTS, ...own];
 }
+
+/**
+ * The facts a channel may give in `facts` on a price indication or an offer,
+ * when Petvold does not know them (ADR 0045): the animal's for an animal not
+ * registered, the policy's, the payment interval, the payment method for a
+ * holder not known, and the channel. Petvold reads every other fact itself.
+ */
+const CHANNEL_FACTS = /^(animal\.(sex|neutered)|animal\.field\.[a-z0-9-]+|policy\.field\.[a-z0-9-]+|term\.paymentInterval|holder\.paymentMethod|sale\.channel)$/;
+export const channelGives = (key: string): boolean => CHANNEL_FACTS.test(key);

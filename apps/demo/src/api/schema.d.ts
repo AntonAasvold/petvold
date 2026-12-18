@@ -1145,6 +1145,11 @@ export interface paths {
          *     (`animal.field.<code>` and `policy.field.<code>`). A price can only
          *     depend on a fact in this list. Facts about the policyholder as a
          *     person (sex, age, citizenship, language) are never in it.
+         *
+         *     With `productVersion` and `startDate`: only the facts the version's
+         *     tariff and price terms in force on the day read, in the order the
+         *     tariff reads them, then the price terms. This is what a channel asks
+         *     for. A version without a tariff reads none.
          */
         get: operations["listPriceFacts"];
         put?: never;
@@ -5595,6 +5600,14 @@ export interface components {
         PriceFact: {
             /** @description e.g. animal.ageYears, holder.paymentMethod or animal.field.horse-use. */
             key: string;
+            /**
+             * @description Whether a channel may give the fact in `facts` on a price indication or
+             *     an offer, when Petvold does not know it: the animal's facts for an
+             *     animal not registered, the policy's fields, the payment interval, the
+             *     payment method for a policyholder not known, and the channel. Petvold
+             *     reads the other facts itself. A campaign code is given as `campaignCode`.
+             */
+            givenByChannel: boolean;
             /** @enum {string} */
             type: "integer" | "boolean" | "code" | "date";
             /**
@@ -10182,6 +10195,10 @@ export interface operations {
     listPriceFacts: {
         parameters: {
             query?: {
+                /** @description A product version, e.g. `DOG-BASE@1`. Given with startDate. */
+                productVersion?: string;
+                /** @description The first day of the term to be priced. Given with productVersion. */
+                startDate?: components["schemas"]["Date"];
                 /** @description Items per page, 1-200. Default 50. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
@@ -10208,6 +10225,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     listProductVersionsOnSale: {

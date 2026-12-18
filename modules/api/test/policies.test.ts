@@ -23,6 +23,7 @@ const tokens: Record<string, Principal> = {
   job: { subject: 'renewal-job', roles: ['renewal-job'], markets: '*' },
   underwriter: { subject: 'uw@example.test', roles: ['underwriter'], markets: ['SE'] },
   portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_x'] },
+  catalog: { subject: 'catalog@example.test', roles: ['catalog-manager'], markets: '*' },
 };
 
 const content = {
@@ -451,6 +452,30 @@ test('the facts a price reads are gathered through the ports, and only those rea
   }
   const body = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-12-01', animalId: 'ani_rex', policyholderPartyId: 'pty_anna' };
   const rules = (price: any) => price.breakdown.filter((s: any) => s.rule).map((s: any) => s.rule);
+
+  // What a channel asks for: the facts the product's tariff and price terms read, and which it may give.
+  await call('PUT', '/v1/reference-data/price-field/service-dog', 'catalog', { labels: { en: 'Service dog' }, definition: { appliesTo: 'policy', type: 'boolean' } });
+  const asked = await call('GET', '/v1/price-facts?productVersion=SE-HUND@1&startDate=2026-12-01', 'seller');
+  assert.equal(asked.status, 200);
+  assert.deepEqual(
+    asked.body.items.map((f: any) => [f.key, f.givenByChannel]),
+    [
+      ['animal.species', false],
+      ['cover.annualLimit', false],
+      ['animal.ageYears', false],
+      ['animal.breed', false],
+      ['cover.deductible', false],
+      ['holder.zone', false],
+      ['animal.neutered', true],
+      ['policy.field.service-dog', true],
+      ['holder.otherActivePolicies', false],
+      ['holder.tenureYears', false],
+      ['holder.paymentMethod', true],
+    ],
+  );
+  assert.equal(asked.body.items.find((f: any) => f.field).labels.en, 'Service dog');
+  assert.equal((await call('GET', '/v1/price-facts?productVersion=SE-HUND@1', 'seller')).status, 422);
+  assert.equal((await call('GET', '/v1/price-facts?productVersion=SE-NONE@1&startDate=2026-12-01', 'seller')).status, 404);
 
   // Rex from the register (not neutered) and Anna from her policies: none yet.
   const first = (await call('POST', '/v1/quotes', 'seller', body)).body.price;

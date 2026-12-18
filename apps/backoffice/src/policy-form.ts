@@ -211,6 +211,8 @@ export interface ChangeForm {
   lifeSum?: number;
   premium: string;
   reason: string;
+  /** The price fields from the day, all of them (ADR 0045). Omitted: as before. */
+  fields?: Record<string, string | number | boolean>;
 }
 
 /** The life cover a term has after its changes (ADR 0043), or undefined for none. */
@@ -221,6 +223,12 @@ export function currentLife<L extends { sum: number }>(t: { life?: L; changes?: 
     else if (c.life) life = c.life;
   }
   return life;
+}
+
+/** The price fields a term has after its changes (ADR 0045): a change holds all of them. */
+export function currentFields<V>(t: { fields?: Record<string, V>; changes?: { fields?: Record<string, V> }[] }): Record<string, V> {
+  const changes = t.changes ?? [];
+  return (changes.length ? changes.at(-1)!.fields : t.fields) ?? {};
 }
 
 /** The life sum a term has after its changes, 0 for none. */
@@ -242,6 +250,7 @@ export function changeBody(f: ChangeForm, priced: boolean, currency: string, lif
     vetCare: { ...(f.annualLimit !== null ? { annualLimit: f.annualLimit } : {}), ...(f.deductible ? { deductible: f.deductible } : {}) },
     ...(f.lifeSum !== undefined && f.lifeSum !== lifeNow ? { life: { sum: f.lifeSum } } : {}),
     ...(premium !== null ? { premium: { amount: premium, currency } } : {}),
+    ...(f.fields ? { fields: f.fields } : {}),
     reason: f.reason.trim(),
   };
 }

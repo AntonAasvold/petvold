@@ -1,11 +1,13 @@
 /**
- * Reference data in the back office (ADR 0022): species, breeds and sexes with
- * labels per language, changed as revisions with a reason. Pure, so it is
- * tested without a browser. The API decides every call.
+ * Reference data in the back office (ADR 0022): species, breeds, sexes and the
+ * insurer's price fields (ADR 0045) with labels per language, changed as
+ * revisions with a reason. Pure, so it is tested without a browser. The API
+ * decides every call.
  */
+import { definitionBody, definitionProblems, emptyDefinition, type DefinitionForm, type PriceFieldDefinition } from './price-field-logic.ts';
 
-export type ReferenceKind = 'species' | 'breed' | 'sex';
-export const REFERENCE_KINDS: ReferenceKind[] = ['species', 'breed', 'sex'];
+export type ReferenceKind = 'species' | 'breed' | 'sex' | 'price-field';
+export const REFERENCE_KINDS: ReferenceKind[] = ['species', 'breed', 'sex', 'price-field'];
 
 export interface ReferenceForm {
   code: string;
@@ -15,17 +17,20 @@ export interface ReferenceForm {
   parent: string;
   active: boolean;
   reason: string;
+  /** A price field's definition. */
+  definition?: DefinitionForm;
 }
 
-export type ReferenceProblem = 'code' | 'labels' | 'parent' | 'reason';
+export type ReferenceProblem = 'code' | 'labels' | 'parent' | 'reason' | 'definition';
 
 /** What the API would refuse. A new code needs a code and, for a breed, its species; a change needs a reason. */
-export function referenceProblems(kind: ReferenceKind, form: ReferenceForm, isNew: boolean): ReferenceProblem[] {
+export function referenceProblems(kind: ReferenceKind, form: ReferenceForm, isNew: boolean, before?: PriceFieldDefinition): ReferenceProblem[] {
   const out: ReferenceProblem[] = [];
   if (isNew && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(form.code.trim())) out.push('code');
   if (!Object.values(form.labels).some((l) => l.trim())) out.push('labels');
   if (isNew && kind === 'breed' && !form.parent.trim()) out.push('parent');
   if (!isNew && (!form.reason.trim() || form.reason.trim().length > 2000)) out.push('reason');
+  if (kind === 'price-field' && definitionProblems(form.definition ?? emptyDefinition(), before).length) out.push('definition');
   return out;
 }
 
@@ -36,6 +41,7 @@ export function referenceBody(kind: ReferenceKind, form: ReferenceForm, basedOnR
     labels,
     active: form.active,
     ...(basedOnRevision === undefined && kind === 'breed' ? { parent: form.parent.trim() } : {}),
+    ...(kind === 'price-field' ? { definition: definitionBody(form.definition ?? emptyDefinition()) } : {}),
     ...(basedOnRevision !== undefined ? { basedOnRevision, reason: form.reason.trim() } : {}),
   };
 }

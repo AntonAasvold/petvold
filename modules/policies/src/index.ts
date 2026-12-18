@@ -25,6 +25,7 @@ import type { ISODate, PolicyPort, PolicySnapshot, Rider, Timestamp, VetCareTerm
 import { MARKET_LANGUAGES, marketDate, priceFieldValueProblems, sortedFieldValues, type PriceField, type PriceFieldValues } from '@petvold/common';
 import {
   ageInYears,
+  channelGives,
   factCatalog,
   PricingError,
   price,
@@ -939,9 +940,6 @@ const animalContext = (a: { sex?: string; neutered?: boolean; fields?: PriceFiel
   ...(a.neutered !== undefined ? { neutered: a.neutered } : {}),
   ...(a.fields ? { fields: a.fields } : {}),
 });
-
-/** The facts a channel may give in a price indication (ADR 0045); the rest are read from Petvold. */
-const GIVEN_FACTS = /^(animal\.(sex|neutered)|animal\.field\.[a-z0-9-]+|policy\.field\.[a-z0-9-]+|term\.paymentInterval|holder\.paymentMethod|sale\.channel)$/;
 
 export interface IssueInput {
   market: string;
@@ -2328,7 +2326,7 @@ export class PolicyService implements PolicyPort {
 
   /**
    * The facts a channel gave in a price indication (ADR 0045): only those
-   * GIVEN_FACTS allows, of the type the catalog says; the animal's from the
+   * channelGives allows, of the type the catalog says; the animal's from the
    * register when it is registered, the payment method from billing when the
    * policyholder is known.
    */
@@ -2339,7 +2337,7 @@ export class PolicyService implements PolicyPort {
     const problems: string[] = [];
     for (const [key, value] of Object.entries(facts)) {
       const def = catalog.get(key);
-      if (!def || !GIVEN_FACTS.test(key)) problems.push(`The fact ${key} cannot be given`);
+      if (!def || !channelGives(key)) problems.push(`The fact ${key} cannot be given`);
       else if (registered.animal && key.startsWith('animal.')) problems.push(`The fact ${key} comes from the animal register`);
       else if (registered.holder && key === 'holder.paymentMethod') problems.push('The fact holder.paymentMethod comes from the payer account');
       else {
