@@ -155,7 +155,7 @@ Kunden ringer tillbaka och vill teckna. Kundtjänst hittar eller registrerar kun
 
 Startdagen får flyttas inom produktens gräns, och premien gäller ändå. Det gäller också om djuret hunnit fylla år, så att tariffen i dag ger ett annat pris. Premien sparas då som ett manuellt pris med skälet `The offer's price (ofr_…)`, och tariffens pris sparas bredvid, som för andra manuella priser ([Pris](pris.md)). Det kräver inte rättigheten `policies:price-override`.
 
-**Stämmer något inte** räknar tariffen priset, och policyn tecknas till det. Tecknandets transaktion, eller ansökan, säger varför i `offer.differences`: `product-version`, `choices`, `animal`, `zone` eller `group`.
+**Stämmer något inte** räknar tariffen priset, och policyn tecknas till det. Tecknandets transaktion, eller ansökan, säger varför i `offer.differences`: `product-version`, `choices`, `animal`, `zone`, `group` eller `facts`. Med `facts` har en uppgift som offertens pris läste fått ett annat värde (ADR 0045), till exempel om djuret är kastrerat. Offerten tar uppgifter i `facts` som prisindikationen.
 
 ```http
 POST /v1/policies

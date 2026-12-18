@@ -12,7 +12,7 @@ import { animalPort, productPort } from '../src/wiring.ts';
 import { CALCULATION_MODELS } from '@petvold/claims-core';
 import { DecisioningService, InMemoryRuleSetStore } from '@petvold/decisioning';
 import { PRICE_TERMS, TARIFF } from '@petvold/pricing-core/fixtures';
-import { priceTermsV2From, tariffV2From } from '@petvold/pricing-core';
+import { factCatalog, priceTermsV2From, tariffV2From, type PriceTermsV2Content, type TariffV2Content } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 
 const tokens: Record<string, Principal> = {
@@ -49,11 +49,16 @@ const DOCUMENTS = (['terms', 'pre-contract', 'ipid'] as const).map((type, i) => 
   sha256: String(i + 1).repeat(64),
 }));
 
+/** A price field about the policy (ADR 0045), for the tests of the facts a price reads. */
+const PRICE_FIELDS = [{ code: 'service-dog', active: true, definition: { appliesTo: 'policy' as const, type: 'boolean' as const } }];
+
 async function setup() {
   const clock = new FixedClock('2026-11-15T10:00:00.000Z');
+  /** The payer accounts' payment methods, as billing would answer (ADR 0045). */
+  const paymentMethods: Record<string, 'invoice' | 'autogiro'> = {};
   let n = 0;
   const ids = { next: (p: string) => `${p}_${++n}` };
-  const decisioning = new DecisioningService({ store: new InMemoryRuleSetStore(), clock, calculationModels: Object.keys(CALCULATION_MODELS) });
+  const decisioning = new DecisioningService({ store: new InMemoryRuleSetStore(), clock, calculationModels: Object.keys(CALCULATION_MODELS), priceFacts: async () => factCatalog(PRICE_FIELDS) });
   await decisioning.createDraft('SE-HUND-TARIFF', { content: TARIFF as never, calculationModel: 'tariff.v1', effectiveFrom: '2026-01-01' }, 'author');
   await decisioning.submit('SE-HUND-TARIFF', 1, 'author');
   await decisioning.publish('SE-HUND-TARIFF', 1, 'publisher');
@@ -107,6 +112,8 @@ async function setup() {
     tariffs: decisioning,
     underwriting: decisioning,
     engineVersion: 'test',
+    priceFields: async () => PRICE_FIELDS,
+    paymentMethodOf: async (partyId) => paymentMethods[partyId] ?? null,
     clock,
     ids,
   });
@@ -130,7 +137,7 @@ async function setup() {
     for (const e of events) await policies.handleAnimalEvent(e);
     await animalStore.markPublished(events.map((e) => e.id), clock.now());
   };
-  return Object.assign(call, { clock, animals, relay, decisioning });
+  return Object.assign(call, { clock, animals, relay, decisioning, paymentMethods });
 }
 
 const issueBody = {
@@ -414,6 +421,101 @@ test('price-terms.v2 in force: the group discount and the campaign as rules, wit
   assert.equal(campaign.facts.discountBp, 2_000);
   assert.equal(campaign.facts.used['term.transaction'], 'issue');
   assert.equal((await call('POST', '/v1/quotes', 'seller', { ...body, campaignCode: 'NOPE' })).status, 422);
+});
+
+test('the facts a price reads are gathered through the ports, and only those read are kept with it (ADR 0045)', async () => {
+  const call = await setup();
+  const base = tariffV2From(TARIFF);
+  const tariff: TariffV2Content = {
+    ...base,
+    factors: [
+      ...base.factors,
+      { code: 'neutered', kind: 'map', fact: 'animal.neutered', values: { true: 9_500 }, default: 10_000 },
+      { code: 'service-dog', kind: 'map', fact: 'policy.field.service-dog', values: { true: 11_000 }, default: 10_000 },
+    ],
+  };
+  const terms: PriceTermsV2Content = {
+    market: 'SE',
+    currency: 'SEK',
+    maxTotalDiscountBp: 3_000,
+    rules: [
+      { code: 'more-policies', when: { fact: 'holder.otherActivePolicies', op: 'gte', value: 1 }, effect: { bp: 700 } },
+      { code: 'loyal', when: { fact: 'holder.tenureYears', op: 'gte', value: 1 }, effect: { bp: 500 } },
+      { code: 'autogiro', when: { fact: 'holder.paymentMethod', op: 'eq', value: 'autogiro' }, effect: { amount: 10_000 } },
+    ],
+  };
+  for (const [series, content, model] of [['SE-HUND-TARIFF', tariff, 'tariff.v2'], ['SE-HUND-TERMS', terms, 'price-terms.v2']] as const) {
+    await call.decisioning.createDraft(series, { content: content as never, calculationModel: model, effectiveFrom: '2026-11-01' }, 'author');
+    await call.decisioning.submit(series, 2, 'author');
+    await call.decisioning.publish(series, 2, 'publisher');
+  }
+  const body = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-12-01', animalId: 'ani_rex', policyholderPartyId: 'pty_anna' };
+  const rules = (price: any) => price.breakdown.filter((s: any) => s.rule).map((s: any) => s.rule);
+
+  // Rex from the register (not neutered) and Anna from her policies: none yet.
+  const first = (await call('POST', '/v1/quotes', 'seller', body)).body.price;
+  assert.deepEqual(
+    Object.fromEntries(['animal.neutered', 'holder.otherActivePolicies', 'holder.tenureYears', 'holder.paymentMethod'].map((k) => [k, first.facts.used[k]])),
+    { 'animal.neutered': false, 'holder.otherActivePolicies': 0, 'holder.tenureYears': 0, 'holder.paymentMethod': null },
+  );
+  assert.deepEqual(rules(first), []);
+
+  // Issued: the price keeps only the facts read, not the channel the customer accepted in.
+  const rex = await call('POST', '/v1/policies', 'seller', issueBody);
+  assert.equal(rex.status, 201);
+  const kept = (await call('GET', `/v1/policies/${rex.body.id}`, 'handler')).body.terms[0].pricing.input.facts;
+  assert.deepEqual(kept, { 'animal.neutered': false, 'holder.otherActivePolicies': 0, 'holder.tenureYears': 0 });
+
+  // Sam for Anna, who now has Rex and pays by autogiro.
+  call.paymentMethods.pty_anna = 'autogiro';
+  const sam = (await call('POST', '/v1/quotes', 'seller', { ...body, animalId: 'ani_sam' })).body.price;
+  assert.deepEqual(rules(sam), ['more-policies', 'autogiro']);
+  assert.equal(sam.facts.discountAmount, 10_000);
+
+  // Someone who is not a customer gives the facts; those Petvold has may not be given.
+  const prospect = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-12-01', animal: { species: 'dog', birthDate: '2024-03-01' } };
+  const given = await call('POST', '/v1/quotes', 'portal', { ...prospect, facts: { 'animal.neutered': true, 'policy.field.service-dog': true, 'holder.paymentMethod': 'autogiro' } });
+  assert.equal(given.status, 200);
+  assert.deepEqual(given.body.price.breakdown.filter((s: any) => ['neutered', 'service-dog'].includes(s.factor)).map((s: any) => [s.factor, s.value]), [['neutered', 9_500], ['service-dog', 11_000]]);
+  assert.deepEqual(rules(given.body.price), ['autogiro']);
+  for (const [b, problem] of [
+    [{ ...prospect, facts: { 'animal.species': 'cat' } }, /animal.species cannot be given/],
+    [{ ...prospect, facts: { 'animal.neutered': 'yes' } }, /takes true or false/],
+    [{ ...prospect, facts: { 'holder.sex': 'f' } }, /holder.sex cannot be given/],
+    [{ ...body, facts: { 'animal.neutered': true } }, /comes from the animal register/],
+    [{ ...body, facts: { 'holder.paymentMethod': 'invoice' } }, /comes from the payer account/],
+  ] as const) {
+    const res = await call('POST', '/v1/quotes', 'seller', b);
+    assert.equal(res.status, 422);
+    assert.match(JSON.stringify(res.body), problem);
+  }
+
+  // An offer priced on a neutered Sam does not hold for Sam, who is not; facts it did not know (Anna's) do not count.
+  const offer = await call('POST', '/v1/offers', 'seller', {
+    market: 'SE',
+    productVersion: 'SE-HUND@1',
+    startDate: '2026-12-01',
+    vetCare: { annualLimit: 3_000_000 },
+    animal: { species: 'dog', birthDate: '2020-07-01', name: 'Sam' },
+    postalCode: '90000',
+    facts: { 'animal.neutered': true },
+    recipient: { name: 'Anna Example', email: 'anna@example.test' },
+    requestedVia: 'phone',
+  });
+  assert.equal(offer.status, 201, JSON.stringify(offer.body));
+  assert.equal(offer.body.price.facts.used['animal.neutered'], true);
+  const fromOffer = await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_sam', offerId: offer.body.id });
+  assert.equal(fromOffer.status, 201, JSON.stringify(fromOffer.body));
+  const taken = (await call('GET', `/v1/policies/${fromOffer.body.id}/history`, 'seller')).body.transactions[0].issue.offer;
+  assert.deepEqual(taken, { offerId: offer.body.id, priceHeld: false, differences: ['facts'] });
+
+  // At Rex's renewal Anna has been a customer for a year, and has Sam's policy besides.
+  call.clock.set('2027-10-20T03:00:00.000Z');
+  await call('POST', '/v1/renewal-runs', 'job', {});
+  const renewed = (await call('GET', `/v1/policies/${rex.body.id}`, 'handler')).body.terms[1].pricing;
+  assert.equal(renewed.input.transaction, 'renewal');
+  assert.deepEqual([renewed.result.facts.used['holder.tenureYears'], renewed.result.facts.used['holder.otherActivePolicies']], [1, 1]);
+  assert.deepEqual(rules(renewed.result), ['more-policies', 'loyal', 'autogiro']);
 });
 
 test('an application on a product with health questions: accepted with a rider, referred, and the queue (ADR 0031)', async () => {

@@ -7940,6 +7940,20 @@ components:
           properties:
             not: { $ref: '#/components/schemas/PriceCondition' }
 
+    GivenPriceFacts:
+      type: object
+      description: |
+        Facts from the catalog (GET /v1/price-facts) a channel gives for the
+        price (ADR 0045): animal.sex, animal.neutered and animal.field.<code>
+        when the animal is not registered (with animalId they come from the
+        register), policy.field.<code>, term.paymentInterval,
+        holder.paymentMethod when no policyholder is given (with one it comes
+        from the payer account), and sale.channel. Petvold reads the rest,
+        e.g. holder.tenureYears from the policyholder's policies. Only the
+        facts the tariff and price terms read are kept with the price.
+      additionalProperties: { $ref: '#/components/schemas/FactValue' }
+      example: { animal.neutered: true, policy.field.service-dog: false, holder.paymentMethod: autogiro }
+
     FactValue:
       description: A fact's value (ADR 0045) - a code, a whole number or yes/no.
       oneOf:
@@ -8637,7 +8651,7 @@ components:
           type: string
           pattern: '^ofr_[A-Za-z0-9]+$'
           description: |
-            The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once.
+            The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date), the zone and the facts the offer's price read (ADR 0045, those known then) are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once.
 
     NoticeType:
       type: string
@@ -9914,7 +9928,7 @@ components:
           type: string
           pattern: '^ofr_[A-Za-z0-9]+$'
           description: |
-            The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date) and the zone are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once.
+            The offer it is taken out from (ADR 0047). The offer must be open and in the market (409 when it has ended or its last day has passed), and for this policyholder if it has a customer (422 otherwise). Its premium holds when the product version, the choices (annual limit, deductible, life sum, campaign code), the animal (species, breed, birth date), the zone and the facts the offer's price read (ADR 0045, those known then) are the same and no group is given; the start date may move. Otherwise the tariff prices it, and the issue transaction or the application says why under offer.differences. Not with premium. The offer becomes accepted in the same transaction, once.
         answers:
           type: array
           description: An answer to every question for the animal's species (GET /v1/application-questions).
@@ -10353,6 +10367,7 @@ components:
             kind: { type: string, enum: [litter, household] }
             memberNo: { type: integer, minimum: 1, description: The animal's place in the group, 1 = the first. }
         campaignCode: { type: string, maxLength: 32 }
+        facts: { $ref: '#/components/schemas/GivenPriceFacts' }
         answers:
           type: array
           description: 'Answers to the underwriting questions (ADR 0031): the quote then says what an application would lead to. Nothing is stored.'
@@ -10454,6 +10469,7 @@ components:
         life: { $ref: '#/components/schemas/LifeChoice' }
         campaignCode: { type: string, maxLength: 32 }
         paymentInterval: { type: string, description: "One of the product's payment intervals. Omitted: the product's default." }
+        facts: { $ref: '#/components/schemas/GivenPriceFacts', description: 'Facts for the price as in a price indication (ADR 0045); the payment interval is paymentInterval.' }
         recipient: { $ref: '#/components/schemas/OfferRecipient' }
         requestedVia: { type: string, enum: [phone, email, web, other], description: 'How the person asked for the offer (GDPR art. 6.1 b).' }
 
@@ -10584,7 +10600,7 @@ components:
         differences:
           type: array
           description: 'Why the price did not hold; the tariff priced it instead.'
-          items: { type: string, enum: [product-version, choices, animal, zone, group] }
+          items: { type: string, enum: [product-version, choices, animal, zone, group, facts] }
 
     OfferPartyRequest:
       type: object

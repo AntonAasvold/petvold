@@ -1663,6 +1663,7 @@ export const templates: Record<string, string> = {
   'offer.diff.animal': 'ett annat djur',
   'offer.diff.choices': 'andra val',
   'offer.diff.group': 'en grupp',
+  'offer.diff.facts': 'andra uppgifter som priset läste',
   'offer.diff.product': 'en annan produktversion',
   'offer.diff.zone': 'en annan zon',
   'offer.needEmail': 'Ange en e-postadress som offerten kan skickas till.',

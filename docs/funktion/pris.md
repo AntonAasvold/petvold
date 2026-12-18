@@ -94,7 +94,7 @@ I förklaringen blir en procentrabatt steget `discount` och en beloppsrabatt ste
 
 **Från `price-terms.v1`:** `priceTermsV2From` i `pricing-core` gör om prisvillkoren till regler som ger samma pris. Grupprabatterna hamnar i den exklusiva gruppen `group`, och kampanjerna blir regler på sin kod.
 
-**Uppgifterna som finns i dag:** utöver det tariffen får anger prissättningen `term.transaction` (`issue`, `change` eller `renewal`). Försäkringstagarens uppgifter (`holder.tenureYears`, `holder.otherActivePolicies` och `holder.paymentMethod`) samlas i P4. Till dess gäller inte regler på dem.
+Prisvillkoren läser samma uppgifter som tariffen, se **Var uppgifterna kommer ifrån** nedan.
 
 ## Produktens tariff
 
@@ -165,7 +165,40 @@ Svaret för ett eget fält (utdrag):
 
 En `tariff.v2` läser katalogen, se nästa avsnitt.
 
-*Inte byggt än:* prissättningen samlar ännu bara de uppgifter som prisindikationen och policyn redan har, se nästa avsnitt (P4).
+### Var uppgifterna kommer ifrån
+
+Petvold samlar uppgifterna innan priset räknas: vid prisindikation, offert, tecknande, ändring och förnyelse (ADR 0045, P4). De gäller den dag priset avser: termens första dag, eller ändringsdagen vid en ändring.
+
+| Uppgifter | Var de kommer ifrån |
+| --- | --- |
+| `animal.species`, `animal.breed`, `animal.ageYears`, `animal.ageMonths` | Djurregistret, eller det kanalen anger om ett djur som inte är registrerat |
+| `animal.sex`, `animal.neutered`, `animal.field.*` | Djurregistret. För ett djur som inte är registrerat anger kanalen dem i `facts`. |
+| `cover.*`, `term.months`, `group.*`, `sale.campaignCode`, `holder.zone` | Valen, gruppen, kampanjkoden och zonen, som förut |
+| `term.transaction` | `issue` vid prisindikation, offert och tecknande, `change` vid ändring och `renewal` vid förnyelse |
+| `term.paymentInterval` | Betalningsterminen som valts vid tecknande eller i offerten. Vid prisindikation anger kanalen den. |
+| `policy.field.*` | Policyns egna fält vid tecknande, ändring och förnyelse. Vid prisindikation anger kanalen dem. |
+| `holder.tenureYears` | Hela år sedan den första starten av de policyer försäkringstagaren har och som inte har upphört. Policyn som förnyas räknas med. Ingen sådan policy ger 0. |
+| `holder.otherActivePolicies` | Försäkringstagarens andra policyer i kraft den dagen |
+| `holder.paymentMethod` | Betalarkontot i `billing` (`invoice` eller `autogiro`). Utan betalarkonto är den okänd. Utan försäkringstagare anger kanalen den. |
+| `sale.channel` | Kanalen som kunden godkände i vid tecknande, eller det kanalen anger |
+
+**Vad kanalen får ange:** prisindikationen (`POST /v1/quotes`) och offerten (`POST /v1/offers`) tar `facts` med de uppgifter Petvold inte kan läsa själv. Det gäller till exempel en kund som inte finns i Petvold:
+
+```json
+{ "market": "SE", "productVersion": "SE-HUND@1", "startDate": "2026-12-01",
+  "animal": { "species": "dog", "birthDate": "2024-03-01" },
+  "facts": { "animal.neutered": true, "policy.field.service-dog": false, "holder.paymentMethod": "autogiro" } }
+```
+
+Uppgifter som Petvold har får inte anges: djurets när det är registrerat, och betalningssättet när försäkringstagaren är känd. En uppgift utanför katalogen, eller med fel typ eller kod, ger `422`.
+
+**Vad som sparas:** priset sparar bara de uppgifter som tariffen och prisvillkoren läste (`facts.used`, och i policyns `pricing.input.facts`), aldrig resten. Godkännandekanalen sparas till exempel inte med priset om ingen regel läser `sale.channel`.
+
+**En offert** gäller inte till sitt pris om en uppgift som priset läste har ett annat värde vid tecknandet. Skälet är då `facts`. En uppgift som var okänd när offerten gjordes räknas inte, till exempel försäkringstagarens antal år för någon som inte var kund.
+
+**Vad priset beror på ändras under termen**, till exempel betalningssättet eller antalet policyer. Då ändras inte priset förrän vid nästa ändring eller förnyelse, som för åldern.
+
+*Inte byggt än:* en lista per produkt över de uppgifter dess tariff och prisvillkor läser, så att kanalen vet vad den ska fråga efter (P5).
 
 ## Tariff med faktorer: `tariff.v2`
 
@@ -220,7 +253,6 @@ och samverkan mellan ålder och rasgrupp:
 
 **Från `tariff.v1`:** funktionen `tariffV2From` i `pricing-core` gör om en `tariff.v1` till en `tariff.v2` som ger samma pris i varje steg. Back office erbjuder det som ett nytt utkast i P5.
 
-**Uppgifterna som finns i dag:** prissättningen ger tariffen djurets art, ras och ålder i år och månader, försäkringsbelopp, självrisk och om livförsäkring ingår. Den ger också termens längd i månader, zonen, gruppen och kampanjkoden. Kastrering, betalningssätt, egna fält och övriga uppgifter samlas genom portar i P4. Till dess gäller förvalet för dem.
 
 ## Vad priset sparar
 

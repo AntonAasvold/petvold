@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-17 | [Generell prissättning, P4: uppgifterna samlas genom portar och sparas med priset](2026-12-17-prissattning-p4.md) | #235 |
 | 2026-12-17 | [Funktionslistan för det som inte är beslutat](2026-12-17-funktionslista.md) | #234 |
 | 2026-12-15 | [Generell prissättning, P3: `price-terms.v2` med rabatter som regler](2026-12-15-prissattning-p3.md) | #233 |
 | 2026-12-14 | [Ny försäkring: djuret väljs inte två gånger](2026-12-14-ny-forsakring-djur.md) | #232 |

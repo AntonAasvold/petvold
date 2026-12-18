@@ -64,7 +64,17 @@ export function animalPort(animals: AnimalService): AnimalPort {
         throw e;
       });
       return a
-        ? { market: a.market, species: a.species, ...(a.breed ? { breed: a.breed } : {}), birthDate: a.birthDate, ...(a.deceasedOn ? { deceasedOn: a.deceasedOn } : {}) }
+        ? {
+            market: a.market,
+            species: a.species,
+            ...(a.breed ? { breed: a.breed } : {}),
+            birthDate: a.birthDate,
+            ...(a.deceasedOn ? { deceasedOn: a.deceasedOn } : {}),
+            // What a price may read of the animal (ADR 0045).
+            sex: a.sex,
+            neutered: a.neutered,
+            ...(a.fields ? { fields: a.fields } : {}),
+          }
         : null;
     },
     async litter(litterId) {

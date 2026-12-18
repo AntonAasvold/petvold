@@ -23,7 +23,22 @@
  */
 import type { ISODate, PolicyPort, PolicySnapshot, Rider, Timestamp, VetCareTerms } from '@petvold/claims-core';
 import { MARKET_LANGUAGES, marketDate, priceFieldValueProblems, sortedFieldValues, type PriceField, type PriceFieldValues } from '@petvold/common';
-import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef, type TariffV2Content, type PriceTermsV2Content } from '@petvold/pricing-core';
+import {
+  ageInYears,
+  factCatalog,
+  PricingError,
+  price,
+  valueProblem,
+  type Facts,
+  type FactValue,
+  type PriceInput,
+  type PriceResult,
+  type PriceTermsContent,
+  type PriceTermsV2Content,
+  type TariffContent,
+  type TariffRef,
+  type TariffV2Content,
+} from '@petvold/pricing-core';
 import {
   underwrite,
   UnderwritingError,
@@ -454,6 +469,8 @@ export interface OfferInput {
   life?: { sum: number };
   campaignCode?: string;
   paymentInterval?: string;
+  /** Facts from the catalog for the price, as in a price indication (ADR 0045). */
+  facts?: Record<string, FactValue>;
   recipient: OfferRecipientInput;
   /** How the person asked for the offer (GDPR art. 6.1 b). */
   requestedVia: OfferRequestedVia;
@@ -802,7 +819,17 @@ export interface RenewalRunResult {
 }
 
 export interface AnimalPort {
-  get(animalId: string): Promise<{ market: string; species: string; breed?: string; birthDate: ISODate; deceasedOn?: ISODate } | null>;
+  /** The animal; sex, neutering and the price fields are what a price may read of it besides (ADR 0045). */
+  get(animalId: string): Promise<{
+    market: string;
+    species: string;
+    breed?: string;
+    birthDate: ISODate;
+    deceasedOn?: ISODate;
+    sex?: string;
+    neutered?: boolean;
+    fields?: PriceFieldValues;
+  } | null>;
   /** A litter from the animal register (ADR 0027): its breeder and animals. null if there is none. */
   litter?(litterId: string): Promise<{ market: string; breederPartyId: string; animalIds: string[] } | null>;
 }
@@ -843,6 +870,13 @@ export interface QuoteInput {
   campaignCode?: string;
   /** Answers to the underwriting questions: the quote then says what an application would lead to (ADR 0031). */
   answers?: Answer[];
+  /**
+   * Facts from the catalog the channel gives (ADR 0045): the animal's sex,
+   * neutering and price fields when it is not registered, the policy's price
+   * fields, the payment interval, the payment method when no policyholder is
+   * given, and the channel.
+   */
+  facts?: Record<string, FactValue>;
 }
 
 /** A price indication (ADR 0030). Nothing is stored. */
@@ -875,7 +909,39 @@ export interface PolicyDeps {
   engineVersion?: string;
   /** The price fields from the reference data (ADR 0045). Omitted: no policy can have fields. */
   priceFields?: () => Promise<PriceField[]>;
+  /**
+   * How the party pays in the market and currency, from billing's payer
+   * account (ADR 0045, holder.paymentMethod). null: no payer account yet.
+   * Omitted: a price never knows it.
+   */
+  paymentMethodOf?: (partyId: string, market: string, currency: string) => Promise<'invoice' | 'autogiro' | null>;
 }
+
+/**
+ * What a price may read besides the choices (ADR 0045), gathered through the
+ * ports before the price is made. Only what the tariff and price terms read is
+ * stored with the price.
+ */
+interface PriceContext {
+  animal?: { sex?: string; neutered?: boolean; fields?: PriceFieldValues };
+  policyFields?: PriceFieldValues;
+  paymentInterval?: string;
+  /** The policyholder on the day the facts are read: the term's first day, or the day of a change. */
+  holder?: { partyId: string; onDate: ISODate; currency: string; policyId?: string };
+  channel?: string;
+  /** Facts the caller gave, e.g. a channel's price indication for someone who is not a customer. */
+  given?: Facts;
+}
+
+/** What a price may read of a registered animal besides species, breed and birth date (ADR 0045). */
+const animalContext = (a: { sex?: string; neutered?: boolean; fields?: PriceFieldValues }): NonNullable<PriceContext['animal']> => ({
+  ...(a.sex ? { sex: a.sex } : {}),
+  ...(a.neutered !== undefined ? { neutered: a.neutered } : {}),
+  ...(a.fields ? { fields: a.fields } : {}),
+});
+
+/** The facts a channel may give in a price indication (ADR 0045); the rest are read from Petvold. */
+const GIVEN_FACTS = /^(animal\.(sex|neutered)|animal\.field\.[a-z0-9-]+|policy\.field\.[a-z0-9-]+|term\.paymentInterval|holder\.paymentMethod|sale\.channel)$/;
 
 export interface IssueInput {
   market: string;
@@ -1500,6 +1566,11 @@ export class PolicyService implements PolicyPort {
         annualLimit: terms.annualLimit,
         deductibleOption,
         ...(life ? { life } : {}),
+      }, {
+        animal: animalContext(animal),
+        ...(current.fields ? { policyFields: current.fields } : {}),
+        ...(await this.paymentIntervalOf(p.id).then((i) => (i ? { paymentInterval: i } : {}))),
+        holder: { partyId: last.policyholderPartyId, onDate: start, currency: offer.currency, policyId: p.id },
       });
       premium = pricing
         ? this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, offer.currency)
@@ -1756,6 +1827,15 @@ export class PolicyService implements PolicyPort {
     const lifeChanged = (lifeBefore?.sum ?? 0) !== (lifeAfter?.sum ?? 0);
     const postalCode = (await this.d.parties.postalCodeOf?.(holderAt.policyholderPartyId)) ?? undefined;
     const group = await this.placeInGroup(policyId, input.from);
+    const fieldsAfter = input.fields === undefined ? before.fields : await this.policyFields(input.fields, before.fields);
+    // The facts as on the day of the change (ADR 0045).
+    const paymentInterval = await this.paymentIntervalOf(policyId);
+    const contextOn = (from: ISODate, partyId: string, fields: PriceFieldValues | undefined): PriceContext => ({
+      animal: animalContext(animal),
+      ...(fields ? { policyFields: fields } : {}),
+      ...(paymentInterval ? { paymentInterval } : {}),
+      holder: { partyId, onDate: from, currency: term.currency, policyId },
+    });
     const pricing = await this.priceFor(offer, {
       market: p.market,
       productVersion: term.productVersion,
@@ -1769,9 +1849,8 @@ export class PolicyService implements PolicyPort {
       deductibleOption,
       // The whole term at the new choices, life cover included (ADR 0043).
       ...(lifeAfter ? { life: lifeAfter } : {}),
-    });
+    }, contextOn(input.from, holderAt.policyholderPartyId, fieldsAfter));
     const newPremium = this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, term.currency);
-    const fieldsAfter = input.fields === undefined ? before.fields : await this.policyFields(input.fields, before.fields);
     const fieldsChanged = !sameFields(fieldsAfter, before.fields);
     if (
       !lifeChanged &&
@@ -1846,7 +1925,7 @@ export class PolicyService implements PolicyPort {
           annualLimit: nextTerms.annualLimit,
           deductibleOption: nextOption,
           ...(next.life ? { life: next.life } : {}),
-        });
+        }, contextOn(l.from, before.policyholderPartyId, next.fields));
         const nextPremium = this.premiumFor(nextPricing, undefined, undefined, rights, by, term.currency);
         const as = changeNo + 1 + i;
         changes.push({
@@ -2028,11 +2107,14 @@ export class PolicyService implements PolicyPort {
       throw new PolicyError('validation', 'group needs kind litter or household, and memberNo 1 or more');
     }
     let animal: { species: string; breed?: string; birthDate: ISODate };
+    const given = await this.givenFacts(input.facts, { animal: input.animalId !== undefined, holder: input.policyholderPartyId !== undefined });
+    let registered: PriceContext['animal'];
     if (input.animalId !== undefined) {
       const a = await this.d.animals.get(input.animalId);
       if (!a || a.market !== input.market) throw new PolicyError('validation', `The animal ${input.animalId} does not exist in market ${input.market}`);
       if (a.deceasedOn) throw new PolicyError('validation', `The animal ${input.animalId} has died`);
       animal = { species: a.species, ...(a.breed ? { breed: a.breed } : {}), birthDate: a.birthDate };
+      registered = animalContext(a);
     } else {
       animal = input.animal!;
       if (!animal.species || !validDate(animal.birthDate)) throw new PolicyError('validation', 'animal needs species and birthDate');
@@ -2074,6 +2156,10 @@ export class PolicyService implements PolicyPort {
       annualLimit: vetCare.annualLimit,
       deductibleOption,
       ...(life ? { life } : {}),
+    }, {
+      ...(registered ? { animal: registered } : {}),
+      ...(given ? { given } : {}),
+      ...(input.policyholderPartyId !== undefined ? { holder: { partyId: input.policyholderPartyId, onDate: input.startDate, currency: offer.currency } } : {}),
     }))!;
     let underwriting: UnderwritingResult | undefined;
     if (input.answers !== undefined) {
@@ -2151,6 +2237,7 @@ export class PolicyService implements PolicyPort {
       deductibleOption: string;
       life?: LifeTerms;
     },
+    context: PriceContext = {},
   ): Promise<TermPricing | null> {
     if (!offer.tariffSeries) {
       if (a.campaignCode) throw new PolicyError('validation', `${a.productVersion} has no tariff, so no campaign codes`);
@@ -2181,14 +2268,87 @@ export class PolicyService implements PolicyPort {
       transaction: a.transaction,
       ...(a.life ? { life: { sum: a.life.sum, ...(a.life.coverTo < a.endDate ? { coverTo: a.life.coverTo } : {}) } } : {}),
     };
+    const facts = await this.priceFacts(context, a.market);
+    if (Object.keys(facts).length) input.facts = facts;
     try {
       const result = price(tariff, input, terms ?? undefined);
-      const { postalCode: _p, ...kept } = input;
-      return { result, input: { ...kept, zone: result.facts.zone } };
+      const { postalCode: _p, facts: given, ...kept } = input;
+      // Only the facts the tariff and price terms read are kept with the price (ADR 0045, GDPR art. 5.1 c).
+      const used = result.facts.used ?? {};
+      const keptFacts = Object.fromEntries(Object.entries(given ?? {}).filter(([k]) => k in used));
+      return { result, input: { ...kept, ...(Object.keys(keptFacts).length ? { facts: keptFacts } : {}), zone: result.facts.zone } };
     } catch (e) {
       if (e instanceof PricingError) throw new PolicyError('validation', e.message);
       throw e;
     }
+  }
+
+  /** How often the policy's customer pays, as chosen at issue (ADR 0040). */
+  private async paymentIntervalOf(policyId: string): Promise<string | undefined> {
+    return (await this.d.store.transactions(policyId)).find((t) => t.type === 'issue')?.issue?.paymentInterval;
+  }
+
+  /** The catalog facts for a price (ADR 0045), from the context gathered by the caller and from the ports. */
+  private async priceFacts(c: PriceContext, market: string): Promise<Facts> {
+    const out: Record<string, FactValue> = { ...(c.given as Record<string, FactValue> | undefined) };
+    if (c.animal?.sex) out['animal.sex'] = c.animal.sex;
+    if (c.animal?.neutered !== undefined) out['animal.neutered'] = c.animal.neutered;
+    for (const [k, v] of Object.entries(c.animal?.fields ?? {})) out[`animal.field.${k}`] = v;
+    for (const [k, v] of Object.entries(c.policyFields ?? {})) out[`policy.field.${k}`] = v;
+    if (c.paymentInterval) out['term.paymentInterval'] = c.paymentInterval;
+    if (c.channel) out['sale.channel'] = c.channel;
+    if (c.holder) {
+      Object.assign(out, await this.holderFacts(c.holder.partyId, c.holder.onDate, c.holder.policyId));
+      const method = await this.d.paymentMethodOf?.(c.holder.partyId, market, c.holder.currency);
+      if (method) out['holder.paymentMethod'] = method;
+    }
+    return out;
+  }
+
+  /**
+   * The policyholder's relation to the insurer on a day (ADR 0045): whole years
+   * since the first start of the policies they hold that have not ended, and
+   * how many other policies they hold in force that day.
+   */
+  private async holderFacts(partyId: string, onDate: ISODate, policyId?: string): Promise<{ 'holder.tenureYears': number; 'holder.otherActivePolicies': number }> {
+    let first: ISODate | undefined;
+    let others = 0;
+    for (const id of await this.d.store.findByPolicyholder(partyId)) {
+      const p = await this.d.store.get(id);
+      if (!p) continue;
+      const held = p.versions.filter((v) => !v.sysTo && v.status === 'active' && v.policyholderPartyId === partyId);
+      // The policy being priced continues, even at its renewal before the new term is stored.
+      if (id !== policyId && !held.some((v) => v.validTo > onDate)) continue;
+      if (id !== policyId && held.some((v) => v.validFrom <= onDate && onDate < v.validTo)) others++;
+      const start = held.map((v) => v.validFrom).sort()[0]!;
+      if (!first || start < first) first = start;
+    }
+    return { 'holder.tenureYears': first && first <= onDate ? ageInYears(first, onDate) : 0, 'holder.otherActivePolicies': others };
+  }
+
+  /**
+   * The facts a channel gave in a price indication (ADR 0045): only those
+   * GIVEN_FACTS allows, of the type the catalog says; the animal's from the
+   * register when it is registered, the payment method from billing when the
+   * policyholder is known.
+   */
+  private async givenFacts(facts: Record<string, FactValue> | undefined, registered: { animal: boolean; holder: boolean }): Promise<Facts | undefined> {
+    if (facts === undefined) return undefined;
+    if (!facts || typeof facts !== 'object' || Array.isArray(facts)) throw new PolicyError('validation', 'facts is an object of fact keys and values');
+    const catalog = new Map(factCatalog(await (this.d.priceFields?.() ?? Promise.resolve([]))).map((d) => [d.key, d]));
+    const problems: string[] = [];
+    for (const [key, value] of Object.entries(facts)) {
+      const def = catalog.get(key);
+      if (!def || !GIVEN_FACTS.test(key)) problems.push(`The fact ${key} cannot be given`);
+      else if (registered.animal && key.startsWith('animal.')) problems.push(`The fact ${key} comes from the animal register`);
+      else if (registered.holder && key === 'holder.paymentMethod') problems.push('The fact holder.paymentMethod comes from the payer account');
+      else {
+        const p = valueProblem(def, value, def.codes && 'values' in def.codes ? def.codes.values : undefined);
+        if (p) problems.push(p);
+      }
+    }
+    if (problems.length) throw new PolicyError('validation', problems.join('; '));
+    return facts;
   }
 
   /**
@@ -2552,6 +2712,12 @@ export class PolicyService implements PolicyPort {
     const a = input.animal as OfferAnimal | undefined;
     if (!a || typeof a !== 'object') throw new PolicyError('validation', 'animal is required');
     const animal = { species: a.species, ...(a.breed ? { breed: a.breed } : {}), birthDate: a.birthDate };
+    const product = await this.d.products.offer(input.productVersion, input.startDate);
+    const paymentInterval = input.paymentInterval ?? product?.defaultPaymentInterval ?? 'year';
+    if (product && !(product.paymentIntervals ?? ['year']).includes(paymentInterval)) {
+      throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${(product.paymentIntervals ?? ['year']).join(', ')}`);
+    }
+    if (input.facts && 'term.paymentInterval' in input.facts) throw new PolicyError('validation', 'Give the payment interval as paymentInterval');
     const quote = await this.quote({
       market: input.market,
       productVersion: input.productVersion,
@@ -2561,11 +2727,9 @@ export class PolicyService implements PolicyPort {
       ...(input.vetCare ? { vetCare: input.vetCare } : {}),
       ...(input.life ? { life: input.life } : {}),
       ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
+      facts: { ...input.facts, 'term.paymentInterval': paymentInterval },
     });
     const offer = (await this.d.products.offer(input.productVersion, input.startDate))!;
-    const allowed = offer.paymentIntervals ?? ['year'];
-    const paymentInterval = input.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
-    if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
     const now = this.d.clock.now();
     const today = marketDate(input.market, now);
     const days = Math.min(offer.offerValidDays ?? 30, MAX_OFFER_VALID_DAYS);
@@ -2788,6 +2952,11 @@ export class PolicyService implements PolicyPort {
       group = { kind: g.kind, memberNo: g.members.filter((m) => m.from <= input.startDate && (!m.to || input.startDate < m.to)).length + 1 };
     }
     const postalCode = (await this.d.parties.postalCodeOf?.(input.policyholderPartyId)) ?? undefined;
+    // How often the customer pays (ADR 0040): billing makes the premium plan from it, and a price may read it (ADR 0045).
+    const allowed = offer.paymentIntervals ?? ['year'];
+    const offered = input.offerId === undefined ? undefined : (await this.d.store.getOffer(input.offerId))?.paymentInterval;
+    const paymentInterval = input.paymentInterval ?? offered ?? offer.defaultPaymentInterval ?? 'year';
+    if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
     const pricing = await this.priceFor(offer, {
       market: input.market,
       productVersion: input.productVersion,
@@ -2801,16 +2970,18 @@ export class PolicyService implements PolicyPort {
       annualLimit: terms.annualLimit,
       deductibleOption,
       ...(life ? { life } : {}),
+    }, {
+      animal: animalContext(animal),
+      ...(fields ? { policyFields: fields } : {}),
+      paymentInterval,
+      holder: { partyId: input.policyholderPartyId, onDate: input.startDate, currency: offer.currency },
+      channel: acceptance.channel,
     });
     const fromOffer = input.offerId === undefined ? undefined : await this.offerToAccept(input, today, animal, pricing, { annualLimit: terms.annualLimit, deductibleOption, life });
     // The offer's premium, when it holds, as a manual price with the offer as its reason (ADR 0047).
     const premium = fromOffer?.use.priceHeld
       ? this.premiumFor(pricing, fromOffer.offer.premium, { reason: `The offer's price (${fromOffer.offer.id})` }, { mayOverridePrice: true }, by, offer.currency)
       : this.premiumFor(pricing, input.premium, input.priceOverride, rights, by, offer.currency);
-    // How often the customer pays (ADR 0040): billing makes the premium plan from it.
-    const allowed = offer.paymentIntervals ?? ['year'];
-    const paymentInterval = input.paymentInterval ?? fromOffer?.offer.paymentInterval ?? offer.defaultPaymentInterval ?? 'year';
-    if (!allowed.includes(paymentInterval)) throw new PolicyError('validation', `${input.productVersion} allows the payment intervals ${allowed.join(', ')}`);
     return {
       now,
       today,
@@ -2860,6 +3031,10 @@ export class PolicyService implements PolicyPort {
     }
     if (o.animal.species !== animal.species || (o.animal.breed ?? null) !== (animal.breed ?? null) || o.animal.birthDate !== animal.birthDate) differences.push('animal');
     if (pricing && o.price.facts.zone !== pricing.result.facts.zone) differences.push('zone');
+    // A fact the offer's price read with a known value that is another now (ADR 0045). One unknown then, e.g. a
+    // customer not yet identified, does not count: the offer was made without it.
+    const now = pricing?.result.facts.used ?? {};
+    if (pricing && Object.entries(o.price.facts.used ?? {}).some(([k, v]) => v !== null && k in now && now[k] !== v)) differences.push('facts');
     if (input.groupId !== undefined) differences.push('group');
     return { offer: o, use: { offerId: o.id, priceHeld: !differences.length, ...(differences.length ? { differences } : {}) } };
   }
