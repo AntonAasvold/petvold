@@ -57,4 +57,25 @@ export function loadPriceFields(api: Api): Promise<PriceFieldItem[]> {
 }
 
 /** Forget the price fields, after one is changed. */
-export const forgetPriceFields = (): void => fieldCache.clear();
+export const forgetPriceFields = (): void => (fieldCache.clear(), factCache.clear());
+
+/** A fact a price may depend on (ADR 0045), with a price field's label. */
+export interface PriceFactItem {
+  key: string;
+  type: 'integer' | 'boolean' | 'code' | 'date';
+  label?: string;
+}
+
+const factCache = new Map<string, Promise<PriceFactItem[]>>();
+
+/** The whole fact catalog, for the tariff and price terms forms. Kept per language. */
+export function loadPriceFacts(api: Api): Promise<PriceFactItem[]> {
+  const lang = getLocale();
+  let r = factCache.get(lang);
+  if (!r) {
+    r = api.GET('/v1/price-facts', {}).then(({ data }) => (data?.items ?? []).map((i) => ({ key: i.key, type: i.type, ...(i.label ? { label: i.label } : {}) })));
+    r.catch(() => factCache.delete(lang));
+    factCache.set(lang, r);
+  }
+  return r;
+}

@@ -267,7 +267,14 @@ och samverkan mellan ålder och rasgrupp:
 { "code": "factor", "factor": "neutered", "value": 9500, "basis": "true", "amount": 370500 }
 ```
 
-**Från `tariff.v1`:** funktionen `tariffV2From` i `pricing-core` gör om en `tariff.v1` till en `tariff.v2` som ger samma pris i varje steg. Back office erbjuder det som ett nytt utkast i P5.
+**Från `tariff.v1`:** funktionen `tariffV2From` i `pricing-core` gör om en `tariff.v1` till en `tariff.v2` som ger samma pris i varje steg. `priceTermsV2From` gör samma sak med prisvillkor. API:t ger omvandlingen utan att spara något, så att ett nytt utkast kan börja från den:
+
+```
+GET /v1/rule-sets/SE-HUND-TARIFF/versions/1/v2-content
+→ { "calculationModel": "tariff.v2", "content": { "market": "SE", "base": { "facts": ["animal.species", "cover.annualLimit"], … }, "factors": [ … ] } }
+```
+
+En version med en annan modell än `tariff.v1` eller `price-terms.v1` ger `422`. Back office har knappen **Nytt utkast som tariff.v2** (eller **som price-terms.v2**) på en sådan version.
 
 
 ## Vad priset sparar
@@ -308,6 +315,27 @@ Kampanjkoder:          PUPPY2026; 2026-01-01; 2027-01-01; 20; new
 
 Formuläret säger vad som är fel innan något skickas, till exempel en zon utan faktor eller en art utan åldersband från 0 år. Det går också att växla till JSON.
 
-Formuläret gäller `tariff.v1` och `price-terms.v1`. En `tariff.v2` och `price-terms.v2` redigeras som JSON tills P5.
+**En `tariff.v2`** har ett eget formulär:
+- **Grundpremien:** en eller två uppgifter väljs ur katalogen, och tabellen skrivs en rad per kombination med premien sist, till exempel `dog; 60000; 3000`.
+- **Zonerna:** som i `tariff.v1`, postnummerprefix = zon.
+- **Grupperingar:** kod, sort (en kod per värde eller intervall av ett heltal), uppgift och tabell, till exempel `dog-bulldog = C`. Faktorerna läser sedan `derived.<kod>`.
+- **Faktorer** i den ordning de räknas, med pilar för att flytta dem. En faktor har en kod, en sort (en faktor per värde, intervall eller en tabell över två uppgifter), en eller två uppgifter ur katalogen, en tabell, en valfri faktor för övriga värden, namn i förklaringen och ett valfritt villkor.
+
+```
+Kod: neutered   Sort: en faktor per värde   Uppgift: animal.neutered   Övriga: 1
+Tabell:   true = 0.95
+Villkor:  animal.species  är  dog
+```
+
+**Prisvillkor i `price-terms.v2`** är en lista med regler. En regel har en kod, rabatten i procent av grundpriset eller i kronor per år, en valfri exklusiv grupp, en valfri giltighet och ett valfritt villkor:
+
+```
+Kod: autogiro   Rabatt: ett belopp per år   Kronor per år: 100
+Villkor:  holder.paymentMethod  är  autogiro
+```
+
+**Ett villkor** skrivs som rader med uppgift, operator och värde: är, är inte, är en av, är minst, är under och är mellan. Värden till *är en av* skiljs med komma, och *är mellan* tar två. Med flera rader väljs om alla eller något villkor ska gälla. Ett villkor med fler nivåer (`not`, eller `all` inne i `any`) visas inte som rader. Det behålls som det är och redigeras som JSON.
+
+Värdena skrivs som uppgiften har dem: koder som de är, ja och nej som `true` och `false`, och heltal som tal. Årsbeloppet `cover.annualLimit` skrivs i kronor. Formuläret säger vilken faktor eller regel som är fel, och API:t kontrollerar sedan mot katalogen. Sammanfattningen på versionens sida visar faktorerna och reglerna i ordning, med sina villkor.
 
 *Inte byggt än:* skatt per marknad, och simulering av tariffer och prisvilkor mot sparade priser.

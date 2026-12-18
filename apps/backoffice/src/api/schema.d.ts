@@ -1002,6 +1002,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/rule-sets/{series}/versions/{version}/v2-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A tariff.v1 or price-terms.v1 version as the equivalent v2
+         * @description Requires the permission `rules:read`.
+         *
+         *     The version's content converted to `tariff.v2` or `price-terms.v2`
+         *     (ADR 0045), which prices the same: a new draft can start from it.
+         *     Labels are left out, as they are the insurer's text. Nothing is
+         *     stored. Any other calculation model answers `422`.
+         */
+        get: operations["getRuleSetV2Content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/rule-sets/{series}/versions/{version}/simulations": {
         parameters: {
             query?: never;
@@ -5468,6 +5493,12 @@ export interface components {
             /** @description One of the engine's calculation models, e.g. vet-care.v1; tariff.v1 or tariff.v2 for a tariff; price-terms.v1 or price-terms.v2 for price terms (ADR 0030, 0045); underwriting.v1 for underwriting rules (ADR 0031). */
             calculationModel: string;
             effectiveFrom: components["schemas"]["Date"];
+        };
+        /** @description A tariff.v1 or price-terms.v1 version as the equivalent v2 (ADR 0045), for a new draft. */
+        RuleSetV2Content: {
+            /** @enum {string} */
+            calculationModel: "tariff.v2" | "price-terms.v2";
+            content: components["schemas"]["TariffV2Content"] | components["schemas"]["PriceTermsV2Content"];
         };
         RuleSetVersion: {
             series: string;
@@ -9977,6 +10008,34 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getRuleSetV2Content: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule series, e.g. SE-HUND-VV. */
+                series: components["parameters"]["Series"];
+                version: components["parameters"]["RuleSetVersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The calculation model and content for a new draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleSetV2Content"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];
         };
     };

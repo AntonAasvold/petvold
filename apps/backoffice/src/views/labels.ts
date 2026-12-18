@@ -142,8 +142,29 @@ export function recipientLabel(r: string): string {
   return r === 'clinic' ? msg('The clinic', { id: 'info.recipient.clinic' }) : r === 'customer' ? msg('The customer', { id: 'info.recipient.customer' }) : r;
 }
 
-export function problemLabel(id: string): string {
+export function problemLabel(problem: string): string {
+  // A problem about one factor or rule carries its code after a |.
+  const [id, about] = problem.split('|') as [string, string | undefined];
+  const text = problemText(id);
+  return about ? `${about}: ${text}` : text;
+}
+
+function problemText(id: string): string {
   switch (id) {
+    case 'tariff2.badBase':
+      return msg('Choose one or two facts for the base premium, and write one line per value with the premium last.', { id: 'tariff2.badBase' });
+    case 'tariff2.badZones':
+      return msg('Write the zones as postal code prefix = zone, the prefix in digits, and give the zone of other postal codes.', { id: 'tariff2.badZones' });
+    case 'tariff2.badDerived':
+      return msg('The grouping needs a code, a fact and a table that fits its kind.', { id: 'tariff2.badDerived' });
+    case 'tariff2.badFactor':
+      return msg('The factor needs a code, a fact and a table that fits its kind, with factors above 0.', { id: 'tariff2.badFactor' });
+    case 'tariff2.sameCode':
+      return msg('Two items have the same code.', { id: 'tariff2.sameCode' });
+    case 'terms2.badRule':
+      return msg('The rule needs a code, a discount, and dates in order if it has any.', { id: 'terms2.badRule' });
+    case 'price.badCondition':
+      return msg('Each condition needs a fact and a value of its type: for is one of, values separated by commas; for is between, two.', { id: 'price.badCondition' });
     case 'priceField.badValue':
       return msg('A price field has a value it cannot have: check the number against its range.', { id: 'priceField.badValue' });
     case 'offer.needName':

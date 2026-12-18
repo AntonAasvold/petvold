@@ -183,9 +183,9 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] P2: `tariff.v2` med faktorer som tabeller och villkor (#231)
   - [x] P3: `price-terms.v2` med rabatter som regler (#233)
   - [x] P4: uppgifterna samlas genom portar och sparas med priset (#235)
-  - [ ] P5: generella formulär i back office
+  - [x] P5: generella formulär i back office
     - [x] Egna fält i back office och vad en produkt frågar efter (#236)
-    - [ ] Formulären för `tariff.v2` och `price-terms.v2`
+    - [x] Formulären för `tariff.v2` och `price-terms.v2` (#237)
   - [ ] P6: exempeldata och demo
 
 **Dokumentationen i back office på två språk** (ADR 0046, föreslagen)

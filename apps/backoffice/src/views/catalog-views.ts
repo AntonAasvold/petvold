@@ -345,12 +345,16 @@ export class RuleSetDetail extends LitElement {
       return: (v, reason) => () => api.POST('/v1/rule-sets/{series}/versions/{version}/returns', { params: { path: path(v), header: header(`return:${v.key}`) }, body: { reason } }).then(done(`return:${v.key}`)),
       end: (v, reason) => () => api.POST('/v1/rule-sets/{series}/versions/{version}/retirements', { params: { path: path(v), header: header(`end:${v.key}`) }, body: { reason } }).then(done(`end:${v.key}`)),
       nextVersion: () => '',
+      v2Content: async (v) => {
+        const { data, error } = await api.GET('/v1/rule-sets/{series}/versions/{version}/v2-content', { params: { path: path(v) } });
+        return data ? { model: data.calculationModel, content: data.content } : { error: (error as { detail?: string } | undefined)?.detail ?? msg('Something went wrong.', { id: 'common.error' }) };
+      },
     };
   }
 
   render() {
     return html`${detailHead('/rule-sets', msg('Rules and tariffs', { id: 'catalog.ruleSets' }), `${msg('Rule set', { id: 'catalog.ruleSet' })} ${this.series}`, this.series)}
-      <pv-versions-panel .adapter=${this.adapter()} .me=${this.me}></pv-versions-panel>
+      <pv-versions-panel .adapter=${this.adapter()} .me=${this.me} .api=${this.api}></pv-versions-panel>
       ${this.me?.permissions.includes('rules:simulate') ? html`<pv-rule-simulation .api=${this.api} series=${this.series}></pv-rule-simulation>` : nothing}`;
   }
 }

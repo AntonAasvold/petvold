@@ -20,7 +20,7 @@ import { InMemoryPaymentsStore, PaymentsError, PaymentsService, ProviderNotifica
 import { AccountingError, AccountingService, InMemoryAccountingStore } from '@petvold/accounting';
 import { InMemoryWebhookStore, SecretBox, WebhookError, WebhookService, type Subscription } from '@petvold/webhooks';
 import { animalPort, billingPolicySource, billingProductSource, claimSource, claimsActivity, partySource, policySource, productPort } from './wiring.ts';
-import { channelGives, factCatalog, pricedFacts, tariffCoverage } from '@petvold/pricing-core';
+import { channelGives, factCatalog, priceTermsV2From, pricedFacts, tariffCoverage, tariffV2From, type PriceTermsContent, type TariffContent } from '@petvold/pricing-core';
 import { questionsFor, underwritingCoverage } from '@petvold/underwriting-core';
 import { marketDate } from '@petvold/common';
 import { InMemorySchedulingStore, JobError, Scheduler, nextDailyRun } from '@petvold/scheduling';
@@ -577,6 +577,17 @@ export function createApp(d: AppDeps) {
     const v = version(c);
     if (!v) return problem(c, 422, 'version must be a positive integer');
     return send(c, await decisioning.get(c.req.param('series'), v));
+  });
+
+  // A tariff.v1 or price-terms.v1 as the equivalent v2 (ADR 0045), for a new
+  // draft to start from. Nothing is stored.
+  app.get(`${ruleSet}/v2-content`, async (c) => {
+    const v = version(c);
+    if (!v) return problem(c, 422, 'version must be a positive integer');
+    const found = await decisioning.get(c.req.param('series'), v);
+    if (found.calculationModel === 'tariff.v1') return send(c, { calculationModel: 'tariff.v2', content: tariffV2From(found.content as unknown as TariffContent) });
+    if (found.calculationModel === 'price-terms.v1') return send(c, { calculationModel: 'price-terms.v2', content: priceTermsV2From(found.content as unknown as PriceTermsContent) });
+    return problem(c, 422, `Only tariff.v1 and price-terms.v1 have a v2; this version is ${found.calculationModel}`);
   });
 
   app.put(ruleSet, async (c) => {

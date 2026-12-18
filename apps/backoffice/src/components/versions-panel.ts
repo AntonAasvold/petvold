@@ -2,8 +2,9 @@
  * <pv-versions-panel>: the versions of a product or a rule set series, and their
  * lifecycle (ADR 0021, 0023): draft, review with four eyes, publication, and the
  * end. The kind's calls come from an adapter. A product and claims rules are
- * edited as a form, or as JSON; tariffs, price terms and underwriting rules as
- * JSON. The API validates everything.
+ * edited as a form, or as JSON, and so are tariffs, price terms (v1 and v2,
+ * ADR 0045) and underwriting rules. A tariff.v1 or price-terms.v1 can start a
+ * new draft as the equivalent v2. The API validates everything.
  */
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -19,10 +20,12 @@ import { lifecycleActions, mayCreate, parseJson, type Kind } from '../catalog-lo
 import type { Api } from '../api/client.ts';
 import { isClaimsRules, productFormFrom, rulesFormFrom } from '../product-form.ts';
 import { isPriceTerms, isTariff, priceTermsFormFrom, tariffFormFrom } from '../pricing-form.ts';
+import { conditionText, isPriceTermsV2, isTariffV2, priceTermsV2FormFrom, tariffV2FormFrom } from '../pricing-v2-form.ts';
 import { isUnderwriting, underwritingFormFrom } from '../underwriting-form.ts';
 import { problemLabel } from '../views/labels.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import './content-forms.ts';
+import './pricing-v2-forms.ts';
 import type { ContentResult } from './content-forms.ts';
 import { formatDate, formatDateTime } from '../format.ts';
 import { getLocale } from '../i18n.ts';
@@ -74,6 +77,8 @@ export interface VersionsAdapter {
   nextVersion(rows: VersionRow[]): string;
   /** The content a first version starts from, when the kind can start without one to copy. */
   blank?(): unknown;
+  /** Rule sets: a tariff.v1 or price-terms.v1 as the equivalent v2 (ADR 0045). */
+  v2Content?(v: VersionRow): Promise<{ model: string; content: unknown } | { error: string }>;
 }
 
 @customElement('pv-versions-panel')
@@ -115,6 +120,14 @@ export class VersionsPanel extends LitElement {
         padding: 0;
         list-style: none;
         font-size: 14px;
+        color: var(--text-secondary);
+      }
+      ol.list {
+        margin: 0;
+        padding-left: var(--space-5);
+        text-align: left;
+      }
+      .when {
         color: var(--text-secondary);
       }
       .facts strong {
@@ -311,6 +324,11 @@ export class VersionsPanel extends LitElement {
                     ${v.status === 'in_review' && v.submittedBy === this.me?.subject ? html`<p class="pv-note">${msg('Someone else must publish what you submitted.', { id: 'catalog.fourEyes' })}</p>` : nothing}
                     ${actions.includes('edit') ? html`<wa-button appearance="outlined" @click=${() => this.startEdit('edit')}><wa-icon slot="start" name="pen"></wa-icon>${msg('Edit', { id: 'catalog.edit' })}</wa-button>` : nothing}
                     ${actions.includes('copy') ? html`<wa-button appearance="outlined" @click=${() => this.startEdit('new')}><wa-icon slot="start" name="plus"></wa-icon>${msg('New draft from this', { id: 'catalog.copy' })}</wa-button>` : nothing}
+                    ${actions.includes('copy') && this.adapter.v2Content && (v.model === 'tariff.v1' || v.model === 'price-terms.v1')
+                      ? html`<wa-button appearance="outlined" ?loading=${this.busy === 'v2'} @click=${() => this.startV2(v)}
+                          ><wa-icon slot="start" name="plus"></wa-icon>${v.model === 'tariff.v1' ? msg('New draft as tariff.v2', { id: 'catalog.asTariffV2' }) : msg('New draft as price-terms.v2', { id: 'catalog.asTermsV2' })}</wa-button
+                        >`
+                      : nothing}
                   </div>
                   ${actions.includes('return') || actions.includes('end')
                     ? html`<form @submit=${(e: Event) => e.preventDefault()}>
@@ -345,9 +363,11 @@ export class VersionsPanel extends LitElement {
   }
 
   /** The form for the content: a product, claims rules, a tariff, price terms or underwriting rules. Other content is JSON only. */
-  private formKind(content: unknown): 'product' | 'rules' | 'tariff' | 'terms' | 'underwriting' | null {
+  private formKind(content: unknown): 'product' | 'rules' | 'tariff' | 'terms' | 'tariff2' | 'terms2' | 'underwriting' | null {
     if (this.adapter.kind === 'product') return 'product';
     if (isClaimsRules(content)) return 'rules';
+    if (isTariffV2(content)) return 'tariff2';
+    if (isPriceTermsV2(content)) return 'terms2';
     if (isTariff(content)) return 'tariff';
     if (isPriceTerms(content)) return 'terms';
     if (isUnderwriting(content)) return 'underwriting';
@@ -385,6 +405,47 @@ export class VersionsPanel extends LitElement {
         ${row(msg('Lowest premium a year', { id: 'tariff.minimum' }), t.minimumAnnual)}
       </dl>`;
     }
+    if (this.formKind(c) === 'tariff2') {
+      const t = tariffV2FormFrom(c);
+      return html`<dl class="pv-dl">
+        ${row(msg('Market', { id: 'claim.market' }), `${t.market}, ${t.currency}`)}
+        ${row(msg('Base premium by', { id: 'tariff2.baseFact1' }), html`<span class="pv-mono">${t.baseFacts.join(', ')}</span>`)}
+        ${row(msg('Groupings', { id: 'tariff2.groupings' }), html`<span class="pv-mono">${t.derived.map((d) => `${d.code} (${d.fact})`).join(', ')}</span>`)}
+        ${row(
+          msg('Factors', { id: 'tariff2.factors' }),
+          t.factors.length
+            ? html`<ol class="pv-mono list">
+                ${((c.factors as { code: string; fact?: string; facts?: string[]; when?: unknown }[]) ?? []).map(
+                  (x) => html`<li>${x.code}: ${x.fact ?? x.facts?.join(' × ')}${x.when ? html` <span class="when">${msg('when', { id: 'price.when' })} ${conditionText(x.when, t.currency)}</span>` : nothing}</li>`,
+                )}
+              </ol>`
+            : '',
+        )}
+        ${row(msg('Lowest premium a year', { id: 'tariff.minimum' }), t.minimumAnnual)}
+      </dl>`;
+    }
+    if (this.formKind(c) === 'terms2') {
+      const t = priceTermsV2FormFrom(c);
+      return html`<dl class="pv-dl">
+        ${row(msg('Market', { id: 'claim.market' }), `${t.market}, ${t.currency}`)}
+        ${row(
+          msg('Rules', { id: 'terms2.rules' }),
+          t.rules.length
+            ? html`<ol class="pv-mono list">
+                ${t.rules.map(
+                  (r, i) =>
+                    html`<li>
+                      ${r.code}: ${r.effect === 'percent' ? `${r.value} %` : `${r.value} ${t.currency}`}${r.exclusive ? ` [${r.exclusive}]` : ''}${(c.rules as { when?: unknown }[])[i]?.when
+                        ? html` <span class="when">${msg('when', { id: 'price.when' })} ${conditionText((c.rules as { when?: unknown }[])[i]!.when, t.currency)}</span>`
+                        : nothing}
+                    </li>`,
+                )}
+              </ol>`
+            : '',
+        )}
+        ${row(msg('Largest discount in all, per cent', { id: 'terms.max' }), t.maxTotalDiscount)}
+      </dl>`;
+    }
     if (this.formKind(c) === 'terms') {
       const t = priceTermsFormFrom(c);
       return html`<dl class="pv-dl">
@@ -415,7 +476,7 @@ export class VersionsPanel extends LitElement {
 
   /** The form's result, or null with its problems shown. */
   private formResult(): ContentResult | null {
-    const el = this.renderRoot.querySelector<HTMLElement & { result(): ContentResult }>('pv-product-content, pv-rules-content, pv-tariff-content, pv-price-terms-content, pv-underwriting-content');
+    const el = this.renderRoot.querySelector<HTMLElement & { result(): ContentResult }>('pv-product-content, pv-rules-content, pv-tariff-content, pv-price-terms-content, pv-tariff-v2-content, pv-price-terms-v2-content, pv-underwriting-content');
     if (!el) return null;
     const r = el.result();
     if (r.problems.length) {
@@ -479,6 +540,22 @@ export class VersionsPanel extends LitElement {
     };
   }
 
+  /** A new draft as the v2 of a tariff.v1 or price-terms.v1, from the engine's own conversion. */
+  private async startV2(v: VersionRow) {
+    this.busy = 'v2';
+    const r = await this.adapter.v2Content!(v);
+    this.busy = '';
+    if ('error' in r) {
+      this.notice = { variant: 'danger', text: r.error };
+      return;
+    }
+    this.notice = { variant: 'warning', text: msg('The draft prices as the version it came from. Check it, add what is new, and save.', { id: 'catalog.v2Note' }) };
+    this.editing = 'new';
+    this.formContent = r.content;
+    this.mode = this.hasForm(r.content) ? 'form' : 'json';
+    this.form = { version: '', from: v.from, to: '', model: r.model, json: JSON.stringify(r.content, null, 2) };
+  }
+
   private contentForm() {
     switch (this.formKind(this.formContent)) {
       case 'product':
@@ -487,6 +564,10 @@ export class VersionsPanel extends LitElement {
         return html`<pv-tariff-content .content=${this.formContent}></pv-tariff-content>`;
       case 'terms':
         return html`<pv-price-terms-content .content=${this.formContent}></pv-price-terms-content>`;
+      case 'tariff2':
+        return html`<pv-tariff-v2-content .api=${this.api} .content=${this.formContent}></pv-tariff-v2-content>`;
+      case 'terms2':
+        return html`<pv-price-terms-v2-content .api=${this.api} .content=${this.formContent}></pv-price-terms-v2-content>`;
       case 'underwriting':
         return html`<pv-underwriting-content .content=${this.formContent}></pv-underwriting-content>`;
       default:

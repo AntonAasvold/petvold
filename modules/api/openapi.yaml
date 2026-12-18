@@ -1542,6 +1542,33 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /v1/rule-sets/{series}/versions/{version}/v2-content:
+    get:
+      tags: [rule-sets]
+      operationId: getRuleSetV2Content
+      x-permission: rules:read
+      summary: A tariff.v1 or price-terms.v1 version as the equivalent v2
+      description: |
+        Requires the permission `rules:read`.
+
+        The version's content converted to `tariff.v2` or `price-terms.v2`
+        (ADR 0045), which prices the same: a new draft can start from it.
+        Labels are left out, as they are the insurer's text. Nothing is
+        stored. Any other calculation model answers `422`.
+      parameters:
+        - $ref: '#/components/parameters/Series'
+        - $ref: '#/components/parameters/RuleSetVersionNo'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The calculation model and content for a new draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleSetV2Content' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /v1/rule-sets/{series}/versions/{version}/simulations:
     post:
       tags: [rule-sets]
@@ -8050,6 +8077,18 @@ components:
         content: { $ref: '#/components/schemas/RuleSetContent' }
         calculationModel: { type: string, description: 'One of the engine''s calculation models, e.g. vet-care.v1; tariff.v1 or tariff.v2 for a tariff; price-terms.v1 or price-terms.v2 for price terms (ADR 0030, 0045); underwriting.v1 for underwriting rules (ADR 0031).' }
         effectiveFrom: { $ref: '#/components/schemas/Date' }
+
+    RuleSetV2Content:
+      type: object
+      additionalProperties: false
+      description: A tariff.v1 or price-terms.v1 version as the equivalent v2 (ADR 0045), for a new draft.
+      required: [calculationModel, content]
+      properties:
+        calculationModel: { type: string, enum: [tariff.v2, price-terms.v2] }
+        content:
+          oneOf:
+            - $ref: '#/components/schemas/TariffV2Content'
+            - $ref: '#/components/schemas/PriceTermsV2Content'
 
     RuleSetVersion:
       type: object
