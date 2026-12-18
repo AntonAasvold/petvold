@@ -40,7 +40,7 @@ export function prospectProblems(x: Prospect, startDate: string, today: string):
  * The body for POST /v1/quotes. With a chosen animal and customer the API
  * reads them (age, breed, zone, group); before that the prospect is sent.
  */
-export function salesQuoteBody(f: IssueForm, p: ProductLike, x: Prospect, answers: { question: string; value: boolean; diagnosisCodes?: string[] }[] = []) {
+export function salesQuoteBody(f: IssueForm, p: ProductLike, x: Prospect, answers: { question: string; value: boolean; diagnosisCodes?: string[] }[] = [], facts: Record<string, FactValue> = {}) {
   const animalId = f.animalId.trim();
   const holder = f.policyholderPartyId.trim();
   return {
@@ -53,7 +53,79 @@ export function salesQuoteBody(f: IssueForm, p: ProductLike, x: Prospect, answer
     ...(f.lifeSum !== null ? { life: { sum: f.lifeSum } } : {}),
     ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
     ...(answers.length ? { answers } : {}),
+    ...(Object.keys(facts).length ? { facts } : {}),
   };
+}
+
+// ---- Facts for the price (ADR 0045) ----
+
+export type FactValue = string | number | boolean;
+
+/** A fact as GET /v1/price-facts gives it, as far as New policy needs it. */
+export interface PriceFactLike {
+  key: string;
+  type: 'integer' | 'boolean' | 'code' | 'date';
+  givenByChannel: boolean;
+  label?: string;
+  active?: boolean;
+  values?: { code: string; label?: string; labels: Record<string, string>; active: boolean }[];
+  min?: number;
+  max?: number;
+}
+
+/**
+ * The facts the product reads that the seller is asked for: the animal's
+ * while it is not registered (then they come from the register), the
+ * policy's fields, and the payment method while no customer is chosen (then
+ * it comes from the payer account). The payment interval and the channel
+ * come from the form, a campaign code from its own field.
+ */
+export function factsToAsk(read: PriceFactLike[], registered: { animal: boolean; holder: boolean }): PriceFactLike[] {
+  return read.filter(
+    (f) =>
+      f.givenByChannel &&
+      !f.key.startsWith('sale.') &&
+      f.key !== 'term.paymentInterval' &&
+      !(registered.animal && f.key.startsWith('animal.')) &&
+      !(registered.holder && f.key === 'holder.paymentMethod'),
+  );
+}
+
+/** A fact's value from the text typed: undefined when not given, null when not a value of its type. */
+export function factValueOf(f: PriceFactLike, text: string | undefined): FactValue | undefined | null {
+  const t = (text ?? '').trim();
+  if (!t) return undefined;
+  if (f.type === 'boolean') return t === 'true' ? true : t === 'false' ? false : null;
+  if (f.type === 'integer') {
+    if (!/^-?\d+$/.test(t)) return null;
+    const n = Number(t);
+    return (f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max) ? null : n;
+  }
+  return t;
+}
+
+/** The keys of asked facts whose text is not a value. */
+export const badFacts = (asked: PriceFactLike[], text: Record<string, string> = {}): string[] => asked.filter((f) => factValueOf(f, text[f.key]) === null).map((f) => f.key);
+
+/**
+ * The facts given for a price indication or an offer: those asked for and
+ * given, and the payment interval and the channel when the product reads
+ * them. An offer takes its payment interval as paymentInterval instead.
+ */
+export function givenFacts(f: IssueForm, asked: PriceFactLike[], read: string[], o: { interval?: boolean } = {}): Record<string, FactValue> {
+  const out: Record<string, FactValue> = {};
+  for (const fact of asked) {
+    const v = factValueOf(fact, f.facts?.[fact.key]);
+    if (v !== undefined && v !== null) out[fact.key] = v;
+  }
+  if ((o.interval ?? true) && read.includes('term.paymentInterval') && f.paymentInterval) out['term.paymentInterval'] = f.paymentInterval;
+  if (read.includes('sale.channel') && f.channel.trim()) out['sale.channel'] = f.channel.trim();
+  return out;
+}
+
+/** The fields given for `prefix` (policy.field. or animal.field.), by the field's code, for storing on the policy or the animal. */
+export function fieldsOf(facts: Record<string, FactValue>, prefix: 'policy.field.' | 'animal.field.'): Record<string, FactValue> {
+  return Object.fromEntries(Object.entries(facts).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]));
 }
 
 export interface SalesState {
@@ -69,6 +141,8 @@ export interface SalesState {
   animalSpecies?: string;
   /** The chosen animal is insured on the start date already (TECK-05). */
   insured?: boolean;
+  /** Facts for the price whose text is not a value (ADR 0045). */
+  badFacts?: string[];
 }
 
 /** What a step is missing before the next one, as message ids. */
@@ -82,6 +156,7 @@ export function stepProblems(step: Step, s: SalesState, today: string, now: stri
       else if (f.startDate > latestStart(p, today)) out.push('policy.startTooFar');
       if (p && !p.content.tariffSeries && toMinorUnits(f.premium, p.content.currency) === null) out.push('policy.needPremium');
       if (f.animalId && f.startDate < today) out.push('application.startInPast');
+      if (s.badFacts?.length) out.push('sales.badFact');
       return out;
     }
     case 'customer':
@@ -189,7 +264,7 @@ export function offerFormProblems(o: OfferForm, toCustomer: boolean): string[] {
  * chosen customer or for a name and email address, with the animal as told or
  * as registered. Nothing else is registered.
  */
-export function offerBody(f: IssueForm, p: ProductLike, x: Prospect, o: OfferForm, animal: { species: string; breed?: string; birthDate: string; name?: string } | null) {
+export function offerBody(f: IssueForm, p: ProductLike, x: Prospect, o: OfferForm, animal: { species: string; breed?: string; birthDate: string; name?: string } | null, facts: Record<string, FactValue> = {}) {
   const holder = f.policyholderPartyId.trim();
   const a = animal ?? { species: x.species, ...(x.breed ? { breed: x.breed } : {}), birthDate: x.birthDate, ...(o.animalName.trim() ? { name: o.animalName.trim() } : {}) };
   return {
@@ -202,6 +277,7 @@ export function offerBody(f: IssueForm, p: ProductLike, x: Prospect, o: OfferFor
     ...(f.lifeSum !== null ? { life: { sum: f.lifeSum } } : {}),
     ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
     ...(f.paymentInterval ? { paymentInterval: f.paymentInterval } : {}),
+    ...(Object.keys(facts).length ? { facts } : {}),
     recipient: holder ? { partyId: holder } : { name: o.name.trim(), email: o.email.trim(), ...(o.language ? { language: o.language } : {}) },
     requestedVia: o.requestedVia as RequestedVia,
   };

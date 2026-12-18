@@ -178,7 +178,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] Teckningsregler som serie och den rena funktionen `underwriting-core`
   - [x] Ansökan med godkännande (F3), förbehåll på termen och produktens `underwritingSeries`
   - [x] Kö och beslut för manuell prövning, återkallelse och utgång
-- [ ] Generell prissättning: faktorer och rabatter som regler (ADR 0045):
+- [x] Generell prissättning: faktorer och rabatter som regler (ADR 0045):
   - [x] P1: uppgiftskatalogen och egna fält på djur och policy (#230)
   - [x] P2: `tariff.v2` med faktorer som tabeller och villkor (#231)
   - [x] P3: `price-terms.v2` med rabatter som regler (#233)
@@ -186,7 +186,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] P5: generella formulär i back office
     - [x] Egna fält i back office och vad en produkt frågar efter (#236)
     - [x] Formulären för `tariff.v2` och `price-terms.v2` (#237)
-  - [ ] P6: exempeldata och demo
+  - [x] P6: exempeldata, och Ny försäkring frågar efter uppgifterna
 
 **Dokumentationen i back office på två språk** (ADR 0046, föreslagen)
 - [ ] D1: språket väljs i back office, `lint:docs` och `docs:stamp`

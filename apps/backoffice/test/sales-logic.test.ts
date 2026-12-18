@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyIssue, type ProductLike } from '../src/policy-form.ts';
-import { animalStepStart, emptyOfferForm, emptyProspect, firstOpen, stepAfter, stepBefore, fromOffer, offerBody, offerDifferences, offerFormProblems, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type OfferToTake, type SalesState } from '../src/sales-logic.ts';
+import { emptyIssue, issueBody, type ProductLike } from '../src/policy-form.ts';
+import { animalStepStart, badFacts, emptyOfferForm, factsToAsk, factValueOf, fieldsOf, givenFacts, type PriceFactLike, emptyProspect, firstOpen, stepAfter, stepBefore, fromOffer, offerBody, offerDifferences, offerFormProblems, priceChanged, prospectProblems, salesQuoteBody, stepProblems, stepsFor, type OfferToTake, type SalesState } from '../src/sales-logic.ts';
 
 const TODAY = '2026-12-10';
 const NOW = '2026-12-10T10:00';
@@ -157,4 +157,49 @@ test("taking out an offer fills in its choices, and the price holds unless the A
   assert.deepEqual(offerDifferences(offer, { ...form, campaignCode: 'spring' }, rex, 'city'), [], 'the code in any case');
   assert.deepEqual(offerDifferences(offer, { ...form, annualLimit: 3000000 }, { ...rex, birthDate: '2024-03-02' }, 'rural'), ['choices', 'animal', 'zone']);
   assert.deepEqual(offerDifferences(offer, { ...form, productVersion: 'SE-DOG@2' }, null, undefined), ['product-version']);
+});
+
+// ---- Facts for the price (ADR 0045) ----
+
+const READ: PriceFactLike[] = [
+  { key: 'animal.ageYears', type: 'integer', givenByChannel: false },
+  { key: 'animal.neutered', type: 'boolean', givenByChannel: true },
+  { key: 'animal.field.weight', type: 'integer', givenByChannel: true, label: 'Weight', min: 1, max: 120 },
+  { key: 'policy.field.service-dog', type: 'boolean', givenByChannel: true, label: 'Service dog' },
+  { key: 'holder.paymentMethod', type: 'code', givenByChannel: true },
+  { key: 'term.paymentInterval', type: 'code', givenByChannel: true },
+  { key: 'sale.campaignCode', type: 'code', givenByChannel: true },
+];
+
+test('the seller is asked for the facts the product reads that Petvold does not know', () => {
+  const keys = (r: { animal: boolean; holder: boolean }) => factsToAsk(READ, r).map((f) => f.key);
+  assert.deepEqual(keys({ animal: false, holder: false }), ['animal.neutered', 'animal.field.weight', 'policy.field.service-dog', 'holder.paymentMethod']);
+  // A registered animal's facts come from the register, a chosen customer's payment method from the payer account.
+  assert.deepEqual(keys({ animal: true, holder: true }), ['policy.field.service-dog']);
+});
+
+test('a fact as typed: not told, a value, or not a value of its type', () => {
+  const [, neutered, weight] = READ;
+  assert.equal(factValueOf(neutered!, ''), undefined);
+  assert.equal(factValueOf(neutered!, 'true'), true);
+  assert.equal(factValueOf(neutered!, 'false'), false);
+  assert.equal(factValueOf(weight!, ' 32 '), 32);
+  assert.equal(factValueOf(weight!, '0'), null);
+  assert.equal(factValueOf(weight!, '3,5'), null);
+  assert.deepEqual(badFacts(READ, { 'animal.field.weight': 'heavy', 'animal.neutered': 'true' }), ['animal.field.weight']);
+  assert.ok(stepProblems('price', state({ badFacts: ['animal.field.weight'] }), TODAY, NOW).includes('sales.badFact'));
+});
+
+test('the facts go with the price, the offer and the policy', () => {
+  const s = state();
+  const f = { ...s.form, channel: 'phone', facts: { 'animal.neutered': 'true', 'policy.field.service-dog': 'false', 'holder.paymentMethod': 'autogiro', 'animal.field.weight': '' } };
+  const asked = factsToAsk(READ, { animal: false, holder: false });
+  const facts = givenFacts(f, asked, READ.map((x) => x.key));
+  assert.deepEqual(facts, { 'animal.neutered': true, 'policy.field.service-dog': false, 'holder.paymentMethod': 'autogiro', 'term.paymentInterval': 'month' });
+  assert.deepEqual(salesQuoteBody(f, s.product!, s.prospect, [], facts).facts, facts);
+  // An offer takes its payment interval as paymentInterval.
+  assert.equal(givenFacts(f, asked, READ.map((x) => x.key), { interval: false })['term.paymentInterval'], undefined);
+  // The policy's fields are stored on the policy, by the field's code.
+  assert.deepEqual(issueBody({ ...f, acceptedAt: NOW }, s.product!, fieldsOf(facts, 'policy.field.')).fields, { 'service-dog': false });
+  assert.equal('fields' in issueBody({ ...f, acceptedAt: NOW }, s.product!), false);
 });

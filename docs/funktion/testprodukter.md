@@ -38,6 +38,11 @@ Strukturen följer hur svenska djurförsäkringar säljs i dag, enligt publika k
   - 10 % från det andra djuret i en grupp, och 15 % i en kull.
   - Kampanjkoden `PUPPY30` för hund och `KITTEN30` för katt ger 30 % det första året, bara för nya försäkringar.
   - Katt Enkel har ingen kampanj. Där är taket 15 %, annars 50 %.
+- **Från 2027-01-01** har Hund Extra och Katt Extra en version 2 av tariffen (`tariff.v2`) och prisvillkoren (`price-terms.v2`), som exempel på generell prissättning (ADR 0045):
+  - Samma faktorer och rabatter som version 1, omvandlade, så samma djur får samma pris.
+  - **Kastrerad:** faktorn 0,95 för hund och 0,90 för katt. Ett djur som inte är registrerat räknas som inte kastrerat om inte kanalen anger `animal.neutered`.
+  - **Fler försäkringar:** 5 % för en kund som har en annan aktiv försäkring, i samma exklusiva grupp som grupprabatterna, så bara den bästa gäller.
+  - **Autogiro:** 100 kr per år för en kund vars betalarkonto betalar med autogiro, eller när kanalen anger `holder.paymentMethod` för en kund som inte är känd.
 - **Teckningsregler:** från 28 dagar och utan övre åldersgräns. Tre frågor:
   - `previous-illness` besvaras med diagnoser. En hjärtsjukdom (`CAR-MITRAL`, `CAR-DCM`) avslås för hund. Hjärtsjukdom (`CAR-HCM`) eller kronisk njursjukdom (`URO-CKD`) avslås för katt. Annan sjukdom ger ett förbehåll.
   - `ongoing-symptoms` skickas till en person.
@@ -63,6 +68,15 @@ curl -s -X POST http://localhost:8787/v1/quotes -H 'authorization: Bearer dev-al
 
 **Grundpremien blir 5 360 kr:** 5 200 kr × 0,9 för ålder under 3 år × 1,15 för labrador i grupp B × 0,83 för `f3600-v25` × 1,2 för postnummer 411. Med `PUPPY30` blir det 3 752 kr det första året.
 
+Från 2027 frågar Hund Extra efter kastrering och betalsätt (`GET /v1/price-facts?productVersion=SE-HUND-EXTRA@2026.1&startDate=2027-01-01`). En kastrerad tvååring som betalar med autogiro:
+
+```
+curl -s -X POST http://localhost:8787/v1/quotes -H 'authorization: Bearer dev-all' -H 'content-type: application/json' -H 'idempotency-key: quote-example-2' \
+  -d '{"market":"SE","productVersion":"SE-HUND-EXTRA@2026.1","startDate":"2027-01-01","animal":{"species":"dog","breed":"dog-labrador-retriever","birthDate":"2024-03-01"},"postalCode":"41120","vetCare":{"annualLimit":6000000,"deductible":"f2700-v15"},"facts":{"animal.neutered":true,"holder.paymentMethod":"autogiro"}}'
+```
+
+**Priset blir 6 035 kr:** 5 200 kr × 0,9 × 1,15 × 1,0 för `f2700-v15` × 0,95 för kastrerad × 1,2, avrundat till 6 135 kr, och 100 kr mindre för autogiro. Utan `facts` blir det 6 458 kr, samma som med version 1.
+
 **En ansökan** (`POST /v1/applications`) behöver:
 - en part och ett djur
 - svar på alla tre frågorna
@@ -72,7 +86,7 @@ Svaret nej på alla frågor ger `accepted` och en policy. Ja på `ongoing-sympto
 
 ## Lägga till dem i en installation med data
 
-Seeden lägger bara till det som saknas och ändrar aldrig något som finns. Produkterna går genom granskningen som alla andra, så en serie som inte täcker en produkt stoppar den.
+Seeden lägger bara till det som saknas och ändrar aldrig något som finns. En senare version av en serie, som version 2 av Extra-serierna, läggs till bara när serien har versionen före, så en serie som bolaget själv har ändrat lämnas orörd. Produkterna går genom granskningen som alla andra, så en serie som inte täcker en produkt stoppar den.
 
 ```
 npm run catalog:seed            # visar vad som saknas

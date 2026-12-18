@@ -46,6 +46,8 @@ export interface IssueForm {
   documents: string[];
   /** The offer it is taken out from (ADR 0047). Empty: none. */
   offerId: string;
+  /** Facts for the price the seller gives, as typed, by fact key (ADR 0045). */
+  facts?: Record<string, string>;
 }
 
 export const CHANNELS = ['phone', 'paper', 'web', 'app'] as const;
@@ -150,7 +152,7 @@ export function issueProblems(f: IssueForm, p: ProductLike | null, today: string
 }
 
 /** The body for POST /v1/policies. `acceptedAt` from datetime-local is read in the browser's time zone. */
-export function issueBody(f: IssueForm, p: ProductLike) {
+export function issueBody(f: IssueForm, p: ProductLike, fields: Record<string, string | number | boolean> = {}) {
   const docs = (p.content.documents ?? []).filter((d) => f.documents.includes(`${d.type}:${d.language}`));
   const premium = p.content.tariffSeries ? null : toMinorUnits(f.premium, p.content.currency);
   return {
@@ -165,6 +167,7 @@ export function issueBody(f: IssueForm, p: ProductLike) {
     ...(f.campaignCode.trim() ? { campaignCode: f.campaignCode.trim().toUpperCase() } : {}),
     ...(f.paymentInterval ? { paymentInterval: f.paymentInterval as 'year' | 'half-year' | 'quarter' | 'month' } : {}),
     ...(f.offerId ? { offerId: f.offerId } : {}),
+    ...(Object.keys(fields).length ? { fields } : {}),
     acceptance: {
       channel: f.channel.trim(),
       ...(f.reference.trim() ? { reference: f.reference.trim() } : {}),
@@ -291,8 +294,8 @@ export function answersBody(answers: AnswerForm[]) {
 }
 
 /** The body for POST /v1/applications: the same as issuing, with the answers. */
-export function applicationBody(f: IssueForm, p: ProductLike, answers: AnswerForm[]) {
-  return { ...issueBody(f, p), answers: answersBody(answers) };
+export function applicationBody(f: IssueForm, p: ProductLike, answers: AnswerForm[], fields: Record<string, string | number | boolean> = {}) {
+  return { ...issueBody(f, p, fields), answers: answersBody(answers) };
 }
 
 /**

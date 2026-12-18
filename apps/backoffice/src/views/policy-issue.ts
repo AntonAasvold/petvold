@@ -50,7 +50,11 @@ import { labelOf, loadReferences, type References } from '../reference.ts';
 import { navigate } from '../router.ts';
 import {
   REQUESTED_VIA,
+  badFacts,
   emptyOfferForm,
+  factsToAsk,
+  fieldsOf,
+  givenFacts,
   emptyProspect,
   firstOpen,
   fromOffer,
@@ -65,8 +69,10 @@ import {
   stepBefore,
   stepProblems,
   stepsFor,
+  type FactValue,
   type OfferForm,
   type OfferToTake,
+  type PriceFactLike,
   type Prospect,
   type SalesState,
   type Step,
@@ -110,6 +116,8 @@ export class PolicyIssue extends LitElement {
   /** The products compared, or null before the prices are shown. */
   @state() private compared: Compared[] | null = null;
   @state() private quote: Quote | null = null;
+  /** The facts the chosen product's tariff and price terms read on the start date (ADR 0045), and for which. */
+  @state() private read: { for: string; facts: PriceFactLike[] } = { for: '', facts: [] };
   /** The yearly premium the customer heard in the first step. */
   @state() private indication: number | null = null;
 
@@ -118,7 +126,7 @@ export class PolicyIssue extends LitElement {
   @state() private found: PartyRecord[] | null = null;
   @state() private newParty: { form: PartyForm; identifier: IdentifierForm } | null = null;
 
-  @state() private animal: { id: string; name: string; species: string; breed?: string; birthDate: string } | null = null;
+  @state() private animal: { id: string; name: string; species: string; breed?: string; birthDate: string; sex?: string; neutered?: boolean; fields?: Record<string, FactValue> } | null = null;
   @state() private holderAnimals: { id: string; name: string; species: string; birthDate: string }[] = [];
   @state() private animalPolicies: AnimalPolicy[] = [];
   @state() private newAnimal: AnimalForm | null = null;
@@ -360,7 +368,26 @@ export class PolicyIssue extends LitElement {
       ...(this.animal ? { birthDate: this.animal.birthDate, animalSpecies: this.animal.species } : {}),
       holderBlocked: !!this.holder && partyStatus(this.holder, today()) !== 'active',
       insured,
+      badFacts: badFacts(this.asked(), this.form.facts),
     };
+  }
+
+  /** The facts the seller is asked for, for the chosen product. */
+  private asked(): PriceFactLike[] {
+    return factsToAsk(this.read.facts, { animal: !!this.form.animalId, holder: !!this.form.policyholderPartyId });
+  }
+
+  /** The facts given for the price, as the API takes them. */
+  private factsGiven(o: { interval?: boolean } = {}): Record<string, FactValue> {
+    return givenFacts(this.form, this.asked(), this.read.facts.map((f) => f.key), o);
+  }
+
+  /** What the chosen product reads on the start date; loaded again when either changes. */
+  private async loadRead(p: { id: string }) {
+    const key = `${p.id}|${this.form.startDate}`;
+    if (this.read.for === key) return;
+    const { data } = await this.api.GET('/v1/price-facts', { params: { query: { productVersion: p.id, startDate: this.form.startDate } } });
+    this.read = { for: key, facts: (data?.items ?? []) as PriceFactLike[] };
   }
 
   private steps(): Step[] {
@@ -390,7 +417,7 @@ export class PolicyIssue extends LitElement {
       this.products.map(async (product): Promise<Compared> => {
         const p = product as unknown as ProductLike;
         if (!p.content.tariffSeries) return { product };
-        const { data: quote, error } = await this.api.POST('/v1/quotes', { body: salesQuoteBody(withProductDefaults(this.form, p), p, this.prospect) as never });
+        const { data: quote, error } = await this.api.POST('/v1/quotes', { body: salesQuoteBody(withProductDefaults(this.form, p), p, this.prospect, [], this.factsGiven()) as never });
         return quote ? { product, quote } : { product, problem: (error as { title?: string } | undefined)?.title ?? msg('Something went wrong.', { id: 'common.error' }) };
       }),
     );
@@ -412,10 +439,11 @@ export class PolicyIssue extends LitElement {
     this.quote = null;
     if (!p || !p.content.tariffSeries) return;
     if (!this.form.animalId && prospectProblems(this.prospect, this.form.startDate, today()).length) return;
+    await this.loadRead(p);
     // The answers go with the quote once all are given; a part of them is refused.
     const answered = needsApplication(p) && this.answers.length && !answerProblems(this.answers).length ? answersBody(this.answers) : [];
     const asked = ++this.quoting;
-    const { data, error } = await this.api.POST('/v1/quotes', { body: salesQuoteBody(this.form, p, this.prospect, answered) as never });
+    const { data, error } = await this.api.POST('/v1/quotes', { body: salesQuoteBody(this.form, p, this.prospect, answered, this.factsGiven()) as never });
     // Only the latest request counts: an earlier answer may come back later.
     if (asked !== this.quoting) return;
     if (data) {
@@ -439,7 +467,16 @@ export class PolicyIssue extends LitElement {
   private async chooseAnimal(animalId: string) {
     const { data } = await this.api.GET('/v1/animals/{animalId}', { params: { path: { animalId } } });
     if (!data) return;
-    this.animal = { id: data.id, name: data.name, species: data.species, ...(data.breed ? { breed: data.breed } : {}), birthDate: data.birthDate };
+    this.animal = {
+      id: data.id,
+      name: data.name,
+      species: data.species,
+      ...(data.breed ? { breed: data.breed } : {}),
+      birthDate: data.birthDate,
+      ...(data.sex ? { sex: data.sex } : {}),
+      neutered: data.neutered,
+      ...(data.fields ? { fields: data.fields } : {}),
+    };
     this.newAnimal = null;
     this.prospect = { ...this.prospect, species: data.species, breed: data.breed ?? '', birthDate: data.birthDate };
     this.form = { ...this.form, animalId: data.id, market: data.market };
@@ -725,6 +762,7 @@ export class PolicyIssue extends LitElement {
             : nothing}
           <wa-input label=${msg('Campaign code (optional)', { id: 'policy.campaign' })} .value=${f.campaignCode} @change=${(e: Event) => this.set({ campaignCode: value(e) })}></wa-input>
         </div>
+        ${this.factInputs()}
         ${p.content.tariffSeries
           ? nothing
           : html`<p>${msg('This product has no tariff: give the premium for a term.', { id: 'policy.manualPremium' })}</p>
@@ -735,6 +773,76 @@ export class PolicyIssue extends LitElement {
         ${f.startDate > latestStart(p, today()) ? html`<p class="pv-note">${problemLabel('policy.startTooFar')}</p>` : nothing}
       </div>
     </section>`;
+  }
+
+  /**
+   * The facts the product's price reads that the seller gives (ADR 0045):
+   * empty is not told, and the price is then as for an unknown value.
+   */
+  private factInputs() {
+    const asked = this.asked();
+    if (!asked.length) return nothing;
+    const text = this.form.facts ?? {};
+    const bad = badFacts(asked, text);
+    const set = (key: string, v: string) => this.set({ facts: { ...text, [key]: v } });
+    const value = (e: Event) => (e.target as HTMLInputElement).value;
+    const lang = getLocale();
+    const input = (f: PriceFactLike) => {
+      const v = text[f.key] ?? '';
+      const options = this.factOptions(f, lang);
+      const label = this.factLabel(f);
+      const hint = f.key === 'holder.paymentMethod' ? msg('Comes from the payer account once the customer is chosen.', { id: 'sales.paymentMethodHint' }) : '';
+      if (!options) {
+        return html`<wa-input
+          label=${label}
+          hint=${hint}
+          inputmode=${f.type === 'integer' ? 'numeric' : 'text'}
+          .value=${v}
+          aria-invalid=${bad.includes(f.key) ? 'true' : 'false'}
+          @change=${(e: Event) => set(f.key, value(e))}
+        ></wa-input>`;
+      }
+      return html`<wa-select label=${label} hint=${hint} value=${v} with-clear @change=${(e: Event) => set(f.key, value(e))}>
+        ${options.map((o) => html`<wa-option value=${o.code}>${o.label}</wa-option>`)}
+      </wa-select>`;
+    };
+    return html`<fieldset>
+      <legend>${msg('The price depends on', { id: 'sales.factsTitle' })}</legend>
+      <p class="pv-note">${msg('What is not told is priced as unknown.', { id: 'sales.factsNote' })}</p>
+      <div class="row">${asked.map(input)}</div>
+    </fieldset>`;
+  }
+
+  private factLabel(f: PriceFactLike): string {
+    switch (f.key) {
+      case 'animal.neutered':
+        return msg('Neutered', { id: 'animal.neutered' });
+      case 'animal.sex':
+        return msg('Sex', { id: 'animal.sex' });
+      case 'holder.paymentMethod':
+        return msg('Payment method', { id: 'sales.paymentMethod' });
+      default:
+        return f.label ?? f.key;
+    }
+  }
+
+  /** The choices for a fact, or null for one typed. */
+  private factOptions(f: PriceFactLike, lang: string): { code: string; label: string }[] | null {
+    if (f.type === 'boolean') {
+      return [
+        { code: 'true', label: msg('Yes', { id: 'common.yes' }) },
+        { code: 'false', label: msg('No', { id: 'common.no' }) },
+      ];
+    }
+    if (f.key === 'animal.sex') return (this.refs?.sexes ?? []).map((x) => ({ code: x.code, label: x.label }));
+    if (f.key === 'holder.paymentMethod') {
+      return [
+        { code: 'invoice', label: msg('Invoice', { id: 'money.invoice' }) },
+        { code: 'autogiro', label: msg('Autogiro', { id: 'account.autogiro' }) },
+      ];
+    }
+    if (f.values) return f.values.filter((x) => x.active).map((x) => ({ code: x.code, label: x.label ?? x.labels[lang] ?? x.labels.en ?? x.code }));
+    return null;
   }
 
   /** The price as it stands, beside every step. */
@@ -923,7 +1031,16 @@ export class PolicyIssue extends LitElement {
 
   private startAnimal() {
     const x = this.prospect;
-    this.newAnimal = { ...emptyAnimal(today(), this.form.policyholderPartyId, this.form.market), species: x.species, breed: x.breed, birthDate: x.birthDate };
+    // What the seller was told for the price (ADR 0045) is filled in too.
+    const told = this.form.facts ?? {};
+    this.newAnimal = {
+      ...emptyAnimal(today(), this.form.policyholderPartyId, this.form.market),
+      species: x.species,
+      breed: x.breed,
+      birthDate: x.birthDate,
+      ...(told['animal.sex'] ? { sex: told['animal.sex'] } : {}),
+      ...(told['animal.neutered'] ? { neutered: told['animal.neutered'] === 'true' } : {}),
+    };
   }
 
   private newAnimalForm() {
@@ -951,6 +1068,12 @@ export class PolicyIssue extends LitElement {
     </section>`;
   }
 
+  /** The animal's price fields told for the price, stored with the animal it is registered as (ADR 0045). */
+  private animalFieldsTold(): { fields?: Record<string, FactValue> } {
+    const fields = fieldsOf(this.factsGiven(), 'animal.field.');
+    return Object.keys(fields).length ? { fields } : {};
+  }
+
   private async registerAnimal() {
     // Species, breed and birth date as the price step has them now: the form does not ask for them again.
     const x = this.prospect;
@@ -961,7 +1084,7 @@ export class PolicyIssue extends LitElement {
     let created: { id: string } | undefined;
     const { ok, notice } = await act(
       async () => {
-        const r = await this.api.POST('/v1/animals', { params: { header: { 'Idempotency-Key': this.keys.for('animal') } }, body: registerAnimalBody(a) as never });
+        const r = await this.api.POST('/v1/animals', { params: { header: { 'Idempotency-Key': this.keys.for('animal') } }, body: { ...registerAnimalBody(a), ...this.animalFieldsTold() } as never });
         created = r.data;
         return r;
       },
@@ -1052,7 +1175,7 @@ export class PolicyIssue extends LitElement {
         <div class="choices" role="radiogroup" aria-labelledby="payment">
           ${intervals.map(
             (i) => html`<label class="pv-choice">
-              <input type="radio" name="interval" .checked=${this.form.paymentInterval === i} @change=${() => this.set({ paymentInterval: i }, false)} />
+              <input type="radio" name="interval" .checked=${this.form.paymentInterval === i} @change=${() => this.set({ paymentInterval: i }, this.read.facts.some((x) => x.key === 'term.paymentInterval'))} />
               <span class="pv-choice__title">${paymentIntervalLabel(i)}</span>
             </label>`,
           )}
@@ -1205,6 +1328,22 @@ export class PolicyIssue extends LitElement {
     </div>`;
   }
 
+  /**
+   * The facts for an offer: as for the price, and for a registered animal its
+   * facts from the register, since the offer holds the animal as told.
+   */
+  private offerFacts(): Record<string, FactValue> {
+    const out = this.factsGiven({ interval: false });
+    const a = this.animal;
+    const read = new Set(this.read.facts.map((f) => f.key));
+    if (a) {
+      if (a.sex && read.has('animal.sex')) out['animal.sex'] = a.sex;
+      if (a.neutered !== undefined && read.has('animal.neutered')) out['animal.neutered'] = a.neutered;
+      for (const [k, v] of Object.entries(a.fields ?? {})) if (read.has(`animal.field.${k}`)) out[`animal.field.${k}`] = v;
+    }
+    return out;
+  }
+
   private async sendOffer() {
     const p = this.product();
     const o = this.offering!;
@@ -1216,7 +1355,7 @@ export class PolicyIssue extends LitElement {
       async () => {
         const r = await this.api.POST('/v1/offers', {
           params: { header: { 'Idempotency-Key': this.keys.for('offer') } },
-          body: offerBody(this.form, p, this.prospect, o, this.animal) as never,
+          body: offerBody(this.form, p, this.prospect, o, this.animal, this.offerFacts()) as never,
         });
         created = r.data as (Offer & { pdfProblem?: string }) | undefined;
         return r;
@@ -1277,8 +1416,8 @@ export class PolicyIssue extends LitElement {
       async () => {
         const params = { params: { header: { 'Idempotency-Key': this.keys.for('issue') } } };
         const r = application
-          ? await this.api.POST('/v1/applications', { ...params, body: applicationBody(this.form, p, this.answers) as never })
-          : await this.api.POST('/v1/policies', { ...params, body: issueBody(this.form, p) as never });
+          ? await this.api.POST('/v1/applications', { ...params, body: applicationBody(this.form, p, this.answers, fieldsOf(this.factsGiven(), 'policy.field.')) as never })
+          : await this.api.POST('/v1/policies', { ...params, body: issueBody(this.form, p, fieldsOf(this.factsGiven(), 'policy.field.')) as never });
         created = r.data;
         return r;
       },

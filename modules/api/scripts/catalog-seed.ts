@@ -1,5 +1,5 @@
 /**
- * Adds the installation's rule series, reference data and products that an
+ * Adds the installation's rule series and their later versions, reference data and products that an
  * existing installation lacks, e.g. the test products (docs/funktion/testprodukter.md)
  * in a demo that already has its data. Never changes or removes anything that
  * is there: a series or product version that exists is left as it is.
@@ -10,7 +10,7 @@
  * Usage: npm run catalog:seed [-- --apply]   (the databases as for server.ts)
  */
 import { compose, databasesFromEnv, documentsFromEnv, webhooksFromEnv } from '../src/composition.ts';
-import { seedInstallation } from '../src/seed.ts';
+import { seedInstallation, type SeedRuleSet } from '../src/seed.ts';
 import ruleSetSeed from '../seed/rule-sets.json' with { type: 'json' };
 import productSeed from '@petvold/catalog/seed/products.json' with { type: 'json' };
 
@@ -20,7 +20,12 @@ const inst = await compose({ databases: databasesFromEnv(process.env), engineVer
 try {
   await inst.ping();
   const missing: string[] = [];
-  for (const r of ruleSetSeed as { series: string }[]) if ((await inst.stores.rules.list(r.series)).length === 0) missing.push(`  + rule series ${r.series}`);
+  for (const r of ruleSetSeed as SeedRuleSet[]) {
+    const versions = await inst.stores.rules.list(r.series);
+    const version = r.version ?? 1;
+    // As the seed: a later version only after the one before it.
+    if (versions.length === version - 1 && !versions.some((v) => v.version >= version)) missing.push(`  + rule series ${r.series}@${version}`);
+  }
   for (const p of productSeed as { product: string; version: string }[]) if (!(await inst.stores.products.get(p.product, p.version))) missing.push(`  + product ${p.product}@${p.version}`);
   if (!missing.length) {
     console.log('OK – the installation has every seeded rule series and product');

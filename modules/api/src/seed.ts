@@ -118,8 +118,9 @@ export async function seedInstallation(inst: Installation, clock: { now(): strin
   await publishSeries(stores.rules, 'SE-HUND-TERMS', PRICE_TERMS, 'price-terms.v1', now);
   await publishSeries(stores.rules, 'SE-HUND-UW', underwritingSeed, 'underwriting.v1', now);
   // The products for testing a sales flow end to end (docs/funktion/testprodukter.md).
-  for (const r of ruleSetSeed as { series: string; calculationModel: string; content: unknown }[]) {
-    await publishSeries(stores.rules, r.series, r.content, r.calculationModel, now);
+  // A later version (ADR 0045 P6: tariff.v2 and price-terms.v2 from 2027) comes after the first.
+  for (const r of ruleSetSeed as SeedRuleSet[]) {
+    await publishSeries(stores.rules, r.series, r.content, r.calculationModel, now, r.version, r.effectiveFrom);
   }
 
   // Reference data: parents come first in the file.
@@ -342,9 +343,24 @@ async function seedApplications(inst: Installation, now: string, by: string): Pr
   await apply('ani_sixten', [no('previous-illness'), no('ongoing-symptoms'), no('lameness')]);
 }
 
-async function publishSeries(store: RuleSetStore, series: string, content: unknown, calculationModel: string, now: string): Promise<void> {
-  if ((await store.list(series)).length > 0) return;
-  const base = { series, version: 1, content: content as never, calculationModel, effectiveFrom: '2026-01-01' };
+/** A rule series version in seed/rule-sets.json: version 1 from 2026-01-01 unless it says otherwise. */
+export interface SeedRuleSet {
+  series: string;
+  version?: number;
+  effectiveFrom?: string;
+  calculationModel: string;
+  content: unknown;
+}
+
+/**
+ * Publishes a version of a series unless the series has it. Version 1 only
+ * into an empty series, a later one only after the one before it, so a
+ * series begun otherwise is left as it is.
+ */
+async function publishSeries(store: RuleSetStore, series: string, content: unknown, calculationModel: string, now: string, version = 1, effectiveFrom = '2026-01-01'): Promise<void> {
+  const versions = await store.list(series);
+  if (versions.length !== version - 1 || versions.some((v) => v.version >= version)) return;
+  const base = { series, version, content: content as never, calculationModel, effectiveFrom };
   const v: RuleSetVersion = {
     ...base,
     status: 'published',

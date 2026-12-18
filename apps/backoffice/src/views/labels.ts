@@ -297,6 +297,8 @@ function problemText(id: string): string {
       return msg('A claim cannot duplicate itself.', { id: 'close.notItself' });
     case 'decide.needReason':
       return msg('Write a reason.', { id: 'decide.needReason' });
+    case 'sales.badFact':
+      return msg('A fact for the price is not a valid value.', { id: 'sales.badFact' });
     case 'sales.needCustomer':
       return msg('Find the customer or register them.', { id: 'sales.needCustomer' });
     case 'sales.holderBlocked':

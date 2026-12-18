@@ -45,6 +45,7 @@ Senaste först.
 | --- | --- | --- |
 | 2026-12-17 | [Generell prissättning, P5 del 1: egna fält i back office och vad en produkt frågar efter](2026-12-17-prissattning-p5a.md) | #236 |
 | 2026-12-17 | [Generell prissättning, P5 del 2: formulären för tariff.v2 och price-terms.v2](2026-12-17-prissattning-p5b.md) | #237 |
+| 2026-12-17 | [Generell prissättning, P6: exempeldata och Ny försäkring frågar efter uppgifterna](2026-12-17-prissattning-p6.md) | #238 |
 | 2026-12-17 | [Generell prissättning, P4: uppgifterna samlas genom portar och sparas med priset](2026-12-17-prissattning-p4.md) | #235 |
 | 2026-12-17 | [Funktionslistan för det som inte är beslutat](2026-12-17-funktionslista.md) | #234 |
 | 2026-12-15 | [Generell prissättning, P3: `price-terms.v2` med rabatter som regler](2026-12-15-prissattning-p3.md) | #233 |
