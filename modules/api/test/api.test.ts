@@ -671,7 +671,7 @@ test('role changes: one waits at a time, own roles 403, an invalid set 422, a re
 
 // Rule sets (ADR 0021) -------------------------------------------------------------------
 
-test('a tariff is a rule set series with a tariff model; it cannot be simulated against claims (ADR 0030)', async () => {
+test('a tariff is a rule set series with a tariff model; it is simulated against stored prices, not claims (ADR 0030)', async () => {
   const { call } = setup();
   const base = '/v1/rule-sets/SE-HUND-TARIFF/versions';
   const draft = { content: TARIFF, calculationModel: 'tariff.v1', effectiveFrom: '2026-01-01' };
@@ -684,7 +684,10 @@ test('a tariff is a rule set series with a tariff model; it cannot be simulated 
   assert.equal(published.status, 200);
   assertSchema('RuleSetVersion', await published.json());
   const sim = await call('POST', `${base}/1/simulations`, { token: 'author', key: 'key-00000785', body: { from: '2026-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' } });
-  assert.equal(sim.status, 422);
+  assert.equal(sim.status, 200);
+  const r = (await sim.json()) as any;
+  assertSchema('PriceSimulationResult', r);
+  assert.deepEqual([r.kind, r.prices], ['prices', 0], 'no policy is priced by it');
 });
 
 test('a tariff.v1 and price-terms.v1 are offered as the equivalent v2, which a new draft can be (ADR 0045)', async () => {

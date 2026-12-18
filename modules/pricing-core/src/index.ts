@@ -582,3 +582,4 @@ export * from './conditions.ts';
 export * from './tariff-v2.ts';
 export * from './price-terms-v2.ts';
 export * from './priced-facts.ts';
+export * from './simulate.ts';

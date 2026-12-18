@@ -36,6 +36,7 @@ import {
   type PriceResult,
   type PriceTermsContent,
   type PriceTermsV2Content,
+  type StoredPrice,
   type TariffContent,
   type TariffRef,
   type TariffV2Content,
@@ -719,6 +720,11 @@ export interface PolicyStore {
    * version follows: the ones that are up for renewal.
    */
   endingBetween(from: ISODate, to: ISODate): Promise<string[]>;
+  /**
+   * The policies with a current version valid from a day in [from, to): a term
+   * or a change of a term that starts then. For simulating prices (ADR 0018).
+   */
+  startingBetween(from: ISODate, to: ISODate): Promise<string[]>;
   /** Events not yet published, oldest first. */
   pendingEvents(limit: number): Promise<PolicyEvent[]>;
   markPublished(ids: string[], at: Timestamp): Promise<void>;
@@ -1172,6 +1178,37 @@ export class PolicyService implements PolicyPort {
     const p = await this.d.store.get(id);
     if (!p) throw new PolicyError('not_found', `Policy ${id} does not exist`);
     return p;
+  }
+
+  /**
+   * The prices stored on terms and changes of terms that start in [from, to),
+   * with the policy's market, for simulating a tariff or price terms version
+   * (ADR 0018). Only prices worked out by a tariff; a manual price is marked.
+   */
+  async pricesForSimulation(from: ISODate, to: ISODate): Promise<(StoredPrice & { market: string })[]> {
+    if (!DATE.test(from) || !DATE.test(to) || from >= to) throw new PolicyError('validation', 'The period must start a day before it ends: from before to');
+    const out: (StoredPrice & { market: string })[] = [];
+    for (const id of await this.d.store.startingBetween(from, to)) {
+      const p = await this.get(id);
+      const add = (termNo: number, day: ISODate, pricing: TermPricing | undefined, changeNo?: number) => {
+        if (!pricing || day < from || day >= to) return;
+        out.push({
+          market: p.market,
+          policyId: p.id,
+          termNo,
+          ...(changeNo !== undefined ? { changeNo } : {}),
+          from: day,
+          input: pricing.input,
+          result: pricing.result,
+          ...(pricing.override ? { manual: true } : {}),
+        });
+      };
+      for (const t of p.terms) {
+        add(t.termNo, t.startDate, t.pricing);
+        for (const c of t.changes ?? []) add(t.termNo, c.from, c.pricing, c.changeNo);
+      }
+    }
+    return out;
   }
 
   async history(id: string): Promise<{ versions: PolicyVersion[]; transactions: PolicyTransaction[] }> {
@@ -3384,6 +3421,10 @@ export class InMemoryPolicyStore implements PolicyStore {
 
   async findByPolicyholder(partyId: string) {
     return [...new Set(this.versions.filter((v) => !v.sysTo && v.policyholderPartyId === partyId).map((v) => v.policyId))].sort();
+  }
+
+  async startingBetween(from: ISODate, to: ISODate) {
+    return [...new Set(this.versions.filter((v) => !v.sysTo && from <= v.validFrom && v.validFrom < to).map((v) => v.policyId))].sort();
   }
 
   async endingBetween(from: ISODate, to: ISODate) {

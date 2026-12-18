@@ -1037,18 +1037,28 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Simulate a rule set version against stored decisions
+         * Simulate a rule set version against stored decisions or prices
          * @description Requires the permission `rules:simulate`.
          *
-         *     Runs the version's rules (a draft or any other version) against the
-         *     stored evidence of decisions made in [`from`, `to`): each claim's
-         *     latest decision, from the same series, within the caller's scope
-         *     (ADR 0018). Shows how many decisions would change, moves between
-         *     automatic and manual handling, and payouts per currency. Nothing is
-         *     stored or booked, so no `Idempotency-Key` is needed. Each decision is
-         *     simulated on its own; knock-on effects between claims, such as
-         *     deductible periods, are not simulated. A tariff version answers `422`
-         *     until prices are stored with policies (ADR 0030).
+         *     Claims rules (`kind: claims`): runs the version's rules (a draft or
+         *     any other version) against the stored evidence of decisions made in
+         *     [`from`, `to`): each claim's latest decision, from the same series,
+         *     within the caller's scope (ADR 0018). Shows how many decisions would
+         *     change, moves between automatic and manual handling, and payouts per
+         *     currency. Each decision is simulated on its own; knock-on effects
+         *     between claims, such as deductible periods, are not simulated.
+         *
+         *     A tariff or price terms (`kind: prices`): prices the stored inputs of
+         *     terms and changes of terms that start on a day in [`from`, `to`) again,
+         *     with the version in place of the one of the same kind each price had;
+         *     the other kind stays at the version the price had (ADR 0030). Only
+         *     policies within the caller's scope. A fact the stored price did not
+         *     read was not kept (ADR 0045), so the version sees it as unknown. A
+         *     manual price is marked: the premium charged would stay. A price the
+         *     version cannot work out is counted in `failed` with its reason.
+         *
+         *     Nothing is stored, booked or charged, so no `Idempotency-Key` is
+         *     needed. Underwriting rules answer `422`.
          */
         post: operations["simulateRuleSet"];
         delete?: never;
@@ -5534,6 +5544,11 @@ export interface components {
             rulesVersion?: string;
         };
         SimulationResult: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "claims";
             rulesVersion: string;
             calculationModel: string;
             /** @description Decisions simulated. */
@@ -5561,6 +5576,54 @@ export interface components {
                 simulated: components["schemas"]["SimulatedOutcome"];
                 payoutDelta: components["schemas"]["Money"];
                 changed: boolean;
+            }[];
+        };
+        PriceSimulationResult: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "prices";
+            /** @description The version tried */
+            rulesVersion: string;
+            calculationModel: string;
+            /** @description Stored prices of the series tried. */
+            prices: number;
+            /** @description Prices whose yearly or term premium would change. */
+            changed: number;
+            /** @description Prices the version could not work out, e.g. a limit it has no base premium for. */
+            failed: number;
+            /** @description Yearly premiums per currency, of the prices that could be worked out. Never added across currencies. */
+            totals: {
+                currency: components["schemas"]["Currency"];
+                prices: number;
+                storedAnnual: components["schemas"]["NonNegativeMoney"];
+                simulatedAnnual: components["schemas"]["NonNegativeMoney"];
+            }[];
+            /** @description The prices that fail, then those that change. */
+            items: {
+                policyId: string;
+                termNo: number;
+                /** @description A change of the term; omitted: the term's own price. */
+                changeNo?: number;
+                from: components["schemas"]["Date"];
+                currency: components["schemas"]["Currency"];
+                stored: {
+                    /** @description The version of the same kind the price had, as SERIES@VERSION. */
+                    version: string;
+                    annualPremium: components["schemas"]["NonNegativeMoney"];
+                    termPremium: components["schemas"]["NonNegativeMoney"];
+                };
+                /** @description Omitted when the version could not work the price out. */
+                simulated?: {
+                    annualPremium: components["schemas"]["NonNegativeMoney"];
+                    termPremium: components["schemas"]["NonNegativeMoney"];
+                };
+                /** @description Why the version could not work the price out. */
+                problem?: string;
+                annualDelta: components["schemas"]["Money"];
+                /** @description The premium charged was set by hand and would stay. */
+                manual: boolean;
             }[];
         };
         ReferenceItem: {
@@ -10062,7 +10125,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SimulationResult"];
+                    "application/json": components["schemas"]["SimulationResult"] | components["schemas"]["PriceSimulationResult"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

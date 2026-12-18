@@ -219,6 +219,9 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
       assert.deepEqual((await store.transactions('pol_t1')).at(-1), tx);
       assert.deepEqual(await store.endingBetween('2027-11-01', '2027-12-31'), []);
       assert.deepEqual(await store.endingBetween('2028-11-01', '2028-12-31'), ['pol_t1']);
+      assert.deepEqual(await store.startingBetween('2027-12-01', '2027-12-02'), ['pol_t1'], 'the renewed term starts then');
+      assert.deepEqual(await store.startingBetween('2027-12-02', '2028-12-01'), []);
+      assert.deepEqual(await store.startingBetween('2027-11-01', '2027-12-01'), [], 'to is exclusive');
     });
 
     it('proposals are stored once per source event, and decided once, with or without a change', async (store) => {

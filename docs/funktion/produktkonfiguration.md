@@ -139,6 +139,31 @@ Produktens skaderegler (tabellen ovan) är en **regelserie**, till exempel `SE-H
 
 Varje beslut simuleras för sig, med den självriskperiod och det förbrukade belopp det hade. Följdeffekter mellan skador, till exempel att en ändrad självriskperiod påverkar nästa skada, simuleras inte. Ett beslut som avvek från förslaget behåller sitt utfall.
 
+Svaret för skaderegler har `kind: "claims"`. **En tariff eller prisvillkor** simuleras i stället mot sparade priser, se [Pris](pris.md#simulering-mot-sparade-priser). Svaret har då `kind: "prices"`:
+
+| Fält | Betyder |
+| --- | --- |
+| `prices` | Hur många sparade priser från serien som räknades om |
+| `changed` | Hur många som hade fått en annan premie per år eller för termen |
+| `failed` | Hur många som versionen inte kunde räkna ut |
+| `totals` | Årspremierna före och efter per valuta, för de priser som gick att räkna ut |
+| `items` | Priserna som inte gick att räkna ut och de som ändras (högst 200) |
+
+```
+POST /v1/rule-sets/SE-HUND-EXTRA-TARIFF/versions/3/simulations
+{ "from": "2026-12-01T00:00:00Z", "to": "2027-01-01T00:00:00Z" }
+
+{ "kind": "prices", "rulesVersion": "SE-HUND-EXTRA-TARIFF@3", "calculationModel": "tariff.v1",
+  "prices": 4, "changed": 4, "failed": 0,
+  "totals": [{ "currency": "SEK", "prices": 4, "storedAnnual": 2544400, "simulatedAnnual": 2765900 }],
+  "items": [{ "policyId": "pol_…", "termNo": 1, "from": "2026-12-04", "currency": "SEK",
+              "stored": { "version": "SE-HUND-EXTRA-TARIFF@1", "annualPremium": 618900, "termPremium": 618900 },
+              "simulated": { "annualPremium": 672800, "termPremium": 672800 },
+              "annualDelta": 53900, "manual": false }, …] }
+```
+
+Teckningsregler kan inte simuleras än och svarar `422`.
+
 **Spårbarhet:** bedömningen visar `rulesVersion` (till exempel `SE-HUND-VV@2`) och `rulesChecksum`. Hela regelinnehållet sparas i beslutets underlag, så ett gammalt beslut räknas om med exakt de regler det fattades med, även efter att versionen avvecklats.
 
 ## Produkter och produktversioner

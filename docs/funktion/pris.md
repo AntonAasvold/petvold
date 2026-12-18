@@ -338,4 +338,16 @@ Villkor:  holder.paymentMethod  är  autogiro
 
 Värdena skrivs som uppgiften har dem: koder som de är, ja och nej som `true` och `false`, och heltal som tal. Årsbeloppet `cover.annualLimit` skrivs i kronor. Formuläret säger vilken faktor eller regel som är fel, och API:t kontrollerar sedan mot katalogen. Sammanfattningen på versionens sida visar faktorerna och reglerna i ordning, med sina villkor.
 
-*Inte byggt än:* skatt per marknad, och simulering av tariffer och prisvilkor mot sparade priser.
+## Simulering mot sparade priser
+
+En tariff eller prisvillkor kan prövas mot de priser som redan sparats, innan versionen publiceras (ADR 0018, 0030). Det görs med samma anrop som för skaderegler, `POST /v1/rule-sets/{serie}/versions/{v}/simulations`, och rättigheten `rules:simulate`. Se [Produktkonfiguration](produktkonfiguration.md) för svaret.
+
+- **Vilka priser:** priserna på termer och ändringar av termer som börjar en dag i perioden `[from, to)`, från samma serie och inom anroparens omfång. En dag räknas när dess början, kl. 00:00 UTC, ligger i perioden.
+- **Hur:** varje pris räknas om från det sparade underlaget. Versionen som prövas ersätter den version av samma sort som priset räknades med. Den andra sorten, prisvillkoren eller tariffen, stannar kvar på den version priset hade.
+- **Okända uppgifter:** en uppgift som det sparade priset inte läste sparades inte (ADR 0045). En version som läser en ny uppgift, till exempel kastrering, ser den därför som okänd.
+- **Manuellt pris:** priset räknas om, men märks med `manual`, eftersom premien som debiteras står kvar.
+- **Fel:** ett pris som versionen inte kan räkna ut, till exempel för ett belopp den saknar grundpris för, räknas i `failed` med sitt skäl. Det tas inte med i summorna.
+
+Inget sparas, debiteras eller bokförs.
+
+*Inte byggt än:* skatt per marknad.

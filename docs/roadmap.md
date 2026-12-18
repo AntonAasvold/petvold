@@ -173,7 +173,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [x] Prisindikation utan sparat tillstånd (`POST /v1/quotes`)
 - [x] Prisvilkor: grupprabatt och kampanjkoder efter grundpriset, med tak
 - [x] Priset vid tecknande, ändring och förnyelse, med underlaget sparat på termen, och manuellt pris med egen rättighet
-- [ ] Simulering av tariffer och prisvilkor mot sparade priser
+- [x] Simulering av tariffer och prisvilkor mot sparade priser
 - [x] Teckningsregler och manuell prövning (F1), ADR 0031
   - [x] Teckningsregler som serie och den rena funktionen `underwriting-core`
   - [x] Ansökan med godkännande (F3), förbehåll på termen och produktens `underwritingSeries`
