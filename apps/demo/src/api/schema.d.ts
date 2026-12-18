@@ -5152,8 +5152,8 @@ export interface components {
             };
             reason: string;
         };
-        /** @description Claims rules, a tariff (calculation model tariff.v1, or tariff.v2 from ADR 0045), price terms (price-terms.v1, ADR 0030) or underwriting rules (underwriting.v1, ADR 0031). */
-        RuleSetContent: components["schemas"]["ClaimsRulesContent"] | components["schemas"]["TariffContent"] | components["schemas"]["TariffV2Content"] | components["schemas"]["PriceTermsContent"] | components["schemas"]["UnderwritingContent"];
+        /** @description Claims rules, a tariff (calculation model tariff.v1, or tariff.v2 from ADR 0045), price terms (price-terms.v1, ADR 0030, or price-terms.v2 from ADR 0045) or underwriting rules (underwriting.v1, ADR 0031). */
+        RuleSetContent: components["schemas"]["ClaimsRulesContent"] | components["schemas"]["TariffContent"] | components["schemas"]["TariffV2Content"] | components["schemas"]["PriceTermsContent"] | components["schemas"]["PriceTermsV2Content"] | components["schemas"]["UnderwritingContent"];
         /**
          * @description Underwriting rules (ADR 0031): whether an application for a new policy
          *     is accepted, accepted with riders, referred to a person or declined.
@@ -5342,6 +5342,39 @@ export interface components {
             default?: number;
         };
         /**
+         * @description Price terms with the calculation model price-terms.v2 (ADR 0045):
+         *     discounts as rules. A rule applies to terms starting in
+         *     [validFrom, validTo) when its condition holds. Of the rules in an
+         *     exclusive group that apply, only the one giving the most. The
+         *     percentages are added and held to maxTotalDiscountBp; the amounts a
+         *     year come after them. The price is never below the tariff's minimum
+         *     premium and is rounded again. A campaign code that no applying rule
+         *     asks for (in a condition on sale.campaignCode) is refused.
+         */
+        PriceTermsV2Content: {
+            market: components["schemas"]["Market"];
+            currency: components["schemas"]["Currency"];
+            rules: components["schemas"]["PriceRule"][];
+            maxTotalDiscountBp: number;
+        };
+        PriceRule: {
+            code: components["schemas"]["PriceCode"];
+            /** @description The rule per language, for the explanation. */
+            labels?: {
+                [key: string]: string;
+            };
+            validFrom?: components["schemas"]["Date"];
+            validTo?: components["schemas"]["Date"];
+            when?: components["schemas"]["PriceCondition"];
+            /** @description A percentage of the base price in basis points (1 000 = 10 %), or an amount a year in minor units. */
+            effect: {
+                bp: number;
+            } | {
+                amount: number;
+            };
+            exclusive?: components["schemas"]["PriceCode"];
+        };
+        /**
          * @description A condition (ADR 0045): a comparison of a fact from the catalog with a
          *     value, or all, any or not of other conditions, at most three deep. in
          *     takes a list; between two bounds, both included. A comparison on a fact
@@ -5409,7 +5442,7 @@ export interface components {
         };
         RuleSetDraft: {
             content: components["schemas"]["RuleSetContent"];
-            /** @description One of the engine's calculation models, e.g. vet-care.v1; tariff.v1 or tariff.v2 for a tariff; price-terms.v1 for price terms (ADR 0030); underwriting.v1 for underwriting rules (ADR 0031). */
+            /** @description One of the engine's calculation models, e.g. vet-care.v1; tariff.v1 or tariff.v2 for a tariff; price-terms.v1 or price-terms.v2 for price terms (ADR 0030, 0045); underwriting.v1 for underwriting rules (ADR 0031). */
             calculationModel: string;
             effectiveFrom: components["schemas"]["Date"];
         };
@@ -7466,9 +7499,11 @@ export interface components {
             /** @description Every step of the price, in order. */
             breakdown: {
                 /** @enum {string} */
-                code: "base" | "age" | "breed-group" | "deductible" | "zone" | "factor" | "minimum" | "rounding" | "life" | "group-discount" | "campaign" | "discount-cap" | "term";
+                code: "base" | "age" | "breed-group" | "deductible" | "zone" | "factor" | "minimum" | "rounding" | "life" | "group-discount" | "campaign" | "discount" | "discount-cap" | "amount-discount" | "term";
                 /** @description For a tariff.v2 factor (code factor): the factor's own code. */
                 factor?: string;
+                /** @description For a price-terms.v2 rule (code discount or amount-discount): the rule's own code. */
+                rule?: string;
                 /** @description A factor in basis points */
                 value: number;
                 /** @description What the factor came from, e.g. the age, the breed group or the zone. */
@@ -7479,10 +7514,12 @@ export interface components {
             facts: {
                 /** @description The total discount in basis points. */
                 discountBp: number;
+                /** @description price-terms.v2: the amounts a year taken off after the percentages, in minor units. */
+                discountAmount?: number;
                 ageYears: number;
                 /** @description tariff.v1 only. */
                 breedGroup?: string;
-                /** @description tariff.v2 (ADR 0045): every catalog fact the tariff read, null if it was not known. */
+                /** @description tariff.v2 and price-terms.v2 (ADR 0045): every catalog fact they read, null if it was not known. */
                 used?: {
                     [key: string]: components["schemas"]["FactValue"] | null;
                 };

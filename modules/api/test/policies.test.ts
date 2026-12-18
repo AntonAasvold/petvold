@@ -12,7 +12,7 @@ import { animalPort, productPort } from '../src/wiring.ts';
 import { CALCULATION_MODELS } from '@petvold/claims-core';
 import { DecisioningService, InMemoryRuleSetStore } from '@petvold/decisioning';
 import { PRICE_TERMS, TARIFF } from '@petvold/pricing-core/fixtures';
-import { tariffV2From } from '@petvold/pricing-core';
+import { priceTermsV2From, tariffV2From } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 
 const tokens: Record<string, Principal> = {
@@ -394,6 +394,26 @@ test('price terms in a quote: the second animal in a group, and a campaign code'
   assert.equal((await call('POST', '/v1/quotes', 'portal', { ...body, policyholderPartyId: undefined, groupId: g.id })).status, 403);
   const portal = await call('POST', '/v1/quotes', 'portal', { ...body, policyholderPartyId: undefined, postalCode: '90000', group: { kind: 'household', memberNo: 2 } });
   assert.equal(portal.body.price.facts.discountBp, 1_000);
+});
+
+test('price-terms.v2 in force: the group discount and the campaign as rules, with the same price (ADR 0045)', async () => {
+  const call = await setup();
+  await call.decisioning.createDraft('SE-HUND-TERMS', { content: priceTermsV2From(PRICE_TERMS) as never, calculationModel: 'price-terms.v2', effectiveFrom: '2026-12-01' }, 'author');
+  await call.decisioning.submit('SE-HUND-TERMS', 2, 'author');
+  await call.decisioning.publish('SE-HUND-TERMS', 2, 'publisher');
+  const p = (await call('POST', '/v1/policies', 'seller', issueBody)).body;
+  const g = (await call('POST', '/v1/policy-groups', 'seller', { market: 'SE', kind: 'household', holderPartyId: 'pty_anna' })).body;
+  await call('POST', `/v1/policy-groups/${g.id}/members`, 'seller', { policyId: p.id });
+  const body = { market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-12-01', animal: { species: 'dog', birthDate: '2024-03-01' }, policyholderPartyId: 'pty_anna' };
+  const second = await call('POST', '/v1/quotes', 'seller', { ...body, groupId: g.id });
+  assert.equal(second.status, 200);
+  assert.ok(validatorFor('Quote')(structuredClone(second.body)), JSON.stringify(validatorFor('Quote').errors));
+  assert.deepEqual([second.body.price.annualPremium, second.body.price.facts.discountBp, second.body.price.priceTerms.version], [230_900, 1_000, 2]);
+  assert.deepEqual(second.body.price.breakdown.filter((s: any) => s.code === 'discount').map((s: any) => s.rule), ['group-any-2']);
+  const campaign = (await call('POST', '/v1/quotes', 'seller', { ...body, campaignCode: 'PUPPY2026' })).body.price;
+  assert.equal(campaign.facts.discountBp, 2_000);
+  assert.equal(campaign.facts.used['term.transaction'], 'issue');
+  assert.equal((await call('POST', '/v1/quotes', 'seller', { ...body, campaignCode: 'NOPE' })).status, 422);
 });
 
 test('an application on a product with health questions: accepted with a rider, referred, and the queue (ADR 0031)', async () => {

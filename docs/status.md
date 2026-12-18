@@ -8,12 +8,13 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Funktionslistan, PR #234: `docs/funktionslista.md` med det som diskuterats men inte är beslutat (FL-01 till FL-07): underlag för aktuarien, ändrad reserv, kvittning mot kommande premie, inkasso i detalj, tak för prishöjning, högsta premie och skadefria år.
 - Färdplanen, samma PR: Kundkanal med självservice (mina uppgifter, betalsätt, betaltermin, skadeanmälan, förnyelse) och Extraskydd som moment, med reseskydd som första exempel.
 - Städning, samma PR: färdplanens text utan kryssrutor blev uppdrag `- [ ]`, det som redan är byggt i M5 togs bort, två avgjorda öppna frågor togs bort och `skadereglering.md` beskriver reserv, attest och utbetalning som de är.
+- Generell prissättning P3, PR #233: prisvillkoren `price-terms.v2` med rabatter som regler: villkor, giltighet, procent eller belopp per år, och exklusiva grupper. Policymodulen anger `term.transaction`. `priceTermsV2From` gör om `price-terms.v1` till samma pris.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Ta ställning till #174 (Cloudflare Tunnel) och #169 (arkitekturdiagram), öppna sedan 25 november.
 3. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-4. ADR 0045, P3 (#233) till P6. Välj därefter vilka punkter i funktionslistan som blir ADR.
+4. Granska och slå ihop ADR 0045 P3 (#233), sedan P4 till P6. Välj därefter vilka punkter i funktionslistan som blir ADR.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

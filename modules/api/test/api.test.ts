@@ -26,7 +26,7 @@ import {
   type Principal,
   type RoleDefinitions,
 } from '@petvold/api';
-import { TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
+import { PRICE_TERMS_V2, TARIFF, TARIFF_V2 } from '@petvold/pricing-core/fixtures';
 import { tariffV2From } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { docsPage, SCALAR_VERSION } from '../src/docs.ts';
@@ -700,6 +700,19 @@ test('a tariff.v2 is checked against the fact catalog and follows the contract (
   // tariff.v1 content under the model tariff.v2 is refused, and the other way round.
   assert.equal((await call('POST', base, { token: 'author', key: 'key-00000793', body: { content: TARIFF, calculationModel: 'tariff.v2', effectiveFrom: '2026-01-01' } })).status, 422);
   assert.equal((await call('POST', base, { token: 'author', key: 'key-00000794', body: { content: tariffV2From(TARIFF), calculationModel: 'tariff.v1', effectiveFrom: '2026-01-01' } })).status, 422);
+});
+
+test('price-terms.v2 is checked against the fact catalog and follows the contract (ADR 0045)', async () => {
+  const { call } = setup();
+  const base = '/v1/rule-sets/SE-TERMS-V2/versions';
+  const created = await call('POST', base, { token: 'author', key: 'key-00000795', body: { content: PRICE_TERMS_V2, calculationModel: 'price-terms.v2', effectiveFrom: '2026-01-01' } });
+  assert.equal(created.status, 201);
+  assertSchema('RuleSetVersion', await created.json());
+  const sex = { ...PRICE_TERMS_V2, rules: [{ code: 'sex', when: { fact: 'holder.sex', op: 'eq', value: 'f' }, effect: { bp: 100 } }] };
+  const refused = await call('POST', base, { token: 'author', key: 'key-00000796', body: { content: sex, calculationModel: 'price-terms.v2', effectiveFrom: '2026-01-01' } });
+  assert.equal(refused.status, 422);
+  assert.match(JSON.stringify(await refused.json()), /holder\.sex' is not in the catalog/);
+  assert.equal((await call('POST', base, { token: 'author', key: 'key-00000797', body: { content: PRICE_TERMS_V2, calculationModel: 'price-terms.v1', effectiveFrom: '2026-01-01' } })).status, 422);
 });
 
 test('rule sets: an author drafts and submits, a publisher publishes; the steps follow the contract', async () => {

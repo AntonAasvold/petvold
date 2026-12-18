@@ -1,5 +1,5 @@
 /** Example data for tests and the dev server. Made up (ADR 0009). */
-import type { PriceTermsContent, TariffContent, TariffV2Content } from './index.ts';
+import type { PriceTermsContent, PriceTermsV2Content, TariffContent, TariffV2Content } from './index.ts';
 
 /** A made-up Swedish dog tariff (ADR 0009). */
 export const TARIFF: TariffContent = {
@@ -85,4 +85,36 @@ export const TARIFF_V2: TariffV2Content = {
   ],
   minimumAnnual: 120_000,
   roundTo: 100,
+};
+
+/**
+ * Made-up price-terms.v2 (ADR 0045, ADR 0009): the group discounts of
+ * PRICE_TERMS, a discount for loyal customers or for customers with more
+ * policies (the better of them), 100 kr a year for paying by autogiro, and the
+ * campaign for new policies.
+ */
+export const PRICE_TERMS_V2: PriceTermsV2Content = {
+  market: 'SE',
+  currency: 'SEK',
+  rules: [
+    {
+      code: 'litter',
+      labels: { en: 'Litter discount' },
+      when: { all: [{ fact: 'group.kind', op: 'eq', value: 'litter' }, { fact: 'group.memberNo', op: 'gte', value: 2 }] },
+      effect: { bp: 1_500 },
+      exclusive: 'group',
+    },
+    { code: 'household', when: { fact: 'group.memberNo', op: 'gte', value: 2 }, effect: { bp: 1_000 }, exclusive: 'group' },
+    { code: 'loyal', labels: { en: 'Customer for three years' }, when: { fact: 'holder.tenureYears', op: 'gte', value: 3 }, effect: { bp: 500 }, exclusive: 'loyalty' },
+    { code: 'more-policies', when: { fact: 'holder.otherActivePolicies', op: 'gte', value: 1 }, effect: { bp: 700 }, exclusive: 'loyalty' },
+    { code: 'autogiro', labels: { en: 'Autogiro' }, when: { fact: 'holder.paymentMethod', op: 'eq', value: 'autogiro' }, effect: { amount: 10_000 } },
+    {
+      code: 'puppy2026',
+      validFrom: '2026-01-01',
+      validTo: '2027-01-01',
+      when: { all: [{ fact: 'sale.campaignCode', op: 'eq', value: 'PUPPY2026' }, { fact: 'term.transaction', op: 'eq', value: 'issue' }] },
+      effect: { bp: 2_000 },
+    },
+  ],
+  maxTotalDiscountBp: 3_000,
 };

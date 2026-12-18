@@ -23,7 +23,7 @@
  */
 import type { ISODate, PolicyPort, PolicySnapshot, Rider, Timestamp, VetCareTerms } from '@petvold/claims-core';
 import { MARKET_LANGUAGES, marketDate, priceFieldValueProblems, sortedFieldValues, type PriceField, type PriceFieldValues } from '@petvold/common';
-import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef, type TariffV2Content } from '@petvold/pricing-core';
+import { PricingError, price, type PriceInput, type PriceResult, type PriceTermsContent, type TariffContent, type TariffRef, type TariffV2Content, type PriceTermsV2Content } from '@petvold/pricing-core';
 import {
   underwrite,
   UnderwritingError,
@@ -817,7 +817,7 @@ export interface PartyPort {
 /** The tariff in force, from the decisioning module (ADR 0030). */
 export interface TariffPort {
   tariffInForce(series: string, onDate: ISODate): Promise<{ content: TariffContent | TariffV2Content; ref: TariffRef } | null>;
-  priceTermsInForce?(series: string, onDate: ISODate): Promise<{ content: PriceTermsContent; ref: TariffRef } | null>;
+  priceTermsInForce?(series: string, onDate: ISODate): Promise<{ content: PriceTermsContent | PriceTermsV2Content; ref: TariffRef } | null>;
 }
 
 /** The underwriting rules in force, from the decisioning module (ADR 0031). */
@@ -1496,7 +1496,7 @@ export class PolicyService implements PolicyPort {
         animal,
         ...(postalCode ? { postalCode } : {}),
         ...(group ? { group } : {}),
-        newPolicy: false,
+        transaction: 'renewal',
         annualLimit: terms.annualLimit,
         deductibleOption,
         ...(life ? { life } : {}),
@@ -1764,7 +1764,7 @@ export class PolicyService implements PolicyPort {
       animal,
       ...(postalCode ? { postalCode } : {}),
       ...(group ? { group } : {}),
-      newPolicy: false,
+      transaction: 'change',
       annualLimit: terms.annualLimit,
       deductibleOption,
       // The whole term at the new choices, life cover included (ADR 0043).
@@ -1842,7 +1842,7 @@ export class PolicyService implements PolicyPort {
           animal,
           ...(postalCode ? { postalCode } : {}),
           ...(group ? { group } : {}),
-          newPolicy: false,
+          transaction: 'change',
           annualLimit: nextTerms.annualLimit,
           deductibleOption: nextOption,
           ...(next.life ? { life: next.life } : {}),
@@ -2070,7 +2070,7 @@ export class PolicyService implements PolicyPort {
       ...(postalCode ? { postalCode } : {}),
       ...(group ? { group } : {}),
       ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
-      newPolicy: true,
+      transaction: 'issue',
       annualLimit: vetCare.annualLimit,
       deductibleOption,
       ...(life ? { life } : {}),
@@ -2145,7 +2145,8 @@ export class PolicyService implements PolicyPort {
       postalCode?: string;
       group?: { kind: 'litter' | 'household'; memberNo: number };
       campaignCode?: string;
-      newPolicy: boolean;
+      /** What the price is for (term.transaction, ADR 0045); a quote prices an issue. */
+      transaction: 'issue' | 'change' | 'renewal';
       annualLimit: number;
       deductibleOption: string;
       life?: LifeTerms;
@@ -2157,7 +2158,7 @@ export class PolicyService implements PolicyPort {
     }
     const tariff = await this.d.tariffs?.tariffInForce(offer.tariffSeries, a.startDate);
     if (!tariff) throw new PolicyError('conflict', `The tariff series ${offer.tariffSeries} has no published version in force on ${a.startDate}`);
-    let terms: { content: PriceTermsContent; ref: TariffRef } | null = null;
+    let terms: { content: PriceTermsContent | PriceTermsV2Content; ref: TariffRef } | null = null;
     if (offer.priceTermsSeries) {
       terms = (await this.d.tariffs?.priceTermsInForce?.(offer.priceTermsSeries, a.startDate)) ?? null;
       if (!terms) throw new PolicyError('conflict', `The price terms series ${offer.priceTermsSeries} has no published version in force on ${a.startDate}`);
@@ -2176,7 +2177,8 @@ export class PolicyService implements PolicyPort {
       ...(a.postalCode ? { postalCode: a.postalCode } : {}),
       ...(a.group ? { group: a.group } : {}),
       ...(a.campaignCode ? { campaignCode: a.campaignCode } : {}),
-      newPolicy: a.newPolicy,
+      newPolicy: a.transaction === 'issue',
+      transaction: a.transaction,
       ...(a.life ? { life: { sum: a.life.sum, ...(a.life.coverTo < a.endDate ? { coverTo: a.life.coverTo } : {}) } } : {}),
     };
     try {
@@ -2795,7 +2797,7 @@ export class PolicyService implements PolicyPort {
       ...(postalCode ? { postalCode } : {}),
       ...(group ? { group } : {}),
       ...(input.campaignCode ? { campaignCode: input.campaignCode } : {}),
-      newPolicy: true,
+      transaction: 'issue',
       annualLimit: terms.annualLimit,
       deductibleOption,
       ...(life ? { life } : {}),
