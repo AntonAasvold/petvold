@@ -202,6 +202,13 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [x] O5: gallring av offerter som inte antas (`offerRetentionDays`) och radering per e-postadress (#228)
 - [x] O6: back office: Skicka som offert i Ny försäkring, Teckna från offert, sidan Offerter, offertens sida, och offerterna på kundens och policyns sida (#229)
 
+**Luckor inför ledningsgruppen** (granskningen 2026-12-19). Det här ser en försäkringskunnig direkt.
+- [ ] Import av befintligt bestånd (ny ADR): parter, djur, policyer med historik, öppna skador och förbrukat försäkringsbelopp, så att ett bolag kan flytta sitt bestånd till Petvold
+- [ ] Sanktionskontroll före utbetalning (ny ADR): mottagaren kontrolleras mot EU:s sanktionslistor genom en port mot en extern tjänst, och en träff stoppar utbetalningen tills en person avgjort den
+- [ ] Åtkomstlogg (ADR 0025, 0038): vem som läst personuppgifter och djur, och när. I dag sparas inte vem som slagit upp ett djur.
+- [ ] Klagomålsregister, kopplat till ADR:en om ärenden och interaktionslogg (M6): klagomål registreras, besvaras och följs upp, och kan tas ut som rapport
+- [ ] Häst i exempeldatan: en produkt med veterinärvård och liv, raser och skaderegler
+
 ## Senare
 
 **Demo** (ADR 0041)
@@ -222,10 +229,10 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 
 **Kundkanal med självservice** (ny ADR). Rollen `customer-channel` får i dag bara läsa och betala. Kunden ska kunna sköta sina egna försäkringar, men bara sina egna.
 - [ ] ADR: skrivrätt bunden till kunden: egna policyer (`policyIds`), egen part och egna betalarkonton i tokenen, och vilka ändringar kunden får göra själv
+- [ ] Anmäla skada: `POST /v1/claims` med bilagor för egna policyer. Görs först.
 - [ ] Mina uppgifter: läsa och ändra egna kontaktuppgifter och adress (`GET /v1/parties/{id}`, `POST …/revisions`)
 - [ ] Betalsätt: byta betalsätt och ge autogiromedgivande för eget betalarkonto (`payment-method-changes`, `mandates`). API:t finns, rättigheten saknas.
 - [ ] Betaltermin: byta betalningsintervall från nästa period eller nästa förnyelse, med en ny premieplan. Finns inte i dag: intervallet väljs vid tecknandet och behålls vid förnyelse.
-- [ ] Anmäla skada: `POST /v1/claims` med bilagor för egna policyer
 - [ ] Förnyelse: se kommande förnyelse och nytt pris, och avböja den (uppsägning till termens slut)
 - [ ] Teckna själv och godkänna en överlåtelse, för en kund som ännu inte har någon policy
 - Betala faktura finns redan: `GET /v1/invoices` och `POST /v1/invoices/{id}/checkout-sessions` (kort och Swish via Stripe).
@@ -326,3 +333,12 @@ Punkterna om kvittning, bokföringsperioder, spårnings-id, läsmodell och volym
 - CloudEvents 1.0, tillägget *Distributed Tracing*. github.com/cloudevents/spec
 - Martin Fowler: *CQRS* (2011) och *Event Sourcing* (2005). martinfowler.com
 - Kvittning: allmänna civilrättsliga regler och försäkringsvillkoren. Exakta lagrum per marknad fastställs i ADR:n innan det byggs.
+
+## Källor för punkter som lagts till 2026-12-19
+
+Punkterna bygger på publika källor och inte på något annat systems material (ADR 0009).
+
+- Sanktioner: rådets förordning (EU) nr 269/2014 och rådets förordning (EU) nr 833/2014, som förbjuder att medel görs tillgängliga för personer på listorna. EU:s samlade lista över finansiella sanktioner (Financial Sanctions Files) och EU Sanctions Map, sanctionsmap.eu. Lag (1996:95) om vissa internationella sanktioner.
+- Åtkomstlogg: dataskyddsförordningen (EU) 2016/679, artikel 5.2 (ansvarsskyldighet) och artikel 32 (säkerhet i behandlingen).
+- Klagomål: EIOPA:s riktlinjer för försäkringsföretags klagomålshantering (EIOPA-BoS-12/069) och Finansinspektionens allmänna råd om klagomålshantering (FFFS 2002:23).
+- Import av bestånd och häst i exempeldatan: egna idéer.
