@@ -7,12 +7,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 **Gjort**
 - ADR 0045 P3 till P6 (#233, #235, #236, #237 och #238) och simuleringen (#239) är ihopslagna i main.
 - Simulering mot sparade priser, PR #239: en tariff eller prisvillkor prövas mot priserna på termer och ändringar som börjar i en period, med samma anrop som skaderegler (`kind: "prices"`). Den andra sorten stannar på prisets version. Back office visar priser som ändras, priser som inte går att räkna ut och årspremierna före och efter.
-- Kvittning av obetald premie, PR #NNN (UTB-10): före en utbetalning till försäkringstagaren kvittas förfallen premie, om marknaden och produkten (`billing.offsetUnpaidPremium`) tillåter det. Utbetalningen blir resten, `premium.offset` bokförs, och förklaringen till kunden visar kvittningen.
+- Kvittning av obetald premie, PR #240 (UTB-10): före en utbetalning till försäkringstagaren kvittas förfallen premie, om marknaden och produkten (`billing.offsetUnpaidPremium`) tillåter det. Utbetalningen blir resten, `premium.offset` bokförs, och förklaringen till kunden visar kvittningen.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Granska kvittningen (#NNN). Därefter ledningsgranskningens lista: färdplanen, ADR:erna för kundkanal, import, sanktionskontroll och åtkomstlogg, och häst i exempeldatan.
+3. Granska kvittningen (#240). Därefter ledningsgranskningens lista: färdplanen, ADR:erna för kundkanal, import, sanktionskontroll och åtkomstlogg, och häst i exempeldatan.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

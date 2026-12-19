@@ -1,4 +1,4 @@
-# Kvittning av obetald premie mot ersättning (PR #NNN)
+# Kvittning av obetald premie mot ersättning (PR #240)
 
 **Datum:** 2026-12-19 **ADR:** 0040 punkt 8 **Moduler:** `billing`, `payments`, `accounting`, `catalog`, `webhooks`, `api`, back office
 
