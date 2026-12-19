@@ -391,6 +391,7 @@ export class MoneyView extends LitElement {
       <div class="pv-card__body">
         <dl class="pv-dl">
           ${this.row(msg('Amount', { id: 'money.amount' }), formatMoney(p.amount, p.currency, lang))}
+            ${p.offset ? this.row(msg('Unpaid premium offset', { id: 'money.payoutOffset' }), formatMoney(p.offset.amount, p.currency, lang)) : nothing}
           ${this.row(msg('Payee', { id: 'money.payee' }), p.clinicId ?? p.partyId ?? '–', true)}
           ${this.row(msg('For', { id: 'money.purpose' }), this.purposeLabel(p.purpose))}
           ${p.claimId ? this.row(msg('Claim', { id: 'money.claimPayout' }), p.claimId, true) : nothing}
@@ -469,6 +470,7 @@ export class MoneyView extends LitElement {
         <div class="pv-card__body">
           <dl class="pv-dl">
             ${this.row(msg('Amount', { id: 'money.amount' }), formatMoney(p.amount, p.currency, lang))}
+            ${p.offset ? this.row(msg('Unpaid premium offset', { id: 'money.payoutOffset' }), formatMoney(p.offset.amount, p.currency, lang)) : nothing}
             ${this.row(msg('Payee', { id: 'money.payee' }), p.clinicId ?? p.partyId ?? '–', true)}
             ${this.row(msg('For', { id: 'money.purpose' }), this.purposeLabel(p.purpose))}
           </dl>

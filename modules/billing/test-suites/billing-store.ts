@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { premiumPlan } from '@petvold/billing-core';
-import { InvoiceConflictError, MatchConflictError, type AccountLedger, type BillingEvent, type PaymentMatch, type PaymentReceipt, type BillingStore, type CreditNote, type Invoice, type PayerAccount, type PlanInput, type PlanRecord, type Recovery } from '../src/index.ts';
+import { InvoiceConflictError, MatchConflictError, type AccountLedger, type BillingEvent, type PaymentMatch, type PaymentReceipt, type BillingStore, type CreditNote, type Invoice, type PayerAccount, type PlanInput, type PayoutOffset, type PlanRecord, type Recovery } from '../src/index.ts';
 
 export function payer(n = 1, o: Partial<PayerAccount> = {}): PayerAccount {
   return { id: `bac_${n}`, partyId: 'pty_anna', market: 'SE', currency: 'SEK', paymentMethod: 'invoice', createdAt: `2026-11-21T10:00:0${n}.000Z`, ...o };
@@ -261,6 +261,43 @@ export function billingStoreSuite(name: string, make: () => Promise<{ store: Bil
       assert.deepEqual(await store.refunds({ market: 'FI' }), []);
       const [e] = (await store.pendingEvents(50)).filter((x) => x.type === 'refund.ordered');
       assert.deepEqual([e?.refundId, e?.invoiceId], ['ref_1', undefined]);
+    });
+
+    test('an offset against a payout is stored once per order, pays the invoice in the ledger, and its events are kept', async () => {
+      const { store } = await make();
+      await store.addPlan(payer(), planRecord());
+      const inv = await store.addInvoice('SE', 2026, (no) => invoiceOf('inv_o', no, planRecord()), () => []);
+      const offset: PayoutOffset = {
+        id: 'pof_1',
+        orderId: 'po_1',
+        claimId: 'clm_1',
+        decisionId: 'dec_1',
+        policyId: 'pol_1',
+        partyId: 'pty_anna',
+        accountId: 'bac_1',
+        market: 'SE',
+        currency: 'SEK',
+        payoutAmount: 5_000,
+        amount: 400,
+        invoices: [{ invoiceId: inv.id, invoiceNo: inv.number, amount: 400 }],
+        onDate: '2026-12-20',
+        at: '2026-12-20T09:30:00.000Z',
+      };
+      const event: BillingEvent = { id: 'bev_pof', type: 'premium.offset', offsetId: 'pof_1', market: 'SE', occurredAt: offset.at, data: { amount: 400 } };
+      assert.equal(await store.addPayoutOffset('po_9', 'bac_1', () => null), null, 'a plan with nothing stores nothing');
+      assert.equal(await store.payoutOffset('po_9'), null);
+      let seen: AccountLedger | null = null;
+      assert.deepEqual(await store.addPayoutOffset('po_1', 'bac_1', (l) => ((seen = l), { offset, events: [event] })), offset);
+      assert.deepEqual(seen!.invoices.map((i) => i.id), [inv.id], 'the plan sees the ledger');
+      assert.deepEqual(await store.addPayoutOffset('po_1', 'bac_1', () => assert.fail('not planned again')), offset, 'once per order');
+      assert.deepEqual(await store.payoutOffset('po_1'), offset);
+      assert.deepEqual(await store.payoutOffsets({ claimId: 'clm_1' }), [offset]);
+      assert.deepEqual(await store.payoutOffsets({ market: 'FI' }), []);
+      const ledger = await store.ledger('bac_1');
+      assert.deepEqual(ledger.allocations.filter((a) => a.paymentId === 'pof_1').map((a) => [a.invoiceId, a.amount]), [[inv.id, 400]]);
+      assert.equal(ledger.received, 400, 'received like a payment, and all of it paid an invoice');
+      const [e] = (await store.pendingEvents(50)).filter((x) => x.type === 'premium.offset');
+      assert.deepEqual([e?.offsetId, e?.data.amount], ['pof_1', 400]);
     });
 
     test('a recovery is stored once per event, decided once under a guard, and an offset lowers the credit', async () => {

@@ -98,6 +98,7 @@ export interface MoneyEvent {
   refundId?: string;
   claimId?: string;
   recoveryId?: string;
+  offsetId?: string;
 }
 
 /** What accounting reads from billing that the events do not carry. */
@@ -174,6 +175,8 @@ export function split(amount: number, weights: readonly number[]): number[] {
  * - recovery.decided: a lowered payout taken back from the claim's cost, as a
  *   debt to recover or against the payer's credit. A write-off books nothing:
  *   the cost stays.
+ * - premium.offset: part of the debt to pay out a claim settles the payer's
+ *   unpaid premium instead (ADR 0040, punkt 8); payout.paid books the rest.
  */
 export function verificationFor(
   e: MoneyEvent,
@@ -265,6 +268,13 @@ export function verificationFor(
       return {
         ...base(String(e.data.currency), day, outcome === 'recover' ? `Recovery ${e.recoveryId} on claim ${claimId}` : `Recovery ${e.recoveryId} on claim ${claimId} offset against payer account ${String(e.data.accountId)}`, 'claim', claimId),
         lines: [against, credit('claims-cost', n('amount'), { claimId, policyId })],
+      };
+    }
+    case 'premium.offset': {
+      const claimId = String(e.data.claimId);
+      return {
+        ...base(String(e.data.currency), day, `Offset ${e.offsetId} of unpaid premium against claim ${claimId}`, 'claim', claimId),
+        lines: [debit('claims-payable', n('amount'), { claimId, policyId: String(e.data.policyId) }), credit('premium-receivable', n('amount'), { payerAccountId: String(e.data.accountId) })],
       };
     }
     case 'payout.paid': {

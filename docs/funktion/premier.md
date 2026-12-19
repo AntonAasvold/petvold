@@ -469,6 +469,24 @@ stateDiagram-v2
 
 Rollen `billing-clerk` har alla tre rättigheterna, så två personer med den rollen kan ge uppgifter och släppa utbetalningar åt varandra.
 
+### Kvittning av obetald premie
+
+Innan en ersättning betalas ut till försäkringstagaren kan obetald, förfallen premie dras av från den (ADR 0040, punkt 8, UTB-10). Det görs bara om båda gäller:
+- **marknaden tillåter det.** Sverige gör det, eftersom två förfallna penningfordringar mellan samma parter får kvittas.
+- **produkten slår på det** med `billing.offsetUnpaidPremium: true` ([Produktkonfiguration](produktkonfiguration.md)). Förvalet är av.
+
+Så här går det till:
+1. `payments` frågar `billing` när en utbetalningsorder kommer och mottagaren är försäkringstagaren. En klinik med avtal om direktreglering är inte skyldig någon premie, så där görs ingen kvittning.
+2. `billing` tar försäkringstagarens fakturor i marknaden och valutan som förföll före dagen för ordern och har något kvar att betala. Den äldsta förfallodagen tas först, och kvittningen blir aldrig större än ersättningen.
+3. Kvittningen sparas en gång per order och ändras aldrig. Fakturorna räknas som betalda med den, på samma sätt som med en inbetalning. En faktura som blir betald får `invoice.paid` med `paidWith: payout-offset`, och en uppsägning för obetald premie hävs som vid en vanlig betalning.
+4. Utbetalningen blir resten, med `offset` som visar vad som drogs av. Tar kvittningen hela ersättningen blir det ingen utbetalning.
+5. Händelsen `premium.offset` säger vad som kvittades mot vilka fakturor, och bokföringen flyttar beloppet från ersättningar att betala till premiefordran.
+6. Förklaringen till kunden (`GET /v1/claims/{id}/decisions/{seq}/explanation`) visar kvittningen i `offsets`, med fakturanumren och en mening på kundens språk.
+
+**Exempel:** Annas försäkring har kvittning påslagen. Decemberfakturan på 400 kr förföll 5 december och är obetald. Den 20 december beslutas en skada till 3 200 kr. Då kvittas 400 kr mot fakturan, som blir betald, och 2 800 kr betalas ut. Förklaringen säger: *Obetald premie på faktura SE-2026-000007 drogs av från ersättningen: 400,00 kr av 3 200,00 kr. Resten betalades ut.*
+
+Utan en adapter som betalar ut i marknaden görs ingen kvittning. Ordern går då oförändrad till bolagets eget system, som får kvitta själv.
+
 ### Direktreglering till kliniker
 
 En klinik med avtal får ersättningen för skadorna den anmält i stället för kunden. Kunden har då bara betalat sin självrisk på kliniken. Avtalet gäller per klinik och marknad, från en dag och eventuellt till en dag. Två avtal för samma klinik och marknad får inte överlappa. Kliniken identifieras med samma `clinicId` som i dess token och skador.

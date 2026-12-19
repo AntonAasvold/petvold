@@ -104,9 +104,14 @@ export interface BillingSettings {
   installmentFee?: number;
   /** Days before an installment is due that it goes on an invoice. Default 31: a month is never longer, so a later premium can be due on its day a month after the invoice (FAL 5 kap. 1 §). */
   invoiceLeadDays?: number;
+  /**
+   * Offset the policyholder's unpaid, overdue premium against a claim's payout
+   * to them (ADR 0040, punkt 8), where the market allows it. Default false.
+   */
+  offsetUnpaidPremium?: boolean;
 }
 
-export const BILLING_SETTING_DEFAULTS: Required<BillingSettings> = { paymentIntervals: ['year'], defaultPaymentInterval: 'year', installmentFee: 0, invoiceLeadDays: 31 };
+export const BILLING_SETTING_DEFAULTS: Required<BillingSettings> = { paymentIntervals: ['year'], defaultPaymentInterval: 'year', installmentFee: 0, invoiceLeadDays: 31, offsetUnpaidPremium: false };
 
 /** The product's billing settings with defaults filled in. Pure. */
 export function billingSettingsOf(c: ProductContent): Required<BillingSettings> {
@@ -529,6 +534,7 @@ function validateBilling(b: BillingSettings, fail: (m: string) => never): void {
   if (b.invoiceLeadDays !== undefined && (!Number.isSafeInteger(b.invoiceLeadDays) || b.invoiceLeadDays < 1 || b.invoiceLeadDays > 60)) {
     fail('billing.invoiceLeadDays must be 1-60');
   }
+  if (b.offsetUnpaidPremium !== undefined && typeof b.offsetUnpaidPremium !== 'boolean') fail('billing.offsetUnpaidPremium must be true or false');
 }
 
 function validateDeductible(code: string, t: DeductibleTerms, fail: (m: string) => never): void {

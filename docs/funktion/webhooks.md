@@ -24,6 +24,7 @@ Bolagets system kan få veta när något händer i Petvold, utan att fråga. En 
 | Kreditnotor | `invoice.credited` har `kind` (`credit` eller `write-off`), och `reason` är policyhändelsen, `manual` eller `write-off` | fakturans id |
 | Bokföring | `accounting.day_closed`: dagen (`subject`), antal verifikationer, debet och kredit per valuta, kontoplanens version, kontoslag utan nummer och filens kontrollsumma (ADR 0040) | dagen |
 | Kopplade inbetalningar | `payment.matched`: konto, belopp, valuta, hur (`reference` eller `manual`), bokföringsdag och fakturan den betalade först (ADR 0040) | inbetalningens id |
+| Kvittning | `premium.offset`: obetald, förfallen premie drogs av från en ersättning innan den betalades ut (ADR 0040, punkt 8), med skada, order, beslut, policy, part, konto, ersättningen före, det kvittade beloppet, valuta och fakturorna. `invoice.paid` följer för varje faktura som blev betald, med `paidWith: payout-offset`. | kvittningens id |
 | Återkrav | `recovery.proposed`: en sänkt ersättning föreslås för återkrav, med skada, policy, part, konto, belopp och valuta. `recovery.decided`: beslutet, med `outcome` (`recover`, `offset` eller `write-off`). | återkravets id |
 | Återbetalningar | `refund.ordered`: konto, part, belopp, valuta och skäl (ADR 0040). `invoice.paid` säger med `paidWith` om en betalning eller tillgodohavandet betalade fakturan. | återbetalningens id |
 | Förfallna fakturor | `invoice.overdue`: nummer, konto, part, förfallodag, obetalt belopp, valuta, referens och påminnelsens nummer (ADR 0040) | fakturans id |

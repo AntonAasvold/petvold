@@ -129,8 +129,9 @@ export function paymentsStoreSuite(name: string, make: () => Promise<{ store: Pa
       assert.deepEqual(p?.steps[2], { status: 'paid', at: '2026-12-01T11:00:01.000Z', by: 'fake', payeeAccountId: 'pya_1', providerRef: 'fake-pyo_1', note: 'ok' });
       const pending = await store.pendingEvents(10);
       assert.deepEqual(pending.map((e) => [e.type, e.payoutId, e.paymentId]), [['payout.paid', 'pyo_1', undefined]]);
-      await store.addPayout(payoutOf(3, { claimId: 'clm_2', createdAt: '2026-12-02T10:00:00.000Z' }), { status: 'held', at: '2026-12-02T10:00:00.000Z', by: 'payments' }, []);
-      assert.deepEqual((await store.payouts({ status: 'held' })).map((x) => x.id), ['pyo_3']);
+      await store.addPayout(payoutOf(3, { claimId: 'clm_2', createdAt: '2026-12-02T10:00:00.000Z', offset: { id: 'pof_1', amount: 400 } }), { status: 'held', at: '2026-12-02T10:00:00.000Z', by: 'payments' }, []);
+      assert.deepEqual((await store.payouts({ status: 'held' })).map((x) => [x.id, x.offset]), [['pyo_3', { id: 'pof_1', amount: 400 }]], 'with the offset billing made');
+      assert.equal((await store.payout('pyo_1'))?.offset, undefined);
       assert.deepEqual((await store.payouts({ claimId: 'clm_1' })).map((x) => x.id), ['pyo_1']);
       assert.deepEqual((await store.payouts({ partyId: 'pty_anna' })).map((x) => x.id), ['pyo_1', 'pyo_3']);
       assert.equal(await store.payout('pyo_x'), null);

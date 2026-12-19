@@ -122,3 +122,16 @@ test("a payment the payer's bank took back: the bank pays it out, and the payer 
   const unmatched = (await service.handleEvent(ev('receipt.reversed', { id: 'e_rr2', paymentId: 'pay_2' }, { amount: 12_300, currency: 'SEK', reversedOn: '2027-01-12', invoiceIds: [] })))!;
   assert.deepEqual(sums(unmatched), { 'unmatched-payments': 12_300, bank: -12_300 });
 });
+
+test('unpaid premium offset against a payout settles the payer from the debt to pay out; payout.paid books the rest (UTB-10)', async () => {
+  const { service } = setup();
+  const ordered = (await service.handleEvent(ev('claim.payout_ordered', { claimId: 'clm_1' }, { payoutOrderId: 'po_1', decisionId: 'dec_1', policyId: 'pol_1', amount: 320_000, currency: 'SEK' })))!;
+  const offset = (await service.handleEvent(
+    ev('premium.offset', { offsetId: 'pof_1' }, { claimId: 'clm_1', payoutOrderId: 'po_1', policyId: 'pol_1', accountId: 'bac_1', payoutAmount: 320_000, amount: 40_000, currency: 'SEK' }),
+  ))!;
+  assert.deepEqual(sums(offset), { 'claims-payable': 40_000, 'premium-receivable': -40_000 });
+  assert.deepEqual(offset.source, { eventId: 'e_premium.offset', eventType: 'premium.offset', objectType: 'claim', objectId: 'clm_1' });
+  const paid = (await service.handleEvent(ev('payout.paid', { payoutId: 'pyo_1' }, { purpose: 'claim', claimId: 'clm_1', orderId: 'po_1', amount: 280_000, currency: 'SEK' })))!;
+  const payable = [ordered, offset, paid].reduce((s, v) => s + (sums(v)['claims-payable'] ?? 0), 0);
+  assert.equal(payable, 0, 'the debt to pay out is settled: part by the offset, the rest from the bank');
+});
