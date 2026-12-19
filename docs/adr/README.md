@@ -49,5 +49,6 @@
 | [0045](0045-generell-prissattning.md) | Generell prissättning: faktorer och rabatter som regler | Beslutad |
 | [0046](0046-dokumentationen-pa-tva-sprak.md) | Dokumentationen i back office på svenska och engelska | Föreslagen |
 | [0047](0047-offerter.md) | Offerter till blivande kunder, med PDF och länk | Beslutad |
+| [0048](0048-kundkanal-med-skrivratt.md) | Kundkanal med skrivrätt bunden till kunden, först skadeanmälan | Föreslagen |
 
 Nytt beslut: kopiera `0000-mall.md`, nästa lediga nummer, och lägg till raden här.
