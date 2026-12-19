@@ -1,6 +1,6 @@
 # 0048. Kundkanal med skrivrätt bunden till kunden, först skadeanmälan
 
-- Status: Föreslagen
+- Status: Beslutad
 - Datum: 2026-12-19
 
 ## Sammanhang
@@ -94,14 +94,14 @@ Betaltermin kräver en ny premieplan mitt i en term, vilket inte finns i dag. De
 - **Petvold sköter kundens inloggning.** Det strider mot ADR 0016: Petvold lagrar inga användare, och bolaget har redan BankID i sin portal. Valdes bort.
 - **Att tidigare försäkringstagare får anmäla skador** för tiden de hade policyn. Det är rimligt efter en överlåtelse, men ersättningen går till den som är försäkringstagare den dagen ordern görs (UTB-02). Det tas därför av kundtjänst tills vidare.
 
-## Att avgöra
+## Avgjort
 
-Varje fråga har ett förval, så att ADR:n kan beslutas som den står:
+ADR:n beslutades 2026-12-19 med förvalen:
 
-1. **Inloggningsnivå för att skriva:** förvalet är ingen kontroll, och bolaget ställer in `acr`. Alternativet är att BankID krävs som förval i marknaden SE.
-2. **Ta tillbaka en anmälan:** förvalet är ja, före beslut. Alternativet är att bara kundtjänst får göra det.
-3. **Betaluppgifter från kunden:** förvalet är ja, med spärren i UTB-07. Alternativet är att uppgifterna bara får lämnas via kundtjänst.
-4. **Bindningen för `customer-channel`:** förvalet är att den byter till `customer`. Alternativet är en ny roll, `customer-self-service`, så att `customer-channel` är orörd.
+1. **Inloggningsnivå för att skriva:** ingen kontroll som förval. Bolaget ställer in `acr`, för BankID i SE.
+2. **Ta tillbaka en anmälan:** kunden får göra det före beslut.
+3. **Betaluppgifter från kunden:** ja, med spärren i UTB-07.
+4. **Bindningen för `customer-channel`:** standardrollen byter till `customer`.
 
 ## Källor
 
