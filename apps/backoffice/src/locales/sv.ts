@@ -1172,6 +1172,7 @@ export const templates: Record<string, string> = {
   'money.recoveryDecided': 'Återkravet är beslutat.',
   'money.recover': 'Kräv tillbaka',
   'money.recoverHow': 'En fordran som bolaget driver in av kunden.',
+  'money.payoutOffset': 'Kvittad obetald premie',
   'money.offset': 'Avräkna mot tillgodohavandet',
   'money.offsetHow': 'Dras från kundens tillgodohavande, premie som annars skulle betalas tillbaka. Bara om det räcker.',
   'money.writeOffRecovery': 'Skriv av',

@@ -275,7 +275,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
     - [x] 8d: dagsavslut och kontoplan
     - [x] Återkrav, del 1: förslag i `billing` från `claim.payout_reduced`, beslut och bokföring
     - [x] Återkrav, del 2: kön under Pengar i back office
-- [ ] Kvittning av obetald, förfallen premie mot ersättning (ADR 0040 punkt 8, UTB-10): kvittningsrad i utbetalningsordern och i förklaringen till kunden, styrt av marknadsprofilen och `billing.offsetUnpaidPremium`
+- [x] Kvittning av obetald, förfallen premie mot ersättning (ADR 0040 punkt 8, UTB-10): kvittningsrad i utbetalningsordern och i förklaringen till kunden, styrt av marknadsprofilen och `billing.offsetUnpaidPremium`
 - [ ] Bokföring: SIE 4 och perioder som stängs för hand, när en installation behöver dem (ADR 0040, steg 6b)
 - [ ] Fler betalsätt: sparat kort via Stripe, och betalningsinitiering med open banking (PSD2)
 - [ ] ADR: distribution och provision

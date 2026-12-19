@@ -81,7 +81,13 @@ export type Payout = Payee & {
   policyId?: string;
   market: string;
   currency: string;
+  /** What is paid out: the order's amount less any offset. */
   amount: number;
+  /**
+   * claim: unpaid, overdue premium that billing offset against the order
+   * before it was paid (ADR 0040, punkt 8). The order was amount + offset.amount.
+   */
+  offset?: { id: string; amount: number };
   provider: string;
   sourceEventId: string;
   createdAt: Timestamp;

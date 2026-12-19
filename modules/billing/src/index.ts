@@ -11,6 +11,7 @@ import { addDays, marketDate, type ISODate, type Timestamp } from '@petvold/comm
 import {
   PAYMENT_INTERVALS,
   addMonths,
+  allocatePayment,
   applyBpHalfUp,
   daysBetween,
   distributeAdjustment,
@@ -54,6 +55,8 @@ export interface BillingMarketRules {
   paymentReference: ReferenceType;
   /** Unpaid premium (ADR 0040, punkt 7): days after the due date for the reminder and for notice of cancellation. */
   dunning: DunningRules;
+  /** Whether unpaid, overdue premium may be offset against a claim's payout (ADR 0040, punkt 8); the product also has to turn it on. */
+  offsetUnpaidPremium: boolean;
   sources: string[];
 }
 
@@ -66,6 +69,7 @@ export const BILLING_MARKET_RULES: Record<string, BillingMarketRules> = {
     paymentReference: 'ocr',
     // A reminder a week after the due date, and notice of cancellation two weeks after that.
     dunning: { reminderAfterDays: 7, cancellationNoticeAfterDays: 21 },
+    offsetUnpaidPremium: true,
     sources: [
       'Insurance Contracts Act (2005:104) chapter 5 section 1 first paragraph: the first premium need not be paid earlier than fourteen days after the demand was sent',
       'Insurance Contracts Act chapter 5 section 1 second and third paragraphs: a later premium period, and a renewal, need not be paid earlier than a month after the demand was sent',
@@ -73,6 +77,7 @@ export const BILLING_MARKET_RULES: Record<string, BillingMarketRules> = {
       'Bankgirot, OCR reference control: a reference with a length digit and a mod 10 check digit',
       'Accounting Act (1999:1078) chapter 5 section 7: invoices numbered in an unbroken series',
       'Insurance Contracts Act chapter 5 section 2: the insurer may cancel for unpaid premium; it takes effect fourteen days after it was sent, and not at all if the premium is paid within that time',
+      'Set-off (kvittning) under general Swedish law of obligations: two claims between the same parties, of the same kind, may be set off when the set-off claim is due; unpaid premium that is due and a payout to the same policyholder are both money claims between them',
     ],
   },
 };
@@ -216,7 +221,7 @@ export interface Invoice {
 /** What the module tells others (ADR 0008, 0033). Written with the change. */
 export interface BillingEvent {
   id: string;
-  type: 'invoice.issued' | 'invoice.credited' | 'invoice.paid' | 'invoice.overdue' | 'refund.ordered' | 'payment.matched' | 'recovery.proposed' | 'recovery.decided' | 'receipt.reversed';
+  type: 'invoice.issued' | 'invoice.credited' | 'invoice.paid' | 'invoice.overdue' | 'refund.ordered' | 'payment.matched' | 'recovery.proposed' | 'recovery.decided' | 'receipt.reversed' | 'premium.offset';
   /** invoice.*: the invoice. */
   invoiceId?: string;
   /** refund.ordered: the refund. */
@@ -225,6 +230,8 @@ export interface BillingEvent {
   paymentId?: string;
   /** recovery.*: the recovery. */
   recoveryId?: string;
+  /** premium.offset: the offset. */
+  offsetId?: string;
   market: string;
   occurredAt: Timestamp;
   data: Record<string, unknown>;
@@ -276,6 +283,8 @@ export interface ProductSource {
     defaultPaymentInterval: PaymentInterval;
     installmentFee: number;
     invoiceLeadDays: number;
+    /** Offset unpaid, overdue premium against a claim's payout (ADR 0040, punkt 8). Omitted: false. */
+    offsetUnpaidPremium?: boolean;
   } | null>;
 }
 
@@ -393,9 +402,47 @@ export interface BillingStore {
    * Throws InvoiceConflictError, and stores nothing, if that step is taken.
    */
   addDunningStep(invoiceId: string, seq: number, step: DunningStep, events: BillingEvent[]): Promise<void>;
+  /**
+   * Offsets unpaid premium against a payout (ADR 0040, punkt 8), in one
+   * transaction with the account locked against payments: `plan` sees the
+   * ledger and gives the offset with its events, or null for none. Once per
+   * payout order: a second call gives the stored one, or null if none was made.
+   */
+  addPayoutOffset(orderId: string, accountId: string, plan: (ledger: AccountLedger) => { offset: PayoutOffset; events: BillingEvent[] } | null): Promise<PayoutOffset | null>;
+  payoutOffset(orderId: string): Promise<PayoutOffset | null>;
+  /** Oldest first. */
+  payoutOffsets(filter: { claimId?: string; accountId?: string; market?: string }): Promise<PayoutOffset[]>;
   /** Unpublished events, oldest first. */
   pendingEvents(limit: number): Promise<BillingEvent[]>;
   markPublished(ids: string[], at: Timestamp): Promise<void>;
+}
+
+/**
+ * Unpaid, overdue premium offset against a claim's payout to the policyholder
+ * (ADR 0040, punkt 8). Made once per payout order, before the payout is sent,
+ * and never changed. The payout is the order's amount less this.
+ */
+export interface PayoutOffset {
+  id: string;
+  /** The claim's payout order (claim.payout_ordered). */
+  orderId: string;
+  claimId: string;
+  decisionId: string;
+  policyId: string;
+  /** The policyholder, who is paid and owes the premium. */
+  partyId: string;
+  accountId: string;
+  market: string;
+  currency: string;
+  /** The payout ordered, before the offset. */
+  payoutAmount: number;
+  /** Taken off the payout: what it paid of the invoices. Never more than the payout. */
+  amount: number;
+  /** What it paid of each invoice, the oldest due first. */
+  invoices: { invoiceId: string; invoiceNo: string; amount: number }[];
+  /** The day it was made: an invoice due before it was overdue. */
+  onDate: ISODate;
+  at: Timestamp;
 }
 
 export class InvoiceConflictError extends Error {
@@ -920,6 +967,93 @@ export class BillingService {
    * write-off gives up at most what is unpaid. Within the person's limit it is
    * made at once; above it, it is a proposal for someone else.
    */
+  /**
+   * Offsets the policyholder's unpaid, overdue premium against a claim's payout
+   * to them (ADR 0040, punkt 8), when the market allows it and the policy's
+   * product turns it on. The invoices on their payer account in the payout's
+   * market and currency that were due before `onDate` are paid, the oldest
+   * first, never more than the payout. Once per payout order: payments asks
+   * before it sends the payout and pays the rest. null: nothing is offset.
+   */
+  async offsetPayout(o: { orderId: string; claimId: string; decisionId: string; policyId: string; partyId: string; market: string; currency: string; amount: number; onDate: ISODate }): Promise<PayoutOffset | null> {
+    const made = await this.d.store.payoutOffset(o.orderId);
+    if (made) return made;
+    if (!(this.d.rules ?? BILLING_MARKET_RULES)[o.market]?.offsetUnpaidPremium) return null;
+    const plan = (await this.currentPlans({ policyId: o.policyId })).at(-1);
+    if (!plan || !(await this.d.products.billing(plan.productVersion))?.offsetUnpaidPremium) return null;
+    const account = await this.d.store.accountFor(o.partyId, o.market, o.currency);
+    if (!account) return null;
+    const at = this.d.clock.now();
+    const offset = await this.d.store.addPayoutOffset(o.orderId, account.id, (ledger) => {
+      const balances = invoiceBalances(ledger.invoices, ledger.creditNotes, ledger.allocations, ledger.creditApplications);
+      const overdue = ledger.invoices
+        .filter((i) => i.currency === o.currency && i.dueDate < o.onDate)
+        .map((i) => ({ id: i.id, dueDate: i.dueDate, open: balances.get(i.id)!.open }))
+        .filter((i) => i.open > 0);
+      const owed = overdue.reduce((s, i) => s + i.open, 0);
+      if (owed === 0 || o.amount <= 0) return null;
+      const { allocations } = allocatePayment(Math.min(o.amount, owed), overdue);
+      const byId = new Map(ledger.invoices.map((i) => [i.id, i]));
+      const offset: PayoutOffset = {
+        id: this.d.ids.next('pof'),
+        orderId: o.orderId,
+        claimId: o.claimId,
+        decisionId: o.decisionId,
+        policyId: o.policyId,
+        partyId: o.partyId,
+        accountId: account.id,
+        market: o.market,
+        currency: o.currency,
+        payoutAmount: o.amount,
+        amount: allocations.reduce((s, a) => s + a.amount, 0),
+        invoices: allocations.map((a) => ({ invoiceId: a.id, invoiceNo: byId.get(a.id)!.number, amount: a.amount })),
+        onDate: o.onDate,
+        at,
+      };
+      const paid = allocations.filter((a) => a.amount === overdue.find((i) => i.id === a.id)!.open);
+      const events: BillingEvent[] = [
+        {
+          id: this.d.ids.next('bev'),
+          type: 'premium.offset',
+          offsetId: offset.id,
+          market: o.market,
+          occurredAt: at,
+          data: {
+            claimId: o.claimId,
+            payoutOrderId: o.orderId,
+            decisionId: o.decisionId,
+            policyId: o.policyId,
+            partyId: o.partyId,
+            accountId: account.id,
+            payoutAmount: o.amount,
+            amount: offset.amount,
+            currency: o.currency,
+            invoices: offset.invoices,
+          },
+        },
+        ...paid.map((a): BillingEvent => {
+          const i = byId.get(a.id)!;
+          return {
+            id: this.d.ids.next('bev'),
+            type: 'invoice.paid',
+            invoiceId: i.id,
+            market: i.market,
+            occurredAt: at,
+            data: { invoiceNo: i.number, accountId: i.accountId, partyId: i.partyId, total: i.total, currency: i.currency, paidWith: 'payout-offset', offsetId: offset.id, paidOn: o.onDate },
+          };
+        }),
+      ];
+      return { offset, events };
+    });
+    if (offset) await this.voidPaidNotices(account.id, o.onDate);
+    return offset;
+  }
+
+  /** The offsets against payouts (ADR 0040, punkt 8), oldest first. */
+  async payoutOffsets(filter: { claimId?: string; accountId?: string; market?: string }): Promise<PayoutOffset[]> {
+    return this.d.store.payoutOffsets(filter);
+  }
+
   /**
    * claim.payout_reduced: the claim's payout went down after it was ordered
    * (ADR 0040, punkt 8). Proposes recovery of the difference from the
@@ -1688,7 +1822,12 @@ export class InMemoryBillingStore implements BillingStore {
 
   async ledger(accountId: string): Promise<AccountLedger> {
     const reversed = this.reversalList.filter((r) => r.accountId === accountId);
-    const received = this.receiptList.filter((r) => this.matches.get(r.paymentId)?.accountId === accountId).reduce((s, r) => s + r.amount, 0) - reversed.reduce((s, r) => s + r.amount, 0);
+    const offsets = this.offsetList.filter((o) => o.accountId === accountId);
+    // An offset against a payout is money for the account, like a payment: what it paid of each invoice is an allocation.
+    const received =
+      this.receiptList.filter((r) => this.matches.get(r.paymentId)?.accountId === accountId).reduce((s, r) => s + r.amount, 0) -
+      reversed.reduce((s, r) => s + r.amount, 0) +
+      offsets.reduce((s, o) => s + o.amount, 0);
     return structuredClone({
       invoices: this.invoiceList.filter((i) => i.accountId === accountId),
       creditNotes: this.creditList.filter((c) => c.accountId === accountId),
@@ -1696,6 +1835,7 @@ export class InMemoryBillingStore implements BillingStore {
       allocations: [
         ...this.allocationList.filter((a) => a.accountId === accountId),
         ...reversed.flatMap((r) => r.allocations.map((a) => ({ paymentId: r.paymentId, invoiceId: a.invoiceId, accountId, amount: -a.amount }))),
+        ...offsets.flatMap((o) => o.invoices.map((a) => ({ paymentId: o.id, invoiceId: a.invoiceId, accountId, amount: a.amount }))),
       ],
       received,
       creditApplications: this.applicationList.filter((a) => a.accountId === accountId),
@@ -1706,6 +1846,28 @@ export class InMemoryBillingStore implements BillingStore {
 
   private readonly applicationList: CreditApplication[] = [];
   private readonly refundList: Refund[] = [];
+  private readonly offsetList: PayoutOffset[] = [];
+
+  async addPayoutOffset(orderId: string, accountId: string, plan: (ledger: AccountLedger) => { offset: PayoutOffset; events: BillingEvent[] } | null) {
+    const made = this.offsetList.find((o) => o.orderId === orderId);
+    if (made) return structuredClone(made);
+    const done = plan(await this.ledger(accountId));
+    if (!done) return null;
+    this.offsetList.push(structuredClone(done.offset));
+    this.outbox.push(...structuredClone(done.events));
+    return structuredClone(done.offset);
+  }
+
+  async payoutOffset(orderId: string) {
+    const o = this.offsetList.find((x) => x.orderId === orderId);
+    return o ? structuredClone(o) : null;
+  }
+
+  async payoutOffsets(filter: { claimId?: string; accountId?: string; market?: string }) {
+    return structuredClone(
+      this.offsetList.filter((o) => (!filter.claimId || o.claimId === filter.claimId) && (!filter.accountId || o.accountId === filter.accountId) && (!filter.market || o.market === filter.market)),
+    );
+  }
   private readonly reversalList: ReceiptReversal[] = [];
 
   async addReversal(r: ReceiptReversal, events: BillingEvent[]) {

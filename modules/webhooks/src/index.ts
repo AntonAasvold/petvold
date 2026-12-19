@@ -17,7 +17,7 @@ export type Timestamp = string;
  * and 6). Anything else in a module's event stays inside Petvold: names, notes,
  * who did it. Types are versioned: a breaking change is a new `.vN`.
  */
-export type SubjectField = 'policyId' | 'applicationId' | 'offerId' | 'claimId' | 'animalId' | 'noticeId' | 'runId' | 'invoiceId' | 'paymentId' | 'payoutId' | 'refundId' | 'recoveryId' | 'mandateId' | 'collectionId' | 'day';
+export type SubjectField = 'policyId' | 'applicationId' | 'offerId' | 'claimId' | 'animalId' | 'noticeId' | 'runId' | 'invoiceId' | 'paymentId' | 'payoutId' | 'refundId' | 'recoveryId' | 'offsetId' | 'mandateId' | 'collectionId' | 'day';
 
 /** A request for information (ADR 0036): what was asked for and when it is due, never the note. */
 const INFORMATION_FIELDS = ['requestId', 'recipient', 'items', 'dueDate', 'status'];
@@ -55,6 +55,8 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   // A claim's payout lowered after it was ordered, proposed for recovery, and a person's decision on it (ADR 0040, punkt 8).
   'recovery.proposed': { source: 'billing', subject: 'recoveryId', fields: ['claimId', 'policyId', 'partyId', 'accountId', 'amount', 'currency'] },
   'recovery.decided': { source: 'billing', subject: 'recoveryId', fields: ['claimId', 'policyId', 'partyId', 'accountId', 'amount', 'currency', 'outcome'] },
+  // Unpaid premium offset against a claim's payout before it was paid (ADR 0040, punkt 8).
+  'premium.offset': { source: 'billing', subject: 'offsetId', fields: ['claimId', 'payoutOrderId', 'decisionId', 'policyId', 'partyId', 'accountId', 'payoutAmount', 'amount', 'currency', 'invoices'] },
   'mandate.activated': { source: 'payments', subject: 'mandateId', fields: ['partyId', 'payerAccountId', 'scheme', 'payerNumber'] },
   'mandate.ended': { source: 'payments', subject: 'mandateId', fields: ['partyId', 'payerAccountId', 'scheme', 'status', 'code'] },
   'collection.failed': { source: 'payments', subject: 'collectionId', fields: ['invoiceId', 'payerAccountId', 'partyId', 'amount', 'currency', 'paymentDate', 'code'] },
@@ -63,7 +65,7 @@ export const PUBLIC_EVENTS: Record<string, { source: string; subject: SubjectFie
   // A payment belongs to a payer now (ADR 0040): by its reference, or matched by a person.
   'payment.matched': { source: 'billing', subject: 'paymentId', fields: ['accountId', 'amount', 'currency', 'how', 'bookedOn', 'invoiceId'] },
   'invoice.overdue': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'dueDate', 'open', 'currency', 'reference', 'reminderNo'] },
-  'invoice.paid': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'total', 'currency', 'paidWith', 'paymentId', 'paidOn'] },
+  'invoice.paid': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'total', 'currency', 'paidWith', 'paymentId', 'offsetId', 'paidOn'] },
   'invoice.issued': { source: 'billing', subject: 'invoiceId', fields: ['invoiceNo', 'accountId', 'partyId', 'issueDate', 'dueDate', 'total', 'currency', 'reference', 'policyIds', 'paymentMethod'] },
   // A day of verifications closed and handed over (ADR 0040). The file with GET /v1/day-closes/{market}/{day}/file.
   'accounting.day_closed': { source: 'accounting', subject: 'day', fields: ['verificationCount', 'totals', 'chartVersion', 'unmapped', 'csvSha256'] },
@@ -106,6 +108,7 @@ export interface SourceEvent {
   payoutId?: string;
   refundId?: string;
   recoveryId?: string;
+  offsetId?: string;
   mandateId?: string;
   collectionId?: string;
   /** accounting.day_closed: the day. */

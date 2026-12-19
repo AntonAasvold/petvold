@@ -195,6 +195,7 @@ En produktversion säger vad som kan säljas och med vilka val (ADR 0023). Id:t 
 | `billing.defaultPaymentInterval` | Intervallet när inget väljs. Ett av `paymentIntervals`. | `year` (förval) |
 | `billing.installmentFee` | Avgift per delbetalning i minsta enhet, 0–100 000. Tas bara när intervallet är kortare än ett år. | 0 (förval) |
 | `billing.invoiceLeadDays` | Dagar före förfallodagen som en delbetalning kommer med på en faktura, 1–60. Sparas på premieplanen när den görs, och faktureringen använder planens värde (ADR 0040). En senare premie förfaller tidigast en månad efter fakturan (FAL 5 kap. 1 §), så under 31 dagar flyttas förfallodagen. | 31 (förval) |
+| `billing.offsetUnpaidPremium` | Kvitta försäkringstagarens obetalda, förfallna premie mot en ersättning innan den betalas ut, där marknaden tillåter det ([Premier och betalningar](premier.md#kvittning-av-obetald-premie)). Aldrig när en klinik får ersättningen. | `false` (förval) |
 | `life` | Livförsäkring som valfritt moment (ADR 0043), se [Livförsäkring](#livförsäkring). Utelämnad: produkten har ingen. | `SE-HUND-VV-LIV` |
 | `documents` | Produktens dokument till kunden (ADR 0032), se [Produktens dokument](#produktens-dokument) | villkor, förköpsinformation och faktablad på svenska och engelska |
 

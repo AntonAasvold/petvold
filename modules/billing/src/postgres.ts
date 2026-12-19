@@ -4,7 +4,7 @@
  * plans never change.
  */
 import type pg from 'pg';
-import { InvoiceConflictError, MatchConflictError, type Recovery, type AccountLedger, type Allocation, type BillingEvent, type CreditApplication, type CreditProposal, type DunningStep, type Refund, type BillingStore, type CreditNote, type Invoice, type InvoiceFilter, type PayerAccount, type PaymentMatch, type PaymentMethodChange, type PaymentReceipt, type ReceiptReversal, type PlanRecord } from './index.ts';
+import { InvoiceConflictError, MatchConflictError, type Recovery, type AccountLedger, type Allocation, type BillingEvent, type CreditApplication, type CreditProposal, type DunningStep, type Refund, type BillingStore, type CreditNote, type Invoice, type InvoiceFilter, type PayerAccount, type PaymentMatch, type PaymentMethodChange, type PaymentReceipt, type PayoutOffset, type ReceiptReversal, type PlanRecord } from './index.ts';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -365,7 +365,7 @@ export class PostgresBillingStore implements BillingStore {
 
   /** The account's ledger, read with the given connection: inside a transaction, after the account's lock. */
   private async ledgerWith(db: Queryable, accountId: string): Promise<AccountLedger> {
-    const [inv, cred, alloc, rec, apps, refunded, offset, rev] = await Promise.all([
+    const [inv, cred, alloc, rec, apps, refunded, offset, rev, pof] = await Promise.all([
       db.query(`select ${INVOICE} from billing.invoice i where i.account_id = $1 order by i.created_at, i.invoice_no collate "C"`, [accountId]),
       db.query(`select ${CREDIT} from billing.credit_note c where c.account_id = $1 order by c.created_at, c.credit_note_no collate "C"`, [accountId]),
       db.query(`select payment_id, invoice_id, account_id, amount from billing.allocation where account_id = $1 order by payment_id collate "C", invoice_id collate "C"`, [accountId]),
@@ -374,14 +374,21 @@ export class PostgresBillingStore implements BillingStore {
       db.query(`select coalesce(sum(amount), 0) as refunded from billing.refund where account_id = $1`, [accountId]),
       db.query(`select coalesce(sum(r.amount), 0) as offset from billing.recovery r join billing.recovery_decision d using (recovery_id) where r.account_id = $1 and d.outcome = 'offset'`, [accountId]),
       db.query(`select payment_id, amount, allocations from billing.payment_reversal where account_id = $1 order by at, payment_id collate "C"`, [accountId]),
+      db.query(`select offset_id, amount, invoices from billing.payout_offset where account_id = $1 order by at, offset_id collate "C"`, [accountId]),
     ]);
+    // An offset against a payout is money for the account, like a payment: what it paid of each invoice is an allocation.
+    const offsets = pof.rows.map((r) => ({ id: String(r.offset_id), amount: Number(r.amount), invoices: r.invoices as { invoiceId: string; amount: number }[] }));
     // A reversal takes back what the payment paid: negative allocations beside the ones that never change.
     const reversed = rev.rows.map((r) => ({ paymentId: String(r.payment_id), amount: Number(r.amount), allocations: r.allocations as { invoiceId: string; amount: number }[] }));
     return {
       invoices: inv.rows.map(invoice),
       creditNotes: cred.rows.map(creditNote),
-      allocations: [...alloc.rows.map(allocation), ...reversed.flatMap((r) => r.allocations.map((a) => ({ paymentId: r.paymentId, invoiceId: a.invoiceId, accountId, amount: -a.amount })))],
-      received: Number(rec.rows[0].received) - reversed.reduce((s, r) => s + r.amount, 0),
+      allocations: [
+        ...alloc.rows.map(allocation),
+        ...reversed.flatMap((r) => r.allocations.map((a) => ({ paymentId: r.paymentId, invoiceId: a.invoiceId, accountId, amount: -a.amount }))),
+        ...offsets.flatMap((o) => o.invoices.map((a) => ({ paymentId: o.id, invoiceId: a.invoiceId, accountId, amount: a.amount }))),
+      ],
+      received: Number(rec.rows[0].received) - reversed.reduce((s, r) => s + r.amount, 0) + offsets.reduce((s, o) => s + o.amount, 0),
       creditApplications: apps.rows.map(application),
       refunded: Number(refunded.rows[0].refunded),
       offset: Number(offset.rows[0].offset),
@@ -480,6 +487,86 @@ export class PostgresBillingStore implements BillingStore {
     } finally {
       db.release();
     }
+  }
+
+  async addPayoutOffset(orderId: string, accountId: string, plan: (ledger: AccountLedger) => { offset: PayoutOffset; events: BillingEvent[] } | null): Promise<PayoutOffset | null> {
+    const db = await this.pool.connect();
+    try {
+      await db.query('begin');
+      // The same lock as payments: an open amount is never paid twice.
+      await db.query(`select pg_advisory_xact_lock(hashtext('billing.account:' || $1))`, [accountId]);
+      const made = await this.offsetRows(db, `order_id = $1`, [orderId]);
+      if (made[0]) {
+        await db.query('rollback');
+        return made[0];
+      }
+      const done = plan(await this.ledgerWith(db, accountId));
+      if (!done) {
+        await db.query('rollback');
+        return null;
+      }
+      const o = done.offset;
+      await db.query(
+        `insert into billing.payout_offset (offset_id, order_id, claim_id, decision_id, policy_id, party_id, account_id, market, currency, payout_amount, amount, invoices, on_date, at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [o.id, o.orderId, o.claimId, o.decisionId, o.policyId, o.partyId, o.accountId, o.market, o.currency, o.payoutAmount, o.amount, JSON.stringify(o.invoices), o.onDate, o.at],
+      );
+      for (const e of done.events) {
+        await db.query(`insert into billing.outbox (event_id, type, invoice_id, offset_id, market, occurred_at, data) values ($1, $2, $3, $4, $5, $6, $7)`, [
+          e.id,
+          e.type,
+          e.invoiceId ?? null,
+          e.offsetId ?? null,
+          e.market,
+          e.occurredAt,
+          JSON.stringify(e.data),
+        ]);
+      }
+      await db.query('commit');
+      return o;
+    } catch (err) {
+      await db.query('rollback');
+      throw err;
+    } finally {
+      db.release();
+    }
+  }
+
+  async payoutOffset(orderId: string): Promise<PayoutOffset | null> {
+    return (await this.offsetRows(this.pool, `order_id = $1`, [orderId]))[0] ?? null;
+  }
+
+  async payoutOffsets(filter: { claimId?: string; accountId?: string; market?: string }): Promise<PayoutOffset[]> {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (filter.claimId) where.push(`claim_id = $${args.push(filter.claimId)}`);
+    if (filter.accountId) where.push(`account_id = $${args.push(filter.accountId)}`);
+    if (filter.market) where.push(`market = $${args.push(filter.market)}`);
+    return this.offsetRows(this.pool, where.length ? where.join(' and ') : 'true', args);
+  }
+
+  private async offsetRows(db: Queryable, where: string, args: unknown[]): Promise<PayoutOffset[]> {
+    const { rows } = await db.query(
+      `select offset_id, order_id, claim_id, decision_id, policy_id, party_id, account_id, market, currency, payout_amount, amount, invoices, to_char(on_date, 'YYYY-MM-DD') as on_date, at
+       from billing.payout_offset where ${where} order by at, offset_id collate "C"`,
+      args,
+    );
+    return rows.map((r) => ({
+      id: r.offset_id,
+      orderId: r.order_id,
+      claimId: r.claim_id,
+      decisionId: r.decision_id,
+      policyId: r.policy_id,
+      partyId: r.party_id,
+      accountId: r.account_id,
+      market: r.market,
+      currency: r.currency,
+      payoutAmount: Number(r.payout_amount),
+      amount: Number(r.amount),
+      invoices: r.invoices,
+      onDate: r.on_date,
+      at: iso(r.at),
+    }));
   }
 
   private async recoveryOutbox(db: Queryable, e: BillingEvent): Promise<void> {
@@ -814,7 +901,7 @@ export class PostgresBillingStore implements BillingStore {
 
   async pendingEvents(limit: number): Promise<BillingEvent[]> {
     const { rows } = await this.pool.query(
-      `select seq, event_id, type, invoice_id, refund_id, payment_id, recovery_id, market, occurred_at, data from billing.outbox where published_at is null order by seq limit $1`,
+      `select seq, event_id, type, invoice_id, refund_id, payment_id, recovery_id, offset_id, market, occurred_at, data from billing.outbox where published_at is null order by seq limit $1`,
       [limit],
     );
     return rows.map((r) => ({
@@ -824,6 +911,7 @@ export class PostgresBillingStore implements BillingStore {
       ...(r.refund_id ? { refundId: r.refund_id } : {}),
       ...(r.payment_id ? { paymentId: r.payment_id } : {}),
       ...(r.recovery_id ? { recoveryId: r.recovery_id } : {}),
+      ...(r.offset_id ? { offsetId: r.offset_id } : {}),
       market: r.market,
       occurredAt: iso(r.occurred_at),
       data: r.data,
