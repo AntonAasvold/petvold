@@ -507,7 +507,18 @@ export function createApp(d: AppDeps) {
     if (!seq) return problem(c, 422, 'seq must be a positive integer');
     const explanation = await d.service.explainDecision(c.req.param('claimId'), seq);
     const locale = pickLocale(c.req.header('accept-language'));
-    return send(c, localizeExplanation(explanation, locale));
+    // Unpaid premium offset against this decision's payout (ADR 0040, punkt 8), from billing.
+    const offsets = (await billing.payoutOffsets({ claimId: explanation.claimId }))
+      .filter((o) => o.decisionId === explanation.decisionId)
+      .map((o) => {
+        const invoices = o.invoices.map((i) => ({ invoiceNo: i.invoiceNo, amount: i.amount }));
+        const message = renderRule(
+          { reason: 'payout.offset', params: { invoices: invoices.map((i) => i.invoiceNo).join(', '), amount: o.amount, payoutAmount: o.payoutAmount, currency: o.currency } },
+          locale,
+        );
+        return { offsetId: o.id, payoutAmount: o.payoutAmount, amount: o.amount, currency: o.currency, invoices, message };
+      });
+    return send(c, { ...localizeExplanation(explanation, locale), ...(offsets.length ? { offsets } : {}) });
   });
 
   app.post('/v1/claims/:claimId/decisions/:seq/review-requests', async (c) => {

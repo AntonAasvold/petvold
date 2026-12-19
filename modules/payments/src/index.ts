@@ -321,6 +321,14 @@ export interface PaymentsDeps {
   autogiro?: AutogiroPayee;
   /** A party's Swedish personal number, which a new mandate in the Autogiro file needs (TK04). null if there is none. */
   personalNumbers?: { personalNumberOf(partyId: string): Promise<string | null> };
+  /**
+   * Billing, which offsets the policyholder's unpaid, overdue premium against a
+   * claim's payout to them (ADR 0040, punkt 8), once per order. null: nothing.
+   * Omitted: no offsets.
+   */
+  offsets?: {
+    offsetPayout(o: { orderId: string; claimId: string; decisionId: string; policyId: string; partyId: string; market: string; currency: string; amount: number; onDate: ISODate }): Promise<{ id: string; amount: number } | null>;
+  };
 }
 
 /** A file read into payments, e.g. a bank's camt.054 (ADR 0040, punkt 12). Never changes. */
@@ -475,6 +483,9 @@ export class PaymentsService {
    * is held when the details are new. Repeats give nothing new. Without an
    * adapter that pays out in the market, Petvold makes no payout: the order
    * stays with the insurer's systems, as claim.payout_ordered says it.
+   * Before a payout to the policyholder, billing may offset their unpaid,
+   * overdue premium (ADR 0040, punkt 8): the payout is the rest, and none if
+   * the offset took all of it. Never for a clinic: it owes no premium.
    */
   async handleClaimEvent(e: { id: string; type: string; claimId?: string; market: string; occurredAt: Timestamp; data: Record<string, unknown> }): Promise<PayoutView | null> {
     if (e.type !== 'claim.payout_ordered' || !e.claimId) return null;
@@ -489,22 +500,30 @@ export class PaymentsService {
     const clinicId = typeof e.data.clinicId === 'string' ? e.data.clinicId : undefined;
     const agreement = clinicId ? (await this.d.store.agreements({ clinicId, market: e.market })).some((a) => agreementInForce(a, day)) : false;
     let payee: Payee;
+    let offset: { id: string; amount: number } | null = null;
+    const amount = Number(e.data.amount);
+    const currency = String(e.data.currency);
+    const decisionId = String(e.data.decisionId);
     if (clinicId && agreement) {
       payee = { clinicId };
     } else {
       const partyId = await this.d.policies.policyholderOn(policyId, day);
       if (!partyId) throw new Error(`No policyholder for ${policyId}, for payout order ${orderId}`);
       payee = { partyId };
+      offset = (await this.d.offsets?.offsetPayout({ orderId, claimId: e.claimId, decisionId, policyId, partyId, market: e.market, currency, amount, onDate: day })) ?? null;
     }
+    // All of it went to the premium: nothing to pay out.
+    if (offset && offset.amount >= amount) return null;
     return this.createPayout(provider, payee, {
       purpose: 'claim',
       orderId,
       claimId: e.claimId,
-      decisionId: String(e.data.decisionId),
+      decisionId,
       policyId,
       market: e.market,
-      currency: String(e.data.currency),
-      amount: Number(e.data.amount),
+      currency,
+      amount: amount - (offset?.amount ?? 0),
+      ...(offset ? { offset: { id: offset.id, amount: offset.amount } } : {}),
       sourceEventId: e.id,
     });
   }
@@ -532,7 +551,7 @@ export class PaymentsService {
   private async createPayout(
     provider: PaymentProvider,
     payee: Payee,
-    o: Pick<Payout, 'purpose' | 'orderId' | 'claimId' | 'decisionId' | 'policyId' | 'market' | 'currency' | 'amount' | 'sourceEventId'>,
+    o: Pick<Payout, 'purpose' | 'orderId' | 'claimId' | 'decisionId' | 'policyId' | 'market' | 'currency' | 'amount' | 'offset' | 'sourceEventId'>,
   ): Promise<PayoutView> {
     const existing = (await this.d.store.payouts({ orderId: o.orderId }))[0];
     if (existing) return existing;

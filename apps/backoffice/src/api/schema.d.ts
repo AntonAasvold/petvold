@@ -5890,6 +5890,11 @@ export interface components {
                  * @default 31
                  */
                 invoiceLeadDays: number;
+                /**
+                 * @description Offset the policyholder's unpaid, overdue premium against a claim's payout to them, where the market allows it (ADR 0040, punkt 8). Not when a clinic is paid.
+                 * @default false
+                 */
+                offsetUnpaidPremium: boolean;
             };
             vetCare: {
                 annualLimits: components["schemas"]["NonNegativeMoney"][];
@@ -6291,7 +6296,13 @@ export interface components {
             policyId?: string;
             market: components["schemas"]["Market"];
             currency: components["schemas"]["Currency"];
+            /** @description What is paid out: the order less any offset. */
             amount: number;
+            /** @description Unpaid, overdue premium that billing offset against the order before it was paid (ADR 0040, punkt 8). The order was amount + offset.amount. An order the offset took all of has no payout. */
+            offset?: {
+                id: string;
+                amount: number;
+            };
             /** @description The payee when it is the policyholder, on the day of the order. */
             partyId?: string;
             /** @description The payee when it is a clinic with an agreement. */
@@ -8355,6 +8366,21 @@ export interface components {
             };
             /** @description Set when this decision answers a review request. */
             reviewRequestId?: string;
+            /** @description Unpaid, overdue premium offset against the decision's payout before it was paid (ADR 0040, punkt 8): the customer was paid the rest. Omitted: none. */
+            offsets?: {
+                offsetId: string;
+                /** @description The payout ordered */
+                payoutAmount: number;
+                /** @description Taken off the payout. */
+                amount: number;
+                currency: components["schemas"]["Currency"];
+                invoices: {
+                    invoiceNo: string;
+                    amount: number;
+                }[];
+                /** @description The offset in words */
+                message?: string;
+            }[];
             humanReview: {
                 /** @description A human review of this decision can be requested now. */
                 available: boolean;

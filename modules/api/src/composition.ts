@@ -395,7 +395,7 @@ export async function compose(config: InstallationConfig): Promise<Installation>
   // Billing (ADR 0040): payer accounts and premium plans from the policy events below.
   const billingPool = pool('billing', 2);
   const billingStore: BillingStore = billingPool ? new PostgresBillingStore(billingPool) : new InMemoryBillingStore();
-  const billing = new BillingService({
+  const billing: BillingService = new BillingService({
     store: billingStore,
     products: billingProductSource(products),
     policies: billingPolicySource(policies),
@@ -423,6 +423,8 @@ export async function compose(config: InstallationConfig): Promise<Installation>
     ids,
     // The policyholder is paid (ADR 0040, punkt 8).
     policies: billingPolicySource(policies),
+    // Unpaid, overdue premium is offset before a payout to the policyholder (ADR 0040, punkt 8).
+    offsets: { offsetPayout: (o) => billing.offsetPayout(o) },
     newPayeeHoldDays: config.payments?.newPayeeHoldDays ?? 0,
     // A payout file names the payee (pain.001): the party's name, a clinic's id.
     payeeNames: {

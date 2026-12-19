@@ -383,9 +383,26 @@ export class PostgresPaymentsStore implements PaymentsStore {
     try {
       await client.query('begin');
       const ins = await client.query(
-        `insert into payments.payout (payout_id, purpose, order_id, claim_id, decision_id, policy_id, market, currency, amount, party_id, clinic_id, provider, source_event_id, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (order_id) do nothing`,
-        [p.id, p.purpose, p.orderId, p.claimId ?? null, p.decisionId ?? null, p.policyId ?? null, p.market, p.currency, p.amount, p.partyId ?? null, p.clinicId ?? null, p.provider, p.sourceEventId, p.createdAt],
+        `insert into payments.payout (payout_id, purpose, order_id, claim_id, decision_id, policy_id, market, currency, amount, party_id, clinic_id, provider, source_event_id, created_at, offset_id, offset_amount)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) on conflict (order_id) do nothing`,
+        [
+          p.id,
+          p.purpose,
+          p.orderId,
+          p.claimId ?? null,
+          p.decisionId ?? null,
+          p.policyId ?? null,
+          p.market,
+          p.currency,
+          p.amount,
+          p.partyId ?? null,
+          p.clinicId ?? null,
+          p.provider,
+          p.sourceEventId,
+          p.createdAt,
+          p.offset?.id ?? null,
+          p.offset?.amount ?? null,
+        ],
       );
       if (ins.rowCount === 0) {
         await client.query('rollback');
@@ -438,7 +455,7 @@ export class PostgresPaymentsStore implements PaymentsStore {
 
   private async payoutRows(where: string, params: unknown[]): Promise<PayoutView[]> {
     const { rows } = await this.pool.query(
-      `select p.payout_id, p.purpose, p.order_id, p.claim_id, p.decision_id, p.policy_id, p.market, p.currency, p.amount, p.party_id, p.clinic_id, p.provider, p.source_event_id, p.created_at,
+      `select p.payout_id, p.purpose, p.order_id, p.claim_id, p.decision_id, p.policy_id, p.market, p.currency, p.amount, p.party_id, p.clinic_id, p.provider, p.source_event_id, p.created_at, p.offset_id, p.offset_amount,
               (select json_agg(json_build_object('status', s.status, 'at', s.at, 'by', s.by_whom, 'payeeAccountId', s.payee_account_id, 'providerRef', s.provider_ref, 'note', s.note) order by s.seq)
                from payments.payout_step s where s.payout_id = p.payout_id) as steps
        from payments.payout p where ${where}
@@ -462,6 +479,7 @@ export class PostgresPaymentsStore implements PaymentsStore {
         market: r.market,
         currency: r.currency,
         amount: Number(r.amount),
+        ...(r.offset_id ? { offset: { id: r.offset_id as string, amount: Number(r.offset_amount) } } : {}),
         ...(r.clinic_id ? { clinicId: r.clinic_id as string } : { partyId: r.party_id as string }),
         provider: r.provider,
         sourceEventId: r.source_event_id,

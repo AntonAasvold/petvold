@@ -5,7 +5,7 @@ import { FakeProvider, InMemoryPaymentsStore, isIban, maskDetails, payeeDetailsP
 import { SECRET } from './fake-bank.ts';
 
 let now = '2026-12-01T10:00:00.000Z';
-function setup(o: { holdDays?: number; provider?: PaymentProvider } = {}) {
+function setup(o: { holdDays?: number; provider?: PaymentProvider; offset?: number } = {}) {
   let n = 0;
   now = '2026-12-01T10:00:00.000Z';
   const store = new InMemoryPaymentsStore();
@@ -16,6 +16,7 @@ function setup(o: { holdDays?: number; provider?: PaymentProvider } = {}) {
     ids: { next: (prefix) => `${prefix}_${++n}` },
     policies: { policyholderOn: async (policyId) => (policyId === 'pol_1' ? 'pty_anna' : null) },
     newPayeeHoldDays: o.holdDays ?? 0,
+    ...(o.offset !== undefined ? { offsets: { offsetPayout: async (x: { amount: number }) => (o.offset ? { id: 'pof_1', amount: Math.min(o.offset, x.amount) } : null) } } : {}),
   });
   return { store, service };
 }
@@ -225,4 +226,24 @@ test("an anonymized party's payee details are erased, but not while a payout is 
   // A later order waits for details given after the erasure.
   assert.equal((await service.handleClaimEvent(ordered('ord_2', 500)))?.status, 'awaiting-details');
   assert.equal(await service.erasureBlocker('pty_anna'), null, 'waiting for details does not stop an erasure');
+});
+
+test('unpaid premium offset by billing comes off the payout; an order it takes all of gives none (UTB-10)', async () => {
+  const { service, store } = setup({ offset: 480_000 });
+  await service.addPayeeAccount({ partyId: 'pty_anna' }, bank, 'kundservice@example.test');
+  const p = await service.handleClaimEvent(ordered('ord_1', 1_234_500));
+  assert.deepEqual([p?.amount, p?.offset, p?.status], [754_500, { id: 'pof_1', amount: 480_000 }, 'paid']);
+  assert.deepEqual((await store.pendingEvents(10)).filter((e) => e.type === 'payout.paid').map((e) => e.data.amount), [754_500]);
+  assert.equal(await service.handleClaimEvent(ordered('ord_2', 300_000)), null, 'all of it went to the premium');
+  assert.equal((await service.payouts()).length, 1);
+
+  // A clinic with an agreement owes no premium: billing is not asked.
+  const clinic = setup({ offset: 480_000 });
+  await clinic.service.addAgreement({ clinicId: 'clinic_1', market: 'SE', validFrom: '2026-01-01' }, 'ekonomi@example.test');
+  await clinic.service.addPayeeAccount({ clinicId: 'clinic_1' }, bank, 'ekonomi@example.test');
+  const toClinic = await clinic.service.handleClaimEvent({ ...ordered('ord_3', 100_000), data: { ...ordered('ord_3', 100_000).data, clinicId: 'clinic_1', channel: 'clinic' } });
+  assert.deepEqual([toClinic?.clinicId, toClinic?.amount, toClinic?.offset], ['clinic_1', 100_000, undefined]);
+
+  const none = setup({ offset: 0 });
+  assert.deepEqual([(await none.service.handleClaimEvent(ordered()))?.amount, (await none.service.payouts())[0]?.offset], [1_234_500, undefined], 'nothing owed: the whole order');
 });

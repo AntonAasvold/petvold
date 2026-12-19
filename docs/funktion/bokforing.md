@@ -26,6 +26,7 @@ Petvold bokför varje händelse som rör pengar som en verifikation med dubbel b
 | `payout.paid`, återbetalning | Återbetalningar att betala | Bank |
 | `recovery.decided`, kräv tillbaka | Fordringar på återkrav | Skadekostnad |
 | `recovery.decided`, avräkna | Premiefordran (betalaren) | Skadekostnad |
+| `premium.offset` | Ersättningar att betala | Premiefordran (betalaren) |
 
 `invoice.paid`, `invoice.overdue`, `payout.failed`, `recovery.proposed` och ett återkrav som skrivs av flyttar inga pengar och bokförs inte. Vid en avskrivning står skadekostnaden kvar.
 
