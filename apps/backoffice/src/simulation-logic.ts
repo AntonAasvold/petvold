@@ -29,3 +29,16 @@ export function changes(stored: { proposedOutcome: string; mode: string; payout:
   if (stored.payout !== simulated.payout) out.push('payout');
   return out;
 }
+
+/** What a series' versions are tried against, by their calculation model: decisions, prices, or nothing yet. Pure. */
+export function seriesSimulation(calculationModel: string | undefined): 'decisions' | 'prices' | 'none' {
+  if (!calculationModel) return 'decisions';
+  if (calculationModel.startsWith('tariff.') || calculationModel.startsWith('price-terms.')) return 'prices';
+  if (calculationModel.startsWith('underwriting.')) return 'none';
+  return 'decisions';
+}
+
+/** Which price of a policy: the term, or a change of it, in words given by the caller. Pure. */
+export function priceChangeText(i: { termNo: number; changeNo?: number }, words: { term: string; change: string }): string {
+  return i.changeNo === undefined ? `${words.term} ${i.termNo}` : `${words.term} ${i.termNo}, ${words.change} ${i.changeNo}`;
+}

@@ -156,6 +156,16 @@ export class PostgresPolicyStore implements PolicyStore {
     return rows.map((r) => r.policy_id);
   }
 
+  async startingBetween(from: ISODate, to: ISODate): Promise<string[]> {
+    const { rows } = await this.pool.query(
+      `select distinct policy_id from policies.policy_version
+       where sys_to is null and valid_from >= $1 and valid_from < $2
+       order by policy_id`,
+      [from, to],
+    );
+    return rows.map((r) => r.policy_id);
+  }
+
   async apply(
     policyId: string,
     supersede: string[],

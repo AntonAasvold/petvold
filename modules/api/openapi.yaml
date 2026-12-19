@@ -1574,19 +1574,29 @@ paths:
       tags: [rule-sets]
       operationId: simulateRuleSet
       x-permission: rules:simulate
-      summary: Simulate a rule set version against stored decisions
+      summary: Simulate a rule set version against stored decisions or prices
       description: |
         Requires the permission `rules:simulate`.
 
-        Runs the version's rules (a draft or any other version) against the
-        stored evidence of decisions made in [`from`, `to`): each claim's
-        latest decision, from the same series, within the caller's scope
-        (ADR 0018). Shows how many decisions would change, moves between
-        automatic and manual handling, and payouts per currency. Nothing is
-        stored or booked, so no `Idempotency-Key` is needed. Each decision is
-        simulated on its own; knock-on effects between claims, such as
-        deductible periods, are not simulated. A tariff version answers `422`
-        until prices are stored with policies (ADR 0030).
+        Claims rules (`kind: claims`): runs the version's rules (a draft or
+        any other version) against the stored evidence of decisions made in
+        [`from`, `to`): each claim's latest decision, from the same series,
+        within the caller's scope (ADR 0018). Shows how many decisions would
+        change, moves between automatic and manual handling, and payouts per
+        currency. Each decision is simulated on its own; knock-on effects
+        between claims, such as deductible periods, are not simulated.
+
+        A tariff or price terms (`kind: prices`): prices the stored inputs of
+        terms and changes of terms that start on a day in [`from`, `to`) again,
+        with the version in place of the one of the same kind each price had;
+        the other kind stays at the version the price had (ADR 0030). Only
+        policies within the caller's scope. A fact the stored price did not
+        read was not kept (ADR 0045), so the version sees it as unknown. A
+        manual price is marked: the premium charged would stay. A price the
+        version cannot work out is counted in `failed` with its reason.
+
+        Nothing is stored, booked or charged, so no `Idempotency-Key` is
+        needed. Underwriting rules answer `422`.
       parameters:
         - $ref: '#/components/parameters/Series'
         - $ref: '#/components/parameters/RuleSetVersionNo'
@@ -1602,7 +1612,15 @@ paths:
           description: The result
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SimulationResult' }
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/SimulationResult'
+                  - $ref: '#/components/schemas/PriceSimulationResult'
+                discriminator:
+                  propertyName: kind
+                  mapping:
+                    claims: '#/components/schemas/SimulationResult'
+                    prices: '#/components/schemas/PriceSimulationResult'
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
@@ -8131,8 +8149,9 @@ components:
 
     SimulationResult:
       type: object
-      required: [rulesVersion, calculationModel, decisions, changed, modeChanged, totals, items]
+      required: [kind, rulesVersion, calculationModel, decisions, changed, modeChanged, totals, items]
       properties:
+        kind: { type: string, enum: [claims] }
         rulesVersion: { type: string }
         calculationModel: { type: string }
         decisions: { type: integer, minimum: 0, description: Decisions simulated. }
@@ -8170,6 +8189,58 @@ components:
               simulated: { $ref: '#/components/schemas/SimulatedOutcome' }
               payoutDelta: { $ref: '#/components/schemas/Money' }
               changed: { type: boolean }
+
+    PriceSimulationResult:
+      type: object
+      required: [kind, rulesVersion, calculationModel, prices, changed, failed, totals, items]
+      properties:
+        kind: { type: string, enum: [prices] }
+        rulesVersion: { type: string, description: The version tried, as SERIES@VERSION. }
+        calculationModel: { type: string }
+        prices: { type: integer, minimum: 0, description: Stored prices of the series tried. }
+        changed: { type: integer, minimum: 0, description: Prices whose yearly or term premium would change. }
+        failed: { type: integer, minimum: 0, description: 'Prices the version could not work out, e.g. a limit it has no base premium for.' }
+        totals:
+          type: array
+          description: 'Yearly premiums per currency, of the prices that could be worked out. Never added across currencies.'
+          items:
+            type: object
+            required: [currency, prices, storedAnnual, simulatedAnnual]
+            properties:
+              currency: { $ref: '#/components/schemas/Currency' }
+              prices: { type: integer, minimum: 0 }
+              storedAnnual: { $ref: '#/components/schemas/NonNegativeMoney' }
+              simulatedAnnual: { $ref: '#/components/schemas/NonNegativeMoney' }
+        items:
+          type: array
+          maxItems: 200
+          description: The prices that fail, then those that change.
+          items:
+            type: object
+            required: [policyId, termNo, from, currency, stored, annualDelta, manual]
+            properties:
+              policyId: { type: string }
+              termNo: { type: integer, minimum: 1 }
+              changeNo: { type: integer, minimum: 1, description: "A change of the term; omitted: the term's own price." }
+              from: { $ref: '#/components/schemas/Date' }
+              currency: { $ref: '#/components/schemas/Currency' }
+              stored:
+                type: object
+                required: [version, annualPremium, termPremium]
+                properties:
+                  version: { type: string, description: 'The version of the same kind the price had, as SERIES@VERSION.' }
+                  annualPremium: { $ref: '#/components/schemas/NonNegativeMoney' }
+                  termPremium: { $ref: '#/components/schemas/NonNegativeMoney' }
+              simulated:
+                type: object
+                description: Omitted when the version could not work the price out.
+                required: [annualPremium, termPremium]
+                properties:
+                  annualPremium: { $ref: '#/components/schemas/NonNegativeMoney' }
+                  termPremium: { $ref: '#/components/schemas/NonNegativeMoney' }
+              problem: { type: string, description: Why the version could not work the price out. }
+              annualDelta: { $ref: '#/components/schemas/Money' }
+              manual: { type: boolean, description: The premium charged was set by hand and would stay. }
 
     ReferenceItem:
       type: object

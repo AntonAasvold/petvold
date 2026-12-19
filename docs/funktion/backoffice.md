@@ -458,7 +458,11 @@ Produkter och regeluppsättningar har samma livscykel (ADR 0021, 0023): utkast, 
 - ersättningarna per valuta före och efter
 - de beslut som ändras, med länk till skadan, sparat och nytt utfall, och vad som ändras
 
-Inget sparas. Varje beslut prövas för sig, så följder mellan skador, som självriskperioder, prövas inte. En tariff kan inte prövas än.
+Inget sparas. Varje beslut prövas för sig, så följder mellan skador, som självriskperioder, prövas inte.
+
+**Pröva en version mot sparade priser.** För en tariff eller prisvillkor heter kortet i stället så. Priserna för termer och ändringar som börjar under perioden räknas om med versionen. Resultatet visar hur många priser som prövades, hur många som skulle ändras och hur många versionen inte kan prissätta. Det visar också årspremierna per valuta före och efter. Varje pris som ändras visas med länk till försäkringen, sparat pris med sin version, nytt pris och ändringen per år. Ett manuellt pris märks, eftersom premien som debiteras står kvar. Teckningsregler kan inte prövas, så där visas inget kort.
+
+**Exempel:** ett utkast av Hund Extras tariff höjer varje zonfaktor med 0,1. Prövningen mot december visar att 4 av 4 priser ändras, och att årspremierna går från 25 444 kr till 27 659 kr.
 
 **Exempel:** ett utkast höjer gränsen för automatiskt beslut från 10 000 kr till 15 000 kr. Prövningen visar att 12 beslut skulle gå från en person till automatiskt, och att ingen ersättning ändras.
 

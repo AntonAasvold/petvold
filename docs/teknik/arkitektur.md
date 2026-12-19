@@ -176,6 +176,7 @@ Varje beslut sparas med sitt underlag i `claims.decision_evidence` (ADR 0018), i
 - **Underlagen** kommer från skademodulens tjänst (`decisionsForSimulation`, porten `latestDecisionsWithEvidence`). Regeln kommer från `decisioning`, och API-lagret kopplar ihop dem. Ingen modul läser den andras tabeller.
 - **Filter.** API-lagret filtrerar på serie (`rulesVersion` börjar med `<serie>@`) och på anroparens omfång.
 - **Index.** `claims.decision (decided_at)` (migration 0012).
+- **Priser.** `simulatePrices()` i `pricing-core/src/simulate.ts` är också ren. Den tar emot sparade priser (`StoredPrice`), versionen som prövas, och innehållet i varje annan version som priserna räknades med. Policymodulens `pricesForSimulation(from, to)` ger priserna på termer och ändringar som börjar i perioden, genom porten `startingBetween` (nuvarande versioner med `valid_from` i perioden). API-lagret hämtar versionerna från `decisioning`, filtrerar på anroparens omfång och kopplar ihop dem. Svaret skiljs från skadornas med `kind`.
 
 **Referensdata (ADR 0022):**
 - **Tabell.** `catalog.reference_item` (migration 0013) med en rad per revision. Primärnyckeln är `(kind, code, revision)`. Gällande värde är den högsta revisionen per kod (`distinct on`).

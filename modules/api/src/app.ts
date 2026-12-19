@@ -20,7 +20,7 @@ import { InMemoryPaymentsStore, PaymentsError, PaymentsService, ProviderNotifica
 import { AccountingError, AccountingService, InMemoryAccountingStore } from '@petvold/accounting';
 import { InMemoryWebhookStore, SecretBox, WebhookError, WebhookService, type Subscription } from '@petvold/webhooks';
 import { animalPort, billingPolicySource, billingProductSource, claimSource, claimsActivity, partySource, policySource, productPort } from './wiring.ts';
-import { channelGives, factCatalog, priceTermsV2From, pricedFacts, tariffCoverage, tariffV2From, type PriceTermsContent, type TariffContent } from '@petvold/pricing-core';
+import { channelGives, factCatalog, priceTermsV2From, pricedFacts, simulatePrices, tariffCoverage, tariffV2From, type PriceTermsContent, type TariffContent } from '@petvold/pricing-core';
 import { questionsFor, underwritingCoverage } from '@petvold/underwriting-core';
 import { marketDate } from '@petvold/common';
 import { InMemorySchedulingStore, JobError, Scheduler, nextDailyRun } from '@petvold/scheduling';
@@ -616,14 +616,25 @@ export function createApp(d: AppDeps) {
     if (!r.ok) return r.res;
     const series = c.req.param('series');
     const target = await decisioning.get(series, v);
-    if (seriesKindOf(target.calculationModel) !== 'claims-rules') {
-      return problem(c, 422, 'Only claims rules can be simulated against stored decisions; tariffs, price terms and underwriting rules cannot yet (ADR 0030, 0031)');
-    }
+    const kind = seriesKindOf(target.calculationModel);
     const scope = c.get('scope');
+    if (kind === 'tariff' || kind === 'price-terms') {
+      // Prices stored on terms and changes from a day in the period (ADR 0030),
+      // within the caller's scope; the other kind stays at the version each had.
+      const { from, to } = { from: firstDayFrom(r.body.from), to: firstDayFrom(r.body.to) };
+      const stored = scope.clinicId ? [] : (await policies.pricesForSimulation(from, to)).filter((x) => coversPolicy(scope, x.market, x.policyId));
+      const refs = new Map(stored.flatMap((x) => [x.result.tariff, x.result.priceTerms]).filter((ref) => !!ref).map((ref) => [`${ref!.series}@${ref!.version}`, ref!]));
+      const versions = new Map(await Promise.all([...refs].map(async ([k, ref]) => [k, (await decisioning.get(ref.series, ref.version)).content] as const)));
+      return send(
+        c,
+        simulatePrices(stored, { kind, series, version: v, calculationModel: target.calculationModel, content: target.content as never }, versions as never),
+      );
+    }
+    if (kind !== 'claims-rules') return problem(c, 422, 'Underwriting rules cannot be simulated against stored decisions yet (ADR 0031)');
     const stored = (await d.service.decisionsForSimulation(r.body.from, r.body.to)).filter(
       (x) => x.evidence.input.rules.rulesVersion.startsWith(`${series}@`) && coversClaim(scope, x.evidence.input.claim),
     );
-    return send(c, simulate(stored, toClaimsRules(target), target.calculationModel));
+    return send(c, { kind: 'claims', ...simulate(stored, toClaimsRules(target), target.calculationModel) });
   });
 
   step('submissions', 'EmptyRequest', (s, v, by) => decisioning.submit(s, v, by));
@@ -2744,4 +2755,14 @@ function operationKey(method: string, honoPath: string): string {
 /** Hono routes as 'METHOD /path' in OpenAPI format, for the contract check. */
 export function implementedOperations(app: Hono<any>): string[] {
   return app.routes.filter((r) => r.path.startsWith('/v1/') && r.method !== 'ALL').map((r) => operationKey(r.method, r.path));
+}
+
+/** The first day, in UTC, that starts at or after the time: a price's day counts in [from, to) when its start does. */
+export function firstDayFrom(time: string): string {
+  const t = new Date(time);
+  const day = t.toISOString().slice(0, 10);
+  if (t.getTime() === Date.parse(`${day}T00:00:00.000Z`)) return day;
+  const next = new Date(`${day}T00:00:00.000Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
 }

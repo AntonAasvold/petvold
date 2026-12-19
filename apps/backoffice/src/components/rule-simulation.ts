@@ -1,9 +1,12 @@
 /**
- * <pv-rule-simulation>: a rule set version, a draft or any other, run against
- * the stored evidence of the decisions in a period (ADR 0018), before it is
- * published: how many decisions would change, moves between automatic and
- * manual handling, the payouts per currency, and the decisions that change.
- * Nothing is stored or booked.
+ * <pv-rule-simulation>: a rule set version, a draft or any other, tried before
+ * it is published (ADR 0018). Claims rules run against the stored evidence of
+ * the decisions in a period: how many would change, moves between automatic
+ * and manual handling, the payouts per currency, and the decisions that change.
+ * A tariff or price terms run against the prices stored on terms and changes
+ * that start in the period (ADR 0030): the prices that change or fail, and the
+ * yearly premiums per currency. Nothing is stored, booked or charged. Not shown
+ * for underwriting rules.
  */
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -17,7 +20,7 @@ import { unwrap, type Api } from '../api/client.ts';
 import type { components } from '../api/schema';
 import { formatMoney } from '../format.ts';
 import { getLocale } from '../i18n.ts';
-import { changes, defaultDays, simulationRange } from '../simulation-logic.ts';
+import { changes, defaultDays, priceChangeText, seriesSimulation, simulationRange } from '../simulation-logic.ts';
 import { navigate } from '../router.ts';
 import { pvComponents } from '../styles/pv-components.ts';
 import { outcomeLabel } from '../views/labels.ts';
@@ -26,7 +29,9 @@ import type { Column } from './data-grid.ts';
 import './pv-date.ts';
 
 type Result = components['schemas']['SimulationResult'];
+type PriceResult = components['schemas']['PriceSimulationResult'];
 type Item = Result['items'][number];
+type PriceItem = PriceResult['items'][number];
 type Version = components['schemas']['RuleSetVersion'];
 
 const value = (e: Event) => (e.target as HTMLInputElement).value;
@@ -38,7 +43,7 @@ export class RuleSimulation extends LitElement {
   @state() private versions: Version[] = [];
   @state() private version = '';
   @state() private days = defaultDays(new Date().toISOString().slice(0, 10));
-  @state() private result: Result | null = null;
+  @state() private result: Result | PriceResult | null = null;
   @state() private problem = '';
   @state() private busy = false;
 
@@ -121,6 +126,52 @@ export class RuleSimulation extends LitElement {
     ];
   }
 
+  /** What the simulation runs against: decisions, prices, or nothing (underwriting rules). */
+  private get against() {
+    return seriesSimulation(this.versions[0]?.calculationModel);
+  }
+
+  private priceColumns(): Column<PriceItem>[] {
+    const lang = getLocale();
+    const money = (n: number, c: string) => formatMoney(n, c, lang);
+    return [
+      {
+        key: 'policy',
+        header: msg('Policy', { id: 'simulation.policy' }),
+        value: (i) => html`<a href="/policies/${i.policyId}" @click=${(e: Event) => (e.preventDefault(), navigate(`/policies/${encodeURIComponent(i.policyId)}`))}>${i.policyId}</a>`,
+      },
+      { key: 'price', header: msg('Price', { id: 'simulation.price' }), value: (i) => priceChangeText(i, { term: msg('term', { id: 'simulation.term' }), change: msg('change', { id: 'simulation.change' }) }) },
+      { key: 'from', header: msg('From', { id: 'money.from' }), value: (i) => i.from },
+      { key: 'stored', header: msg('Stored', { id: 'simulation.stored' }), value: (i) => html`${money(i.stored.annualPremium, i.currency)} <span class="pv-mono">${i.stored.version}</span>` },
+      {
+        key: 'simulated',
+        header: msg('With this version', { id: 'simulation.simulated' }),
+        value: (i) => (i.simulated ? money(i.simulated.annualPremium, i.currency) : `${msg('Cannot be priced', { id: 'simulation.failedOne' })}: ${i.problem ?? ''}`),
+      },
+      { key: 'delta', header: msg('Yearly change', { id: 'simulation.annualDelta' }), value: (i) => (i.simulated ? `${i.annualDelta > 0 ? '+' : ''}${money(i.annualDelta, i.currency)}` : ''), align: 'end' },
+      { key: 'manual', header: msg('Manual price', { id: 'simulation.manualPrice' }), value: (i) => (i.manual ? msg('Yes, stays', { id: 'simulation.manualStays' }) : '') },
+    ];
+  }
+
+  private priceView(r: PriceResult) {
+    const lang = getLocale();
+    const row = (label: string, v: unknown) => html`<div class="pv-dl__row"><dt>${label}</dt><dd>${v}</dd></div>`;
+    return html`<dl class="pv-dl">
+        ${row(msg('Prices tried', { id: 'simulation.prices' }), r.prices)}
+        ${row(msg('Would change', { id: 'simulation.changed' }), r.changed)}
+        ${row(msg('Cannot be priced', { id: 'simulation.failed' }), r.failed)}
+        ${r.totals.map((t) =>
+          row(
+            `${msg('Yearly premiums', { id: 'simulation.annualPremiums' })} ${t.currency}`,
+            `${formatMoney(t.storedAnnual, t.currency, lang)} → ${formatMoney(t.simulatedAnnual, t.currency, lang)} (${t.simulatedAnnual - t.storedAnnual >= 0 ? '+' : ''}${formatMoney(t.simulatedAnnual - t.storedAnnual, t.currency, lang)})`,
+          ),
+        )}
+      </dl>
+      ${r.items.length
+        ? html`<pv-data-grid .columns=${this.priceColumns()} .rows=${r.items} label=${msg('Prices that change', { id: 'simulation.priceItems' })}></pv-data-grid>`
+        : html`<p>${msg('No price would change.', { id: 'simulation.noPrice' })}</p>`}`;
+  }
+
   private outcomeText(o: Item['stored'], currency: string) {
     return `${outcomeLabel(o.proposedOutcome)}, ${this.modeLabel(o.mode).toLowerCase()}, ${formatMoney(o.payout, currency, getLocale())}`;
   }
@@ -157,14 +208,21 @@ export class RuleSimulation extends LitElement {
   }
 
   render() {
+    const against = this.against;
+    if (against === 'none') return nothing;
+    const prices = against === 'prices';
     return html`<section class="pv-card" aria-labelledby="simulation">
       <div class="pv-card__head">
-        <h2 class="pv-card__title" id="simulation">${msg('Try a version against stored decisions', { id: 'simulation.title' })}</h2>
+        <h2 class="pv-card__title" id="simulation">
+          ${prices ? msg('Try a version against stored prices', { id: 'simulation.priceTitle' }) : msg('Try a version against stored decisions', { id: 'simulation.title' })}
+        </h2>
         ${this.result ? html`<span class="pv-card__meta pv-mono">${this.result.rulesVersion}</span>` : nothing}
       </div>
       <div class="pv-card__body">
         <p>
-          ${msg('Each claim’s latest decision in the period is assessed again with the version, from its stored evidence. Nothing is stored. Each decision on its own: knock-on effects between claims, such as deductible periods, are not tried.', { id: 'simulation.how' })}
+          ${prices
+            ? msg('The prices of terms and changes that start in the period are worked out again with the version, from what each was priced from; the other part, tariff or price terms, stays at the version the price had. Nothing is stored or charged. Facts a price did not read were not kept, so the version sees them as unknown.', { id: 'simulation.priceHow' })
+            : msg('Each claim’s latest decision in the period is assessed again with the version, from its stored evidence. Nothing is stored. Each decision on its own: knock-on effects between claims, such as deductible periods, are not tried.', { id: 'simulation.how' })}
         </p>
         <form @submit=${(e: Event) => this.run(e)} novalidate>
           <wa-select label=${msg('Version', { id: 'accounting.version' })} value=${this.version} @change=${(e: Event) => (this.version = value(e))}>
@@ -175,7 +233,7 @@ export class RuleSimulation extends LitElement {
           <wa-button type="submit" variant="brand" ?loading=${this.busy}>${msg('Try it', { id: 'simulation.run' })}</wa-button>
         </form>
         ${this.problem ? html`<wa-callout variant="danger" role="alert">${this.problem}</wa-callout>` : nothing}
-        ${this.result ? this.resultView(this.result) : nothing}
+        ${this.result ? (this.result.kind === 'prices' ? this.priceView(this.result) : this.resultView(this.result)) : nothing}
       </div>
     </section>`;
   }
