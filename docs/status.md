@@ -9,10 +9,10 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Simulering mot sparade priser, PR #239: en tariff eller prisvillkor prövas mot priserna på termer och ändringar som börjar i en period, med samma anrop som skaderegler (`kind: "prices"`). Den andra sorten stannar på prisets version. Back office visar priser som ändras, priser som inte går att räkna ut och årspremierna före och efter.
 - Kvittning av obetald premie, PR #240 (UTB-10): före en utbetalning till försäkringstagaren kvittas förfallen premie, om marknaden och produkten (`billing.offsetUnpaidPremium`) tillåter det. Utbetalningen blir resten, `premium.offset` bokförs, och förklaringen till kunden visar kvittningen.
 - Färdplanen inför ledningsgruppen, PR #241: import av bestånd, sanktionskontroll, åtkomstlogg, klagomålsregister och häst i exempeldatan som kryssrutor. Anmäla skada står först i kundkanalen.
-- ADR 0048, PR #NNN (föreslagen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
+- ADR 0048, PR #242 (föreslagen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
 
 **Nästa steg**
-1. Besluta ADR 0048 (#NNN) och ADR 0046 (#217).
+1. Besluta ADR 0048 (#242) och ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
 3. Granska kvittningen (#240) och färdplanen (#241). Efter beslutet om ADR 0048 kommer ADR:erna för import, sanktionskontroll och åtkomstlogg, en i taget, och häst i exempeldatan.
 
