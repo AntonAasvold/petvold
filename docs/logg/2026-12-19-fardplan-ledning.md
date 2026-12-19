@@ -1,4 +1,4 @@
-# Färdplanen inför ledningsgruppen (PR #NNN)
+# Färdplanen inför ledningsgruppen (PR #241)
 
 **Datum:** 2026-12-19 **ADR:** – **Moduler:** – (bara dokumentation)
 
