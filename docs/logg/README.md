@@ -45,6 +45,7 @@ Senaste först.
 | --- | --- | --- |
 | 2026-12-17 | [Generell prissättning, P5 del 1: egna fält i back office och vad en produkt frågar efter](2026-12-17-prissattning-p5a.md) | #236 |
 | 2026-12-17 | [Generell prissättning, P5 del 2: formulären för tariff.v2 och price-terms.v2](2026-12-17-prissattning-p5b.md) | #237 |
+| 2026-12-19 | [Färdplanen inför ledningsgruppen](2026-12-19-fardplan-ledning.md) | #NNN |
 | 2026-12-19 | [Kvittning av obetald premie mot ersättning](2026-12-19-kvittning-premie.md) | #240 |
 | 2026-12-18 | [Simulering av tariffer och prisvillkor mot sparade priser](2026-12-18-simulering-priser.md) | #239 |
 | 2026-12-17 | [Generell prissättning, P6: exempeldata och Ny försäkring frågar efter uppgifterna](2026-12-17-prissattning-p6.md) | #238 |
