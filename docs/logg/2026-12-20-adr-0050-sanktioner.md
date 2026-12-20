@@ -1,4 +1,4 @@
-# ADR 0050: sanktionskontroll före utbetalning, föreslagen (PR #NNN)
+# ADR 0050: sanktionskontroll före utbetalning, föreslagen (PR #244)
 
 **Datum:** 2026-12-20 **ADR:** 0050 (föreslagen) **Moduler:** – (bara dokumentation)
 

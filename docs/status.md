@@ -11,10 +11,10 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Färdplanen inför ledningsgruppen, PR #241: import av bestånd, sanktionskontroll, åtkomstlogg, klagomålsregister och häst i exempeldatan som kryssrutor. Anmäla skada står först i kundkanalen.
 - ADR 0048, PR #242 (beslutad med förvalen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
 - ADR 0049, PR #243 (beslutad med förvalen): import av befintligt bestånd med det gamla systemets id, prövning före inläsning, ingående balanser för förbrukat belopp och premier, och avstämning mot kontrollsummor.
-- ADR 0050, PR #NNN (föreslagen): sanktionskontroll före varje utbetalning genom en port, med en egen adapter mot EU:s samlade lista. En möjlig träff stoppar utbetalningen tills en person avgjort den.
+- ADR 0050, PR #244 (föreslagen): sanktionskontroll före varje utbetalning genom en port, med en egen adapter mot EU:s samlade lista. En möjlig träff stoppar utbetalningen tills en person avgjort den.
 
 **Nästa steg**
-1. Besluta ADR 0050 (#NNN) och ADR 0046 (#217).
+1. Besluta ADR 0050 (#244) och ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
 3. Efter beslutet om ADR 0050 kommer ADR:n för åtkomstlogg, och sedan häst i exempeldatan.
 
