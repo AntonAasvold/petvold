@@ -252,8 +252,16 @@ export const DEFAULT_ROLES: RoleDefinitions = {
   admin: { permissions: ['access:read', 'access:manage'] },
   /** Watches and steers Petvold's runs and the relay (ADR 0037), e.g. the operations team. */
   operations: { permissions: ['jobs:read', 'jobs:operate', 'jobs:configure', 'webhooks:read'] },
-  /** The insurer's customer portal or app, acting for a signed-in customer. */
-  'customer-channel': { permissions: ['claims:read', 'claims:request-review', 'catalog:read', 'policies:read', 'policies:quote', 'notices:read', 'documents:read', 'documents:share', 'billing:read', 'payments:checkout'], bindsTo: 'customer' },
+  /**
+   * The insurer's customer portal or app, acting for a signed-in customer (ADR 0048):
+   * it registers claims on the customer's own policies, with attachments, answers
+   * requests sent to the customer, withdraws before a decision and gives the
+   * customer's own payee details. It never corrects a claim.
+   */
+  'customer-channel': {
+    permissions: ['claims:read', 'claims:register', 'claims:request-review', 'catalog:read', 'policies:read', 'policies:quote', 'notices:read', 'documents:read', 'documents:share', 'billing:read', 'payments:checkout', 'payments:payee-write'],
+    bindsTo: 'customer',
+  },
   /** Follows the premiums: payer accounts, premium plans and later invoices and payments (ADR 0040), e.g. the finance team. */
   'billing-clerk': {
     permissions: ['billing:read', 'billing:write', 'billing:credit', 'payments:read', 'payments:payee-write', 'payments:mandates', 'payments:release', 'payments:agreements', 'payments:import', 'payments:export', 'payments:checkout', 'policies:read', 'parties:read', 'catalog:read'],

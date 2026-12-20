@@ -56,6 +56,7 @@ import {
   permissionsOf,
   scopeOf,
   withCustomerPolicies,
+  maySeeAndWrite,
   type Permission,
   type RoleDefinitions,
   type Scope,
@@ -205,6 +206,9 @@ export function corsOriginsFromEnv(env: Record<string, string | undefined>, fall
 type Env = { Variables: { principal: Principal; scope: Scope; roles: RoleDefinitions } };
 
 const PROBLEM = 'application/problem+json';
+
+/** The claim operations under claims:register that a customer may call on a policy it holds now (ADR 0048), and corrections, which it may not. */
+const CUSTOMER_CLAIM_WRITES = /\/v1\/claims\/[^/]+\/(withdrawals|attachments|documents|corrections|information-requests\/[^/]+\/answers)$/;
 
 /** The problem type when a customer must sign in more strongly to write (ADR 0048). */
 export const STEP_UP = 'https://errors.petvold.dev/step-up';
@@ -360,6 +364,12 @@ export function createApp(d: AppDeps) {
         throw e;
       });
       if (claim && !coversClaim(scope, claim)) return problem(c, 404, `Claim ${id} does not exist`);
+      // A customer (ADR 0048) changes a claim only on a policy it holds now, and
+      // never corrects one: a correction can reopen a decision (ADR 0036).
+      if (claim && scope.partyId && c.req.method === 'POST' && CUSTOMER_CLAIM_WRITES.test(c.req.path)) {
+        if (/\/corrections$/.test(c.req.path)) return problem(c, 403, 'Not permitted', 'A customer cannot correct a claim; customer service can');
+        if (!maySeeAndWrite(scope, claim.market, claim.policyId)) return problem(c, 403, 'Not permitted', 'The customer does not hold the policy now');
+      }
     }
     await next();
   });
@@ -406,9 +416,10 @@ export function createApp(d: AppDeps) {
     const r = await readJson(c, 'ClaimInput');
     if (!r.ok) return r.res;
     const scope = c.get('scope');
-    if (!coversPolicy(scope, r.body.market, r.body.policyId)) return problem(c, 403, 'Not permitted', 'The claim is outside the caller\'s scope');
+    if (!maySeeAndWrite(scope, r.body.market, r.body.policyId)) return problem(c, 403, 'Not permitted', 'The claim is outside the caller\'s scope');
     return idempotent(c, r.body, async () => {
-      const claim: Claim = { ...r.body, ...(scope.clinicId ? { clinicId: scope.clinicId } : {}), receivedAt: d.clock.now() };
+      // A customer's claim always comes through the customer channel (ADR 0048).
+      const claim: Claim = { ...r.body, ...(scope.clinicId ? { clinicId: scope.clinicId } : {}), ...(scope.partyId ? { channel: 'customer' as const } : {}), receivedAt: d.clock.now() };
       const result = await d.service.registerClaim(claim);
       return { status: 201, body: result };
     });
@@ -507,6 +518,11 @@ export function createApp(d: AppDeps) {
     const p = c.get('principal');
     const r = await readJson(c, 'InformationAnswerInput');
     if (!r.ok) return r.res;
+    if (c.get('scope').partyId) {
+      // A customer answers only what was asked of the customer (ADR 0048).
+      const asked = (await d.service.getInformationRequests(c.req.param('claimId'))).find((x) => x.id === c.req.param('requestId'));
+      if (asked && asked.recipient !== 'customer') return problem(c, 403, 'Not permitted', 'The request was sent to the clinic');
+    }
     return idempotent(c, r.body, async () => ({
       status: 201,
       body: await d.service.answerInformationRequest(c.req.param('claimId'), c.req.param('requestId'), r.body, p.subject),
@@ -1744,9 +1760,13 @@ export function createApp(d: AppDeps) {
 
   app.post('/v1/payees/:partyId/accounts', async (c) => {
     const partyId = c.req.param('partyId');
+    const scope = c.get('scope');
+    // A customer (ADR 0048) gives only its own details. They are held like any new details (UTB-07).
+    if (scope.partyId && scope.partyId !== partyId) return problem(c, 404, `Party ${partyId} does not exist`);
     const r = await readJson(c, 'PayeeAccountInput');
     if (!r.ok) return r.res;
-    if (!seesPayment(c.get('scope'), r.body.market)) return problem(c, 403, 'Not permitted', "The market is outside the caller's scope");
+    const own = !!scope.partyId && !scope.clinicId && inBillingMarket(scope, r.body.market);
+    if (!own && !seesPayment(scope, r.body.market)) return problem(c, 403, 'Not permitted', "The market is outside the caller's scope");
     return idempotent(c, r.body, async () => {
       const a = await payments.addPayeeAccount({ partyId }, r.body, c.get('principal').subject);
       return { status: 201, body: (await payments.payeeAccounts({ partyId })).find((x) => x.id === a.id)! };

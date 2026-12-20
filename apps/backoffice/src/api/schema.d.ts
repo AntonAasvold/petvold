@@ -4664,7 +4664,10 @@ export interface components {
             animalId: string;
             market: components["schemas"]["Market"];
             currency: components["schemas"]["Currency"];
-            /** @enum {string} */
+            /**
+             * @description A claim from a caller bound to a customer always gets customer, whatever is sent (ADR 0048).
+             * @enum {string}
+             */
             channel: "clinic_direct" | "customer";
             treatmentFrom: components["schemas"]["Date"];
             treatmentTo: components["schemas"]["Date"];

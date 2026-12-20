@@ -123,7 +123,7 @@ Petvold levereras med de här rollerna som utgångspunkt:
 | `billing-clerk` | `billing:read`, `billing:write`, `billing:credit`, `payments:read`, `payments:payee-write`, `payments:mandates`, `payments:release`, `payments:agreements`, `payments:import`, `payments:export`, `payments:checkout`, `policies:read`, `parties:read`, `catalog:read` | – | Följer premierna, till exempel ekonomiavdelningen (ADR 0040). Krediterar och skriver av ensam upp till 1 000 kr eller 100 EUR (`creditLimits`). |
 | `accountant` | `accounting:read`, `accounting:configure`, `billing:read`, `payments:read` | – | Följer bokföringen som Petvold lämnar till bolagets ekonomisystem, till exempel redovisningen (ADR 0040) |
 | `billing-manager` | `billing:read`, `billing:credit`, `payments:read`, `policies:read`, `parties:read` | – | Attesterar större kreditnotor och avskrivningar, till exempel ekonomichefen. Upp till 50 000 kr eller 5 000 EUR. |
-| `customer-channel` | `claims:read`, `claims:request-review`, `catalog:read`, `policies:read`, `policies:quote`, `notices:read`, `documents:read`, `documents:share`, `billing:read`, `payments:checkout` | kund | Försäkringsbolagets kundportal eller app, som loggar in kunden själv och anropar Petvold för kundens räkning |
+| `customer-channel` | `claims:read`, `claims:register`, `claims:request-review`, `catalog:read`, `policies:read`, `policies:quote`, `notices:read`, `documents:read`, `documents:share`, `billing:read`, `payments:checkout`, `payments:payee-write` | kund | Försäkringsbolagets kundportal eller app, som loggar in kunden själv och anropar Petvold för kundens räkning. Anmäler skador och lämnar kundens egna betaluppgifter, med gränserna i [Kundens anmälan](skadereglering.md#kundens-anmälan). |
 
 ## Omfång
 
