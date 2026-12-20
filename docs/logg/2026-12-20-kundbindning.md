@@ -1,4 +1,4 @@
-# Kundkanalen bunden till kunden (PR #NNN)
+# Kundkanalen bunden till kunden (PR #246)
 
 **Datum:** 2026-12-20 **ADR:** 0048, steg 1 **Moduler:** api, policies
 
