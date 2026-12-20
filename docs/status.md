@@ -11,7 +11,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Färdplanen inför ledningsgruppen, PR #241: import av bestånd, sanktionskontroll, åtkomstlogg, klagomålsregister och häst i exempeldatan som kryssrutor. Anmäla skada står först i kundkanalen.
 - ADR 0048, PR #242 (beslutad med förvalen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
 - ADR 0049, PR #243 (beslutad med förvalen): import av befintligt bestånd med det gamla systemets id, prövning före inläsning, ingående balanser för förbrukat belopp och premier, och avstämning mot kontrollsummor.
-- Back office, PR #NNN: knappen Lägg till numret på djuret och parten ligger i linje med fälten.
+- Back office, PR #245: knappen Lägg till numret på djuret och parten ligger i linje med fälten.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
