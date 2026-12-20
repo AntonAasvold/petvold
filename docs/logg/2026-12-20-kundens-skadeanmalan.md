@@ -1,4 +1,4 @@
-# Kunden anmäler skador i kundportalen (PR #NNN)
+# Kunden anmäler skador i kundportalen (PR #247)
 
 **Datum:** 2026-12-20 **ADR:** 0048, steg 2 **Moduler:** api
 
