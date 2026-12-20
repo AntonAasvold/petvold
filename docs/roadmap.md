@@ -228,7 +228,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 - [x] Demotjänsten, fas 4: en guide för bolag om att ta emot händelser
 
 **Kundkanal med självservice** (ny ADR). Rollen `customer-channel` får i dag bara läsa och betala. Kunden ska kunna sköta sina egna försäkringar, men bara sina egna.
-- [ ] ADR: skrivrätt bunden till kunden: egna policyer (`policyIds`), egen part och egna betalarkonton i tokenen, och vilka ändringar kunden får göra själv
+- [x] ADR 0048: skrivrätt bunden till kunden: egen part i tokenen (`bindsTo: 'customer'`), omfånget räknat av Petvold, stark inloggning för att skriva, och vilka ändringar kunden får göra själv
 - [ ] Anmäla skada: `POST /v1/claims` med bilagor för egna policyer. Görs först.
 - [ ] Mina uppgifter: läsa och ändra egna kontaktuppgifter och adress (`GET /v1/parties/{id}`, `POST …/revisions`)
 - [ ] Betalsätt: byta betalsätt och ge autogiromedgivande för eget betalarkonto (`payment-method-changes`, `mandates`). API:t finns, rättigheten saknas.
