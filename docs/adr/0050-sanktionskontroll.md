@@ -5,7 +5,7 @@
 
 ## Sammanhang
 
-EU:s sanktioner fryser tillgångar för personer, företag och organisationer på listorna. De förbjuder också att pengar görs tillgängliga för dem, direkt eller indirekt. Det framgår till exempel av rådets förordning (EU) nr 269/2014, artikel 2, och förordning (EU) 2580/2001 om terrorism. Förbudet gäller alla i EU, även försäkringsbolag, och en överträdelse är brottslig enligt lagen (1996:95) om vissa internationella sanktioner.
+EU:s sanktioner fryser tillgångar för personer, företag och organisationer på listorna. De förbjuder också att pengar görs tillgängliga för dem, direkt eller indirekt. Det framgår till exempel av rådets förordning (EU) nr 269/2014, artikel 2, och rådets förordning (EG) nr 2580/2001 om terrorism. Förbudet gäller alla i EU, även försäkringsbolag, och en överträdelse är brottslig enligt lagen (1996:95) om vissa internationella sanktioner.
 
 En ersättning från en skada eller en återbetalning av premie gör pengar tillgängliga för mottagaren. I dag betalar Petvold ut när ordern finns och betaluppgifterna är tillräckligt gamla (UTB-06, UTB-07). Ingen kontrollerar mottagaren mot listorna.
 
