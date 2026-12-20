@@ -165,6 +165,10 @@ export class PartyDetail extends LitElement {
       .row > * {
         flex: 1 1 160px;
       }
+      /* A button has no label: line it up with the fields, not with their labels. */
+      .row > wa-button {
+        align-self: flex-end;
+      }
       .pv-card__body p {
         margin: 0;
       }

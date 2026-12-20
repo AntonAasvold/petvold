@@ -2,7 +2,7 @@
 
 Läses i början och uppdateras i slutet av varje arbetspass. Här står bara det senaste passet, med nästa steg och det som är öppet. Äldre pass finns i [statusarkivet](status-arkiv.md), och detaljerna i [byggloggen](logg/README.md).
 
-## 2026-12-18 – 2026-12-19 (pass 32)
+## 2026-12-18 – 2026-12-20 (pass 32)
 
 **Gjort**
 - ADR 0045 P3 till P6 (#233, #235–#238), simuleringen (#239), kvittningen (#240) och färdplanen (#241) är ihopslagna i main.
@@ -11,6 +11,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Färdplanen inför ledningsgruppen, PR #241: import av bestånd, sanktionskontroll, åtkomstlogg, klagomålsregister och häst i exempeldatan som kryssrutor. Anmäla skada står först i kundkanalen.
 - ADR 0048, PR #242 (beslutad med förvalen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
 - ADR 0049, PR #243 (beslutad med förvalen): import av befintligt bestånd med det gamla systemets id, prövning före inläsning, ingående balanser för förbrukat belopp och premier, och avstämning mot kontrollsummor.
+- Back office, PR #NNN: knappen Lägg till numret på djuret och parten ligger i linje med fälten.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
