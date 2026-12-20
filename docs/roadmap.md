@@ -204,6 +204,11 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 
 **Luckor inför ledningsgruppen** (granskningen 2026-12-19). Det här ser en försäkringskunnig direkt.
 - [ ] Import av befintligt bestånd (ADR 0049, steg I1–I5): parter, djur, policyer med historik, öppna skador och förbrukat försäkringsbelopp, så att ett bolag kan flytta sitt bestånd till Petvold
+  - [x] I1: formatet, prövning och inläsning med fyra ögon, kopplingen från det gamla systemets id, parter och djur
+  - [ ] I2: policyer med termer, ändringar och undantag, och betalare med ingående balans och öppna fakturor
+  - [ ] I3: skadehistorik, förbrukat belopp och öppna självriskperioder
+  - [ ] I4: öppna skador med reserv och bilagor, och ingående verifikation i bokföringen
+  - [ ] I5: back office för körningen och felen, och exempelfiler som går att läsa in i demon
 - [ ] Sanktionskontroll före utbetalning (ny ADR): mottagaren kontrolleras mot EU:s sanktionslistor genom en port mot en extern tjänst, och en träff stoppar utbetalningen tills en person avgjort den
 - [ ] Åtkomstlogg (ADR 0025, 0038): vem som läst personuppgifter och djur, och när. I dag sparas inte vem som slagit upp ett djur.
 - [ ] Klagomålsregister, kopplat till ADR:en om ärenden och interaktionslogg (M6): klagomål registreras, besvaras och följs upp, och kan tas ut som rapport

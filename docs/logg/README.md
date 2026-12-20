@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-20 | [Import av bestånd, I1: parter och djur](2026-12-20-import-i1.md) | #NNN |
 | 2026-12-17 | [Generell prissättning, P5 del 1: egna fält i back office och vad en produkt frågar efter](2026-12-17-prissattning-p5a.md) | #236 |
 | 2026-12-17 | [Generell prissättning, P5 del 2: formulären för tariff.v2 och price-terms.v2](2026-12-17-prissattning-p5b.md) | #237 |
 | 2026-12-20 | [Knappen i linje med fälten](2026-12-20-knapp-i-rad.md) | #245 |

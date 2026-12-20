@@ -349,17 +349,38 @@ export class AnimalService {
     return Promise.all(ids.map((id) => this.get(id)));
   }
 
-  async register(input: RegisterInput, by: string): Promise<AnimalRecord> {
+  /**
+   * Checks a registration as register would, without storing it: for an import
+   * that is tried before it is loaded (ADR 0049). The owner is checked only when
+   * it is a stored party: in an import it may be a party of the same run, which
+   * the caller checks. Also checks that no stored animal has one of the identifiers.
+   * Throws AnimalError.
+   */
+  async checkRegistration(input: Omit<RegisterInput, 'owner'> & { owner: { partyId?: string; from: ISODate } }): Promise<void> {
+    const { identifiers } = await this.registration(input);
+    for (const i of identifiers) {
+      if (await this.d.store.findByIdentifier(i.type, i.value)) throw new AnimalError('conflict', `An animal with the ${i.type} ${i.value} exists already`);
+    }
+  }
+
+  private async registration(input: Omit<RegisterInput, 'owner'> & { owner: { partyId?: string; from: ISODate } }) {
     if (!/^[A-Z]{2}$/.test(input.market)) throw new AnimalError('validation', `Invalid market '${input.market}'`);
     await this.reference('species', input.species);
     await this.checkDetails(input.market, input.species, input);
     const fields = await this.checkFields(input.species, input.fields);
-    if (!PARTY.test(input.owner?.partyId ?? '')) throw new AnimalError('validation', `Invalid party id '${input.owner?.partyId}'`);
-    await this.checkOwner(input.owner.partyId, input.market);
-    if (!isDate(input.owner.from) || input.owner.from < input.birthDate) {
+    if (input.owner?.partyId !== undefined) {
+      if (!PARTY.test(input.owner.partyId)) throw new AnimalError('validation', `Invalid party id '${input.owner.partyId}'`);
+      await this.checkOwner(input.owner.partyId, input.market);
+    }
+    if (!isDate(input.owner?.from) || input.owner.from < input.birthDate) {
       throw new AnimalError('validation', 'The owner must be from a date on or after the birth date');
     }
-    const identifiers = this.uniqueIdentifiers(input.identifiers ?? []);
+    return { fields, identifiers: this.uniqueIdentifiers(input.identifiers ?? []) };
+  }
+
+  async register(input: RegisterInput, by: string): Promise<AnimalRecord> {
+    if (!PARTY.test(input.owner?.partyId ?? '')) throw new AnimalError('validation', `Invalid party id '${input.owner?.partyId}'`);
+    const { fields, identifiers } = await this.registration(input);
     const now = this.d.clock.now();
     const animal: Animal = {
       id: this.d.ids.next('ani'),

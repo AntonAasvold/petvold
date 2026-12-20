@@ -13,6 +13,8 @@ import {
   type ErasureRequest,
   type PartyRecord,
 } from '@petvold/parties';
+import { ImportError, ImportsService, InMemoryImportsStore } from '@petvold/imports';
+import { importParts } from './import-parts.ts';
 import { InMemoryPolicyStore, offerPartyOf, PolicyError, PolicyService, type Application, type ApplicationStatus, type Offer, type OfferStatus, type PolicyGroup, type PolicyRecord, type Proposal } from '@petvold/policies';
 import { CommunicationsError, CommunicationsService, InMemoryNoticeSettingsStore, InMemoryNoticeStore, NOTICE_TYPES, type NoticeType, type NoticeView } from '@petvold/communications';
 import { BillingError, BillingService, InMemoryBillingStore, type Recovery } from '@petvold/billing';
@@ -155,6 +157,8 @@ export interface AppDeps {
   payments?: PaymentsService;
   /** Accounting (ADR 0040). Omitted: kept in memory; the installation's relay feeds it. */
   accounting?: AccountingService;
+  /** Import of an existing book (ADR 0049). Defaults to one in memory. */
+  imports?: ImportsService;
   /** Runs (ADR 0037). Omitted: the four jobs over these services, with history in memory. */
   scheduler?: Scheduler;
   /** The relay, to send a dead letter again (ADR 0037). Omitted: the dead letter is only removed from the store. */
@@ -212,6 +216,8 @@ const CUSTOMER_CLAIM_WRITES = /\/v1\/claims\/[^/]+\/(withdrawals|attachments|doc
 
 /** The problem type when a customer must sign in more strongly to write (ADR 0048). */
 export const STEP_UP = 'https://errors.petvold.dev/step-up';
+/** All the files of one import run together (ADR 0049). A larger book is split into several runs. */
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 function problem(c: Context, status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500, title: string, detail?: string, errors?: FieldError[]) {
   return c.body(
@@ -1697,6 +1703,50 @@ export function createApp(d: AppDeps) {
   });
 
   // Accounting (ADR 0040, punkt 9): the verifications and the balances. Scope: the caller's markets.
+  // Import of an existing book (ADR 0049): tried, then loaded by someone else.
+  // Only for a caller that is not bound (a customer has policyIds too), in the run's market.
+  const imports =
+    d.imports ?? new ImportsService({ store: new InMemoryImportsStore(), clock: d.clock, ids: { next: (prefix) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}` } });
+  const mayImport = (scope: Scope, market: string) => !scope.clinicId && !scope.policyIds && (scope.markets === '*' || scope.markets.has(market));
+
+  app.post('/v1/imports', async (c) => {
+    const length = Number(c.req.header('content-length') ?? 0);
+    if (length > MAX_IMPORT_BYTES) return problem(c, 413, `The files are larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB together: split them into several runs`);
+    const form = await c.req.parseBody().catch(() => null);
+    const market = form?.market;
+    if (typeof market !== 'string' || !/^[A-Z]{2}$/.test(market)) return problem(c, 422, 'The request is multipart/form-data with the market in the part market');
+    if (!mayImport(c.get('scope'), market)) return problem(c, 403, 'Not permitted', "The market is outside the caller's scope");
+    const files: { part: string; text: string }[] = [];
+    for (const [name, value] of Object.entries(form ?? {})) {
+      if (name === 'market') continue;
+      if (!(value instanceof File)) return problem(c, 422, `The part ${name} is not a file`);
+      files.push({ part: name, text: await value.text() });
+    }
+    const fingerprint = { market, files: files.map((f) => ({ part: f.part, sha256: sha256(new TextEncoder().encode(f.text)) })) };
+    return idempotent(c, fingerprint, async () => ({ status: 201, body: await imports.validate(market, files, importParts({ parties, animals }), c.get('principal').subject) }));
+  });
+
+  app.get('/v1/imports', async (c) => {
+    const market = c.req.query('market');
+    const scope = c.get('scope');
+    return sendPage(c, (await imports.runs(market ? { market } : {})).filter((r) => mayImport(scope, r.market)));
+  });
+
+  const visibleImport = async (c: Context<Env>) => {
+    const run = await imports.run(c.req.param('importId')!);
+    if (!mayImport(c.get('scope'), run.market)) throw new ImportError('not_found', `Import ${run.id} does not exist`);
+    return run;
+  };
+
+  app.get('/v1/imports/:importId', async (c) => send(c, await visibleImport(c)));
+
+  app.post('/v1/imports/:importId/loads', async (c) => {
+    const r = await readJson(c, 'Empty');
+    if (!r.ok) return r.res;
+    const run = await visibleImport(c);
+    return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals }), c.get('principal').subject) }));
+  });
+
   const accounting =
     d.accounting ??
     new AccountingService({ store: new InMemoryAccountingStore(), sources: { invoice: async () => null, creditNote: async () => null }, clock: d.clock, ids: { next: (prefix) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}` } });
@@ -2532,6 +2582,10 @@ export function createApp(d: AppDeps) {
     }
     if (err instanceof BillingError) {
       return problem(c, err.code === 'not_found' ? 404 : err.code === 'conflict' ? 409 : err.code === 'forbidden' ? 403 : 422, err.message);
+    }
+    if (err instanceof ImportError) {
+      const status = err.code === 'not_found' ? 404 : err.code === 'conflict' ? 409 : err.code === 'forbidden' ? 403 : 422;
+      return problem(c, status, err.message);
     }
     if (err instanceof AccountingError) {
       return problem(c, err.code === 'not_found' ? 404 : err.code === 'conflict' ? 409 : 422, err.message);

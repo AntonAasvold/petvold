@@ -579,7 +579,19 @@ export class PartyService {
     return id ? [await this.get(id)] : [];
   }
 
-  async register(input: RegisterPartyInput, by: string): Promise<PartyRecord> {
+  /**
+   * Checks a registration as register would, without storing it: for an import
+   * that is tried before it is loaded (ADR 0049). Also checks that no stored
+   * party has one of the identifiers. Throws PartyError.
+   */
+  async checkRegistration(input: RegisterPartyInput): Promise<void> {
+    const { identifiers } = this.registration(input);
+    for (const i of identifiers) {
+      if (await this.d.store.findByIdentifier(i.type, i.country, i.value)) throw new PartyError('conflict', `A party with the ${i.type} ${i.value} exists already`);
+    }
+  }
+
+  private registration(input: RegisterPartyInput): { details: PartyDetails; identifiers: PartyIdentifierInput[] } {
     if (!(PARTY_KINDS as readonly string[]).includes(input.kind)) throw new PartyError('validation', `Unknown kind '${input.kind}'`);
     if (!COUNTRY.test(input.market ?? '')) throw new PartyError('validation', `Invalid market '${input.market}'`);
     const details = this.details(input.kind, input, input.market);
@@ -588,6 +600,11 @@ export class PartyService {
     if (new Set(identifiers.map((i) => `${i.type}:${i.country}:${i.value}`)).size !== identifiers.length) {
       throw new PartyError('validation', 'An identifier is listed twice');
     }
+    return { details, identifiers };
+  }
+
+  async register(input: RegisterPartyInput, by: string): Promise<PartyRecord> {
+    const { details, identifiers } = this.registration(input);
     const now = this.d.clock.now();
     const party: Party = { id: this.d.ids.next('pty'), revision: 1, kind: input.kind, market: input.market, ...details, changedBy: by, changedAt: now };
     await this.d.store.register(party, identifiers.map((i) => ({ id: this.d.ids.next('pid'), ...i, addedBy: by, addedAt: now }))).catch(this.translate);

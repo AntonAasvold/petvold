@@ -5,7 +5,7 @@
 # both when the database is created (initdb) and before every migration (the
 # roles service in compose.yaml), which lets an update add a new module.
 set -eu
-for role in claims access decisioning catalog animals parties policies communications webhooks scheduling documents billing payments accounting demo; do
+for role in claims access decisioning catalog animals parties policies communications webhooks scheduling documents billing payments accounting imports demo; do
   psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
     -v role="${role}_service" -v pw="$SERVICE_DB_PASSWORD" <<'SQL'
 select format('create role %I login password %L', :'role', :'pw')

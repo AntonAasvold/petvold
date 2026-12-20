@@ -3381,6 +3381,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The import runs, newest first
+         * @description Requires the permission `imports:read`. Only runs in the caller's markets.
+         */
+        get: operations["listImports"];
+        put?: never;
+        /**
+         * Try import files from the old system and keep them for loading
+         * @description Requires the permission `imports:run` (ADR 0049). One JSON Lines file
+         *     per part, in the form part named by it: `parties`, `animals`. The first
+         *     line of a file is its header, `{"part":"parties","rows":2}`; each row
+         *     after it is one object with the old system's id in `externalId`, as
+         *     `ImportPartyRow` and `ImportAnimalRow` describe. A row refers to a row
+         *     of an earlier part by its externalId, in the same files or loaded
+         *     before.
+         *
+         *     Every row is checked as the module that owns it would check it, and
+         *     nothing is stored there. The run is kept with its files: `validated`
+         *     when nothing is wrong, else `invalid` with the problems per line. A row
+         *     loaded before with the same content is counted as unchanged and skipped;
+         *     with other content it is a problem. A caller bound to a clinic, to
+         *     policies or to a customer cannot import.
+         */
+        post: operations["tryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An import run with its counts and problems
+         * @description Requires the permission `imports:read`.
+         */
+        get: operations["getImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/{importId}/loads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load a tried run into the modules
+         * @description Requires the permission `imports:run` (ADR 0049, punkt 4). Only a
+         *     `validated` run, and not by the one who tried it (four eyes, 403). The
+         *     files are tried again against what is stored now; a new problem makes
+         *     the run `invalid` and nothing is loaded. Then the rows are stored part by
+         *     part, in the order parties, animals, by the modules that own them, with
+         *     the one who loads as the one who did it. Each row's mapping from its
+         *     externalId is kept with the run. The run becomes `loaded` with the
+         *     counts per part, to reconcile against the header. If a row fails, the
+         *     run becomes `failed` with the row; the rows before it stay loaded, and
+         *     a new run of the same files skips them.
+         */
+        post: operations["loadImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payment-files": {
         parameters: {
             query?: never;
@@ -6812,6 +6898,94 @@ export interface components {
             createdAt: components["schemas"]["DateTime"];
             /** @description The file's content is erased with a payee in it; the record stays. */
             erased: boolean;
+        };
+        ImportUpload: {
+            market: components["schemas"]["Market"];
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportPartyRow per line.
+             */
+            parties?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportAnimalRow per line.
+             */
+            animals?: string;
+        };
+        /** @description A person or organization from the old system, as RegisterPartyRequest without the market, which is the run's. */
+        ImportPartyRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @enum {string} */
+            kind: "person" | "organization";
+            givenName?: string;
+            familyName?: string;
+            birthDate?: components["schemas"]["Date"];
+            name?: string;
+            email?: string;
+            phone?: string;
+            address?: components["schemas"]["Address"];
+            language?: string;
+            identifiers?: components["schemas"]["PartyIdentifierInput"][];
+        };
+        /** @description An animal from the old system, as RegisterAnimalRequest without the market, with the owner as a party's externalId. */
+        ImportAnimalRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            species: string;
+            breed?: string;
+            sex: string;
+            /** @default false */
+            neutered: boolean;
+            name: string;
+            birthDate: components["schemas"]["Date"];
+            /** @default false */
+            allowLookup: boolean;
+            fields?: components["schemas"]["PriceFieldValues"];
+            identifiers?: components["schemas"]["IdentifierInput"][];
+            owner: {
+                /** @description The externalId of the owner in the parties part */
+                party: string;
+                from: components["schemas"]["Date"];
+            };
+        };
+        /** @description Files from the old system, tried and perhaps loaded (ADR 0049). The files are kept with it. */
+        ImportRun: {
+            id: string;
+            market: components["schemas"]["Market"];
+            /**
+             * @description invalid: problems in the files. validated: ready to load. loaded: stored. failed: a row could not be stored; see failure.
+             * @enum {string}
+             */
+            status: "invalid" | "validated" | "loaded" | "failed";
+            parts: {
+                /** @enum {string} */
+                part: "parties" | "animals";
+                /** @description Rows in the file. */
+                rows: number;
+                /** @description Rows not loaded before. */
+                new: number;
+                /** @description Rows loaded before with the same content */
+                unchanged: number;
+                /** @description Rows loaded by this run. Set once it is loaded or failed. */
+                loaded?: number;
+            }[];
+            /** @description At most 500, in file order. */
+            problems: components["schemas"]["ImportProblem"][];
+            problemCount: number;
+            createdBy: string;
+            createdAt: components["schemas"]["DateTime"];
+            loadedBy?: string;
+            loadedAt?: components["schemas"]["DateTime"];
+            failure?: components["schemas"]["ImportProblem"];
+        };
+        ImportProblem: {
+            /** @enum {string} */
+            part: "parties" | "animals";
+            /** @description The line in the file. Line 1 is the header. */
+            line: number;
+            externalId?: string;
+            message: string;
         };
         PaymentFileUpload: {
             /**
@@ -13759,6 +13933,128 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             410: components["responses"]["Gone"];
+        };
+    };
+    listImports: {
+        parameters: {
+            query?: {
+                market?: components["schemas"]["Market"];
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ImportRun"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    tryImport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportUpload"];
+            };
+        };
+        responses: {
+            /** @description Tried and kept, validated or invalid */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRun"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRun"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    loadImport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description Loaded, failed part way, or invalid after trying again */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRun"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     listPaymentFiles: {

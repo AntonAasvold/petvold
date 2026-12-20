@@ -61,9 +61,11 @@ import { StripeProvider, type StripeConfig } from '@petvold/payments/stripe';
 import { PostgresPaymentsStore } from '@petvold/payments/postgres';
 import { AccountingService, InMemoryAccountingStore, type AccountingStore } from '@petvold/accounting';
 import { PostgresAccountingStore } from '@petvold/accounting/postgres';
+import { ImportsService, InMemoryImportsStore } from '@petvold/imports';
+import { PostgresImportsStore } from '@petvold/imports/postgres';
 import { accountingSources, animalPort, billingPolicyActions, billingProductSource, billingPolicySource, claimSource, invoiceSource, claimsActivity, claimsEventForNotices, claimsEventForWebhooks, partySource, policySource, productPort } from './wiring.ts';
 
-export const DATABASES = ['claims', 'access', 'decisioning', 'catalog', 'animals', 'parties', 'policies', 'communications', 'webhooks', 'scheduling', 'documents', 'billing', 'payments', 'accounting'] as const;
+export const DATABASES = ['claims', 'access', 'decisioning', 'catalog', 'animals', 'parties', 'policies', 'communications', 'webhooks', 'scheduling', 'documents', 'billing', 'payments', 'accounting', 'imports'] as const;
 export type DatabaseName = (typeof DATABASES)[number];
 
 export interface InstallationConfig {
@@ -135,6 +137,7 @@ export const DATABASE_ENV: Record<DatabaseName, string> = {
   billing: 'BILLING_DATABASE_URL',
   payments: 'PAYMENTS_DATABASE_URL',
   accounting: 'ACCOUNTING_DATABASE_URL',
+  imports: 'IMPORTS_DATABASE_URL',
 };
 
 /** The database URLs from the environment, skipping empty ones. */
@@ -451,6 +454,9 @@ export async function compose(config: InstallationConfig): Promise<Installation>
   const accountingStore: AccountingStore = accountingPool ? new PostgresAccountingStore(accountingPool) : new InMemoryAccountingStore();
   const accounting = new AccountingService({ store: accountingStore, sources: accountingSources(billing), clock, ids });
 
+  const importsPool = pool('imports', 2);
+  const imports = new ImportsService({ store: importsPool ? new PostgresImportsStore(importsPool) : new InMemoryImportsStore(), clock, ids });
+
   const retention = new RetentionService({
     parties,
     settings: partiesPool ? new PostgresRetentionStore(partiesPool) : new InMemoryRetentionStore(),
@@ -644,7 +650,7 @@ export async function compose(config: InstallationConfig): Promise<Installation>
   erasureHooks.push(offerErasureHook({ policies, documents: () => documents }));
 
   return {
-    deps: { service, clock, idempotency, access, decisioning, catalog, products, animals, parties, retention, policies, communications, webhooks, scheduler, relay, documents, billing, payments, accounting },
+    deps: { service, clock, idempotency, access, decisioning, catalog, products, animals, parties, retention, policies, communications, webhooks, scheduler, relay, documents, billing, payments, accounting, imports },
     stores: {
       claims: claimsStore,
       roles: roleStore,

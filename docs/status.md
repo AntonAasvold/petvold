@@ -14,11 +14,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Back office, PR #245: knappen Lägg till numret på djuret och parten ligger i linje med fälten.
 - Kundkanalen bunden till kunden, PR #246 (ADR 0048, steg 1): tokenen bär kundens part, Petvold slår upp policyerna, kunden står som den som gjorde något, och `PETVOLD_CUSTOMER_WRITE_ACR` kräver starkare inloggning för att skriva.
 - Kundens skadeanmälan, PR #247 (ADR 0048, steg 2): kundportalen anmäler skador på kundens policyer med bilagor, svarar på komplettering till kunden, tar tillbaka före beslut och lämnar egna betaluppgifter. Rättelse ligger kvar hos handläggaren.
+- Import av bestånd I1, PR #248 (ADR 0049): den nya modulen `imports` prövar filer från det gamla systemet och läser in dem med fyra ögon. Parter och djur, med koppling från det gamla id:t. Rollen `imports_service` behövs före migration 0092.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Nästa är importen (ADR 0049, I1–I5). Sanktionskontrollen (#244) väntar.
+3. Nästa är importens I2 (policyer och betalare). Sanktionskontrollen (#244) väntar.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

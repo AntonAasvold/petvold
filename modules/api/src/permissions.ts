@@ -138,6 +138,10 @@ export const PERMISSIONS = [
   'payments:export',
   /** Make a page where the customer pays an invoice, e.g. Stripe Checkout with card and Swish (ADR 0040, punkt 12). */
   'payments:checkout',
+  /** See the import runs from the old system, with their problems per row (ADR 0049). */
+  'imports:read',
+  /** Try import files, and load a run someone else tried (four eyes, ADR 0049). */
+  'imports:run',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

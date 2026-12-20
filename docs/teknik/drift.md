@@ -33,7 +33,7 @@ docker run --rm -e DATABASE_URL=postgres://… petvold-api node_modules/.bin/dbm
 
 | Variabel | Krävs | Betyder |
 | --- | --- | --- |
-| `CLAIMS_DATABASE_URL`, `ACCESS_DATABASE_URL`, `DECISIONING_DATABASE_URL`, `CATALOG_DATABASE_URL`, `ANIMALS_DATABASE_URL`, `PARTIES_DATABASE_URL`, `POLICIES_DATABASE_URL`, `COMMUNICATIONS_DATABASE_URL`, `WEBHOOKS_DATABASE_URL`, `SCHEDULING_DATABASE_URL`, `BILLING_DATABASE_URL`, `PAYMENTS_DATABASE_URL`, `ACCOUNTING_DATABASE_URL` | Ja, alla | En databasadress per modul, med modulens egen tjänsteroll (ADR 0001) |
+| `CLAIMS_DATABASE_URL`, `ACCESS_DATABASE_URL`, `DECISIONING_DATABASE_URL`, `CATALOG_DATABASE_URL`, `ANIMALS_DATABASE_URL`, `PARTIES_DATABASE_URL`, `POLICIES_DATABASE_URL`, `COMMUNICATIONS_DATABASE_URL`, `WEBHOOKS_DATABASE_URL`, `SCHEDULING_DATABASE_URL`, `BILLING_DATABASE_URL`, `PAYMENTS_DATABASE_URL`, `ACCOUNTING_DATABASE_URL`, `IMPORTS_DATABASE_URL` | Ja, alla | En databasadress per modul, med modulens egen tjänsteroll (ADR 0001) |
 | `DOCUMENTS_DATABASE_URL` | Ja | Dokumentens uppgifter och länkar, med rollen `documents_service` (ADR 0038) |
 | `PETVOLD_DOCUMENT_KEY` | Ja | Minst 32 slumpade byte i base64, till exempel från `openssl rand -base64 32`. Signerar dokumentens länkar. Byts den slutar alla länkar att fungera, men dokumenten finns kvar. |
 | `PETVOLD_PUBLIC_URL` | Ja | Var länkarna öppnas, till exempel `https://petvold.bolaget.se`. Länken blir `{adress}/d/{token}`. |
