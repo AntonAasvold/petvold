@@ -12,11 +12,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - ADR 0048, PR #242 (beslutad med förvalen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
 - ADR 0049, PR #243 (beslutad med förvalen): import av befintligt bestånd med det gamla systemets id, prövning före inläsning, ingående balanser för förbrukat belopp och premier, och avstämning mot kontrollsummor.
 - Back office, PR #245: knappen Lägg till numret på djuret och parten ligger i linje med fälten.
+- Kundkanalen bunden till kunden, PR #246 (ADR 0048, steg 1): tokenen bär kundens part, Petvold slår upp policyerna, kunden står som den som gjorde något, och `PETVOLD_CUSTOMER_WRITE_ACR` kräver starkare inloggning för att skriva.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Nästa är ADR:n för sanktionskontroll, sedan åtkomstlogg, en i taget med beslut emellan, och häst i exempeldatan.
+3. Nästa är skadeanmälan för kunden (ADR 0048, steg 2), sedan importen (ADR 0049, I1–I5). Sanktionskontrollen (#244) väntar.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

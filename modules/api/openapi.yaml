@@ -20,6 +20,12 @@ info:
       (`policyIds`). A claim outside the scope answers 404 exactly like a
       claim that does not exist. Registering or previewing a claim outside
       the scope gives 403. A clinic's claims get its `clinicId` from the token.
+    - A role can bind the caller to a customer (ADR 0048): the token carries
+      the customer's party id, and Petvold finds the policies the customer
+      holds or has held. The caller changes only what belongs to policies the
+      customer holds now, and acts as `customer:<partyId>`. If the
+      installation requires a stronger sign-in to write, a write with a weaker
+      `acr` gives 403 with the type `https://errors.petvold.dev/step-up`.
     - Market (ISO 3166-1) and currency (ISO 4217) are on every claim.
       Amounts are never converted: a claim has the same currency as the policy.
     - Rule outcomes have a stable `reason` and `params`. The text in `message`
@@ -7590,7 +7596,10 @@ components:
         permissions:
           type: array
           items: { type: string, pattern: '^[a-z-]+:[a-z-]+$' }
-        bindsTo: { type: string, enum: [clinic, policies] }
+        bindsTo:
+          type: string
+          enum: [clinic, policies, customer]
+          description: "clinic: the token's clinicId. policies: the token's policyIds. customer: the token's partyId, and Petvold finds the customer's policies (ADR 0048)."
         decisionLimits: { $ref: '#/components/schemas/AmountLimits' }
         approvalLimits: { $ref: '#/components/schemas/AmountLimits' }
         creditLimits: { $ref: '#/components/schemas/AmountLimits' }
@@ -7600,7 +7609,8 @@ components:
       additionalProperties: false
       required: [subject, roles, permissions, scope]
       properties:
-        subject: { type: string }
+        subject: { type: string, description: 'Who acts: the token''s subject, or `customer:<partyId>` for a caller bound to a customer (ADR 0048).' }
+        via: { type: string, description: For a caller bound to a customer, the token's own subject, the portal or app the customer used. }
         roles:
           description: The caller's roles that the installation knows.
           type: array
@@ -7623,7 +7633,9 @@ components:
                 - { type: string, const: '*' }
                 - { type: array, items: { $ref: '#/components/schemas/Market' } }
             clinicId: { type: string, description: Set when a role binds the caller to its clinic. }
-            policyIds: { type: array, items: { type: string }, description: Set when a role binds the caller to its policies. }
+            policyIds: { type: array, items: { type: string }, description: 'Set when a role binds the caller to its policies, or to a customer: then every policy the customer holds or has held.' }
+            partyId: { type: string, description: Set when a role binds the caller to a customer (ADR 0048). }
+            writablePolicyIds: { type: array, items: { type: string }, description: 'With partyId: the policies the customer holds now, the only ones the caller may change.' }
         decisionLimits:
           description: |
             Only with `claims:decide`. The highest payout per currency the caller

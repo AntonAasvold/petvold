@@ -282,7 +282,7 @@ Svaret har en term från 1 december 2026 till 1 december 2027 (slutdagen räknas
 - `policy-registrar` tecknar policyer och skickar ansökningar, till exempel säljkanalen eller kundservice.
 - `underwriter` beslutar om ansökningarna i kön för manuell prövning.
 - `handler` och `approver` kan läsa.
-- `customer-channel` ser bara policyerna i sin token.
+- `customer-channel` ser bara kundens egna policyer: de där kunden är eller har varit försäkringstagare (ADR 0048).
 - Alla ser bara policyer i sina marknader. Kliniker ser inga policyer.
 
 ## Lokalt

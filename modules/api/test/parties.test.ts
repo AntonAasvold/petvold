@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { ClaimsService } from '@petvold/claims-core';
 import { FixedClock, InMemoryClaimsStore, InMemoryPolicyPort, SequentialIds, StaticRulesPort, fixtures } from '@petvold/claims-store-memory';
 import { createApp, InMemoryIdempotencyStore, validatorFor, type Principal } from '@petvold/api';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 const tokens: Record<string, Principal> = {
   registrar: { subject: 'cs@example.test', roles: ['party-registrar'], markets: ['SE'] },
   registrarDe: { subject: 'cs-de@example.test', roles: ['party-registrar'], markets: ['DE'] },
   handler: { subject: 'h@example.test', roles: ['handler'], markets: '*' },
   clinic: { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
-  bound: { subject: 'portal', roles: ['party-registrar', 'customer-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
+  bound: { subject: 'portal', roles: ['party-registrar', 'policy-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
   officerA: { subject: 'officer-a@example.test', roles: ['privacy-officer'], markets: ['SE'] },
   officerB: { subject: 'officer-b@example.test', roles: ['privacy-officer'], markets: ['SE'] },
   officerDe: { subject: 'officer-de@example.test', roles: ['privacy-officer'], markets: ['DE'] },
@@ -26,7 +27,7 @@ function setup() {
     clock,
     ids: new SequentialIds(),
   });
-  const app = createApp({ service, clock, idempotency: new InMemoryIdempotencyStore(), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ roles: POLICY_CHANNEL_ROLES, service, clock, idempotency: new InMemoryIdempotencyStore(), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let n = 0;
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await app.request(path, {
@@ -244,7 +245,7 @@ test('the policyholder of a policy in force is not ended: the answer names the p
   const clock = { now: () => '2026-11-20T10:00:00.000Z' };
   const inst = await compose({ databases: {}, engineVersion: 'test', clock });
   await seedSampleData(inst, clock);
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const res = await app.request('/v1/parties/pty_owner001/endings', {
     method: 'POST',
     headers: { authorization: 'Bearer registrar', 'content-type': 'application/json', 'idempotency-key': 'end-anna' },

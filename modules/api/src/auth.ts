@@ -18,8 +18,8 @@ export interface JwtConfig {
   jwksUrl?: string;
   /** Default RS256 and ES256. Never 'none' or a symmetric algorithm. */
   algorithms?: string[];
-  /** Where the token keeps Petvold's attributes. Defaults: roles, petvold_markets, petvold_clinic_id, petvold_policy_ids. */
-  claims?: { roles?: string; markets?: string; clinicId?: string; policyIds?: string };
+  /** Where the token keeps Petvold's attributes. Defaults: roles, petvold_markets, petvold_clinic_id, petvold_policy_ids, petvold_party_id. */
+  claims?: { roles?: string; markets?: string; clinicId?: string; policyIds?: string; partyId?: string };
   /** Seconds of clock difference allowed. Default 30. */
   clockToleranceSeconds?: number;
 }
@@ -39,12 +39,17 @@ export function principalFromPayload(payload: JWTPayload, claims: JwtConfig['cla
   const markets = marketsRaw === '*' ? '*' : list(marketsRaw);
   const clinicId = payload[claims.clinicId ?? 'petvold_clinic_id'];
   const policyIds = list(payload[claims.policyIds ?? 'petvold_policy_ids']);
+  const partyId = payload[claims.partyId ?? 'petvold_party_id'];
+  // OpenID Connect Core 1.0, section 2: how strongly the user signed in (ADR 0048).
+  const acr = payload.acr;
   return {
     subject: payload.sub,
     roles,
     ...(markets ? { markets } : {}),
     ...(typeof clinicId === 'string' && clinicId ? { clinicId } : {}),
     ...(policyIds ? { policyIds } : {}),
+    ...(typeof partyId === 'string' && partyId ? { partyId } : {}),
+    ...(typeof acr === 'string' && acr ? { acr } : {}),
   };
 }
 
@@ -87,7 +92,8 @@ export async function jwtAuthenticator(config: JwtConfig, keys?: JWTVerifyGetKey
  * Authentication from the environment:
  * PETVOLD_AUTH_ISSUER and PETVOLD_AUTH_AUDIENCE (required), PETVOLD_AUTH_JWKS_URL,
  * PETVOLD_AUTH_ALGORITHMS (comma-separated), and PETVOLD_AUTH_ROLES_CLAIM,
- * PETVOLD_AUTH_MARKETS_CLAIM, PETVOLD_AUTH_CLINIC_CLAIM and PETVOLD_AUTH_POLICIES_CLAIM.
+ * PETVOLD_AUTH_MARKETS_CLAIM, PETVOLD_AUTH_CLINIC_CLAIM, PETVOLD_AUTH_POLICIES_CLAIM and
+ * PETVOLD_AUTH_PARTY_CLAIM.
  */
 export async function authenticatorFromEnv(env: Record<string, string | undefined>): Promise<Authenticator> {
   if (!env.PETVOLD_AUTH_ISSUER || !env.PETVOLD_AUTH_AUDIENCE) {
@@ -98,6 +104,7 @@ export async function authenticatorFromEnv(env: Record<string, string | undefine
     ...(env.PETVOLD_AUTH_MARKETS_CLAIM ? { markets: env.PETVOLD_AUTH_MARKETS_CLAIM } : {}),
     ...(env.PETVOLD_AUTH_CLINIC_CLAIM ? { clinicId: env.PETVOLD_AUTH_CLINIC_CLAIM } : {}),
     ...(env.PETVOLD_AUTH_POLICIES_CLAIM ? { policyIds: env.PETVOLD_AUTH_POLICIES_CLAIM } : {}),
+    ...(env.PETVOLD_AUTH_PARTY_CLAIM ? { partyId: env.PETVOLD_AUTH_PARTY_CLAIM } : {}),
   };
   return jwtAuthenticator({
     issuer: env.PETVOLD_AUTH_ISSUER,

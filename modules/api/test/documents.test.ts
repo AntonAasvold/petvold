@@ -6,11 +6,12 @@ import { compose } from '../src/composition.ts';
 import { seedSampleData } from '../src/seed.ts';
 import { createApp } from '../src/index.ts';
 import { validatorFor } from '../src/contract.ts';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 const tokens: Record<string, Principal> = {
   handler: { subject: 'handlaggare@example.test', roles: ['handler'], markets: '*' },
   clinic: { subject: 'klinik-002', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_002' },
-  customer: { subject: 'customer-portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
+  customer: { subject: 'customer-portal', roles: ['policy-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
   registrar: { subject: 'registrar@example.test', roles: ['party-registrar'], markets: ['SE'] },
   docs: { subject: 'document-service', roles: ['document-service'], markets: ['SE'] },
 };
@@ -20,7 +21,7 @@ async function setup() {
   const clock = { now: () => now };
   const inst = await compose({ databases: {}, engineVersion: 'test', clock, documents: { key: Buffer.alloc(32, 1).toString('base64'), publicBaseUrl: 'https://petvold.example.test' } });
   await seedSampleData(inst, clock);
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let n = 0;
   const call = async (method: string, path: string, token = 'handler', body?: unknown, form?: FormData) => {
     const headers: Record<string, string> = { authorization: `Bearer ${token}`, ...(method === 'POST' ? { 'idempotency-key': `key-doc-${++n}` } : {}) };
@@ -132,7 +133,7 @@ test('a notice becomes a PDF from the template, with the recipient and the reaso
   });
   await seedSampleData(inst, clock);
   while ((await inst.relay.tick()) > 0);
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const post = (path: string, token: string) =>
     app.request(path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'idempotency-key': `key-${path}-${token}` }, body: '{}' });
   const [n] = await inst.deps.communications!.list({ type: 'claim-decision', policyId: 'pol_bella' });
@@ -171,7 +172,7 @@ test('with the setting petvold the relay makes the PDF when the notice is made; 
   // Invoices (ADR 0040): the run makes them, and the relay their notices and PDFs.
   await inst.deps.billing!.invoicingRun({ market: 'SE', onDate: '2027-11-01', dryRun: false }, 'scheduler');
   while ((await inst.relay.tick()) > 0);
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const get = async (path: string) => (await app.request(path, { headers: { authorization: 'Bearer docs' } })).json() as Promise<any>;
 
   const notices = (await get('/v1/notices?limit=200')).items as any[];
@@ -232,7 +233,7 @@ test("an offer's PDF is made with the offer; the customer's link lasts as long a
     seller: { subject: 'seller@example.test', roles: ['policy-registrar'], markets: ['SE'] },
     sender: { subject: 'document-system', roles: ['policy-registrar', 'document-service'], markets: ['SE'] },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (people[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (people[t] ?? null) : null) } });
   let n = 0;
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await app.request(path, {
@@ -315,7 +316,7 @@ test("an offer's PDF is made with the offer; the customer's link lasts as long a
 
   // Without a renderer the offer is made, and the answer says why there is no PDF.
   const without = await setup();
-  const plain = createApp({ ...without.inst.deps, auth: { authenticate: async (t) => (t ? (people[t] ?? null) : null) } });
+  const plain = createApp({ ...withPolicyChannel(without.inst.deps), auth: { authenticate: async (t) => (t ? (people[t] ?? null) : null) } });
   const res = await plain.request('/v1/offers', {
     method: 'POST',
     headers: { authorization: 'Bearer seller', 'content-type': 'application/json', 'idempotency-key': 'key-offer-plain' },

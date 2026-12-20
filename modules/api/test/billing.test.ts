@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { compose } from '../src/composition.ts';
 import { seedSampleData } from '../src/seed.ts';
 import { createApp, validatorFor, type Principal } from '../src/index.ts';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 async function setup() {
   const clock = { now: () => '2026-11-15T10:00:00.000Z' };
@@ -14,10 +15,10 @@ async function setup() {
   const tokens: Record<string, Principal> = {
     clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] },
     clerkDe: { subject: 'finance-de@example.test', roles: ['billing-clerk'], markets: ['DE'] },
-    portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: [plans[0]!.policyId] },
+    portal: { subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: [plans[0]!.policyId] },
     clinic: { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const call = async (path: string, token: string) => {
     const res = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
     return { status: res.status, body: (await res.json()) as any };
@@ -75,10 +76,10 @@ test('the invoicing job makes invoices, the relay sends invoice.issued, and the 
 
   const tokens: Record<string, Principal> = {
     clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] },
-    portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: [run.invoices[0]!.lines[0]!.policyId] },
+    portal: { subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: [run.invoices[0]!.lines[0]!.policyId] },
     clinic: { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const call = async (path: string, token: string) => {
     const res = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
     return { status: res.status, body: (await res.json()) as any };
@@ -117,7 +118,7 @@ test('a cancellation through the policy module: the relay credits what is no lon
   const credits = await billing.creditNotes({ policyId });
   assert.ok(credits.length > 0, 'something invoiced is no longer owed');
   const tokens: Record<string, Principal> = { clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] }, clerkDe: { subject: 'de', roles: ['billing-clerk'], markets: ['DE'] } };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const call = async (path: string, token: string) => {
     const res = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
     return { status: res.status, body: (await res.json()) as any };

@@ -37,8 +37,8 @@ export const DEMO_TOKENS: Record<string, Principal> = {
   'dev-retention-job': { subject: 'retention-job', roles: ['retention-job'], markets: '*' },
   'dev-clinic': { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
   'dev-job': { subject: 'reassessment-job', roles: ['reassessment-job'], markets: '*' },
-  // Acts for the customer who owns Bella's policy in the sample data.
-  'dev-customer': { subject: 'customer-portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
+  // Acts for the customer who holds Bella's policy in the sample data (ADR 0048), signed in with BankID.
+  'dev-customer': { subject: 'customer-portal', roles: ['customer-channel'], markets: ['SE'], partyId: 'pty_owner001', acr: 'bankid' },
   // Every role a person uses in the back office, for trying it all locally. Two
   // people, so that four eyes can be tried too. Never in DEFAULT_ROLES: no role
   // in an installation grants everything (ADR 0016).
