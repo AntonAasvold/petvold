@@ -51,5 +51,6 @@
 | [0047](0047-offerter.md) | Offerter till blivande kunder, med PDF och länk | Beslutad |
 | [0048](0048-kundkanal-med-skrivratt.md) | Kundkanal med skrivrätt bunden till kunden, först skadeanmälan | Beslutad |
 | [0049](0049-import-av-bestand.md) | Import av befintligt bestånd | Beslutad |
+| [0050](0050-sanktionskontroll.md) | Sanktionskontroll före utbetalning | Föreslagen |
 
 Nytt beslut: kopiera `0000-mall.md`, nästa lediga nummer, och lägg till raden här.
