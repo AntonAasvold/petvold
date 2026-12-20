@@ -10,12 +10,12 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Kvittning av obetald premie, PR #240 (UTB-10): före en utbetalning till försäkringstagaren kvittas förfallen premie, om marknaden och produkten (`billing.offsetUnpaidPremium`) tillåter det. Utbetalningen blir resten, `premium.offset` bokförs, och förklaringen till kunden visar kvittningen.
 - Färdplanen inför ledningsgruppen, PR #241: import av bestånd, sanktionskontroll, åtkomstlogg, klagomålsregister och häst i exempeldatan som kryssrutor. Anmäla skada står först i kundkanalen.
 - ADR 0048, PR #242 (beslutad med förvalen): kundkanal med skrivrätt bunden till kundens part, stark inloggning för att skriva, och skadeanmälan först.
-- ADR 0049, PR #243 (föreslagen): import av befintligt bestånd med det gamla systemets id, prövning före inläsning, ingående balanser för förbrukat belopp och premier, och avstämning mot kontrollsummor.
+- ADR 0049, PR #243 (beslutad med förvalen): import av befintligt bestånd med det gamla systemets id, prövning före inläsning, ingående balanser för förbrukat belopp och premier, och avstämning mot kontrollsummor.
 
 **Nästa steg**
-1. Besluta ADR 0049 (#243) och ADR 0046 (#217).
+1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Granska ADR 0048 (#242). Efter beslutet om ADR 0049 kommer ADR:erna för sanktionskontroll och åtkomstlogg, en i taget, och häst i exempeldatan.
+3. Nästa är ADR:n för sanktionskontroll, sedan åtkomstlogg, en i taget med beslut emellan, och häst i exempeldatan.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.

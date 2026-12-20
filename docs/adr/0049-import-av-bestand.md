@@ -1,7 +1,7 @@
 # 0049. Import av befintligt bestånd
 
-- Status: Föreslagen
-- Datum: 2026-12-19
+- Status: Beslutad
+- Datum: 2026-12-19, beslutad 2026-12-20
 
 ## Sammanhang
 
@@ -116,14 +116,14 @@ Rättigheten `imports:run` ges till en roll `migration`, som inte finns bland st
 - **Importera alla gamla beslut med underlag.** Det gamla systemets underlag går inte att räkna om med Petvolds motor, så de skulle se ut som Petvold-beslut utan att vara det. Valdes bort till förmån för en sammanfattning.
 - **Starta policyerna på importdagen och bara notera den första dagen.** Det är enklare men räknar väntetid och självriskperiod fel. Valdes bort.
 
-## Att avgöra
+## Avgjort
 
-Varje fråga har ett förval, så att ADR:n kan beslutas som den står:
+ADR:n beslutades 2026-12-20 med förvalen:
 
-1. **Hur långt tillbaka skadehistoriken går:** förvalet är innevarande och föregående försäkringsår, plus alla skador på djur som har ett undantag. Alternativet är allt som finns.
-2. **Ingående verifikation i bokföringen:** förvalet är ja, per import och valuta. Alternativet är att bolaget bokför övergången själv.
-3. **Pris vid första förnyelsen:** förvalet är Petvolds tariff. Alternativet är att det gamla priset behålls ett år, med en inställning per produkt.
-4. **Gamla skadenummer:** förvalet är att de behålls när de är lediga. Alternativet är att alla skador får nya nummer och det gamla blir en referens.
+1. **Hur långt tillbaka skadehistoriken går:** innevarande och föregående försäkringsår, plus alla skador på djur som har ett undantag.
+2. **Ingående verifikation i bokföringen:** ja, en per import och valuta.
+3. **Pris vid första förnyelsen:** Petvolds tariff.
+4. **Gamla skadenummer:** de behålls när de är lediga, annars blir det gamla numret en referens.
 
 ## Källor
 

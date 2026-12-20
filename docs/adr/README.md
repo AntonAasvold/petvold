@@ -50,6 +50,6 @@
 | [0046](0046-dokumentationen-pa-tva-sprak.md) | Dokumentationen i back office på svenska och engelska | Föreslagen |
 | [0047](0047-offerter.md) | Offerter till blivande kunder, med PDF och länk | Beslutad |
 | [0048](0048-kundkanal-med-skrivratt.md) | Kundkanal med skrivrätt bunden till kunden, först skadeanmälan | Beslutad |
-| [0049](0049-import-av-bestand.md) | Import av befintligt bestånd | Föreslagen |
+| [0049](0049-import-av-bestand.md) | Import av befintligt bestånd | Beslutad |
 
 Nytt beslut: kopiera `0000-mall.md`, nästa lediga nummer, och lägg till raden här.
