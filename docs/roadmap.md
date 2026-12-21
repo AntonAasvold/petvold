@@ -230,7 +230,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
 **Kundkanal med självservice** (ny ADR). Rollen `customer-channel` får i dag bara läsa och betala. Kunden ska kunna sköta sina egna försäkringar, men bara sina egna.
 - [x] ADR 0048: skrivrätt bunden till kunden: egen part i tokenen (`bindsTo: 'customer'`), omfånget räknat av Petvold, stark inloggning för att skriva, och vilka ändringar kunden får göra själv
 - [x] Bindningen till kunden (ADR 0048, steg 1): kundens part i tokenen, Petvold slår upp policyerna, kunden som den som gjorde något och starkare inloggning för att skriva
-- [ ] Anmäla skada: `POST /v1/claims` med bilagor för egna policyer. Görs först.
+- [x] Anmäla skada (ADR 0048, steg 2): `POST /v1/claims` med bilagor för egna policyer, svar på komplettering, återkallelse före beslut och egna betaluppgifter
 - [ ] Mina uppgifter: läsa och ändra egna kontaktuppgifter och adress (`GET /v1/parties/{id}`, `POST …/revisions`)
 - [ ] Betalsätt: byta betalsätt och ge autogiromedgivande för eget betalarkonto (`payment-method-changes`, `mandates`). API:t finns, rättigheten saknas.
 - [ ] Betaltermin: byta betalningsintervall från nästa period eller nästa förnyelse, med en ny premieplan. Finns inte i dag: intervallet väljs vid tecknandet och behålls vid förnyelse.

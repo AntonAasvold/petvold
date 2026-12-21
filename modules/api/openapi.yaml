@@ -7015,7 +7015,7 @@ components:
         animalId: { type: string, minLength: 1 }
         market: { $ref: '#/components/schemas/Market' }
         currency: { $ref: '#/components/schemas/Currency' }
-        channel: { type: string, enum: [clinic_direct, customer] }
+        channel: { type: string, enum: [clinic_direct, customer], description: 'A claim from a caller bound to a customer always gets customer, whatever is sent (ADR 0048).' }
         treatmentFrom: { $ref: '#/components/schemas/Date' }
         treatmentTo: { $ref: '#/components/schemas/Date' }
         diagnosisCode: { type: string, minLength: 1, description: 'The main diagnosis; for a life claim, the cause of death.' }

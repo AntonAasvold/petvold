@@ -12,6 +12,32 @@ Hur skademotorn bedömer, räknar ut och beslutar ett ärende. Exemplen bygger p
 
 Reserven bokas när ärendet går till en handläggare och löses upp vid beslut. Ett beslut över handläggarens beloppsgräns attesteras av någon annan ([Behörighet](behorighet.md#beloppsgränser-och-fyra-ögon)), och ersättningen betalas ut av `payments` ([Premier och betalningar](premier.md)).
 
+## Kundens anmälan
+
+Bolagets kundportal eller app anmäler en skada för kunden med rollen `customer-channel`, bunden till kunden (ADR 0048, se [Behörighet](behorighet.md#omfång)). Kunden använder samma anrop som kliniken, med de här gränserna:
+
+| Anrop | Kunden får |
+| --- | --- |
+| `POST /v1/claims` | Anmäla en skada på en policy som kunden har nu. Kanalen blir alltid `customer`, vad portalen än skickar, och ärendet får inget klinik-id. |
+| `POST /v1/claims/{id}/documents` och `…/attachments` | Lägga till kvitton, journal och bilder på en egen skada |
+| `POST /v1/claims/{id}/information-requests/{rid}/answers` | Svara på en begäran om komplettering som gick till kunden. En begäran till kliniken ger `403`. |
+| `POST /v1/claims/{id}/withdrawals` | Ta tillbaka en egen anmälan före beslut |
+| `POST /v1/payees/{partyId}/accounts` | Lämna egna betaluppgifter. De spärras som alla nya uppgifter (UTB-07). En annan parts id ger `404`. |
+
+Kunden får aldrig rätta en skada (`…/corrections` ger `403`), eftersom en rättelse kan öppna ett beslut igen. På en policy som kunden inte längre har kan kunden läsa men inte ändra något.
+
+Skadan bedöms med samma regler som en från kliniken. Ett bolag som vill att en person prövar alla skador från kunden gör det i sin regelserie, med kanalen i underlaget. Det kunden gör sparas med `customer:<partyId>` som den som gjorde det.
+
+```http
+POST /v1/claims
+Authorization: Bearer <kundportalens token för kunden pty_owner001, inloggad med BankID>
+Idempotency-Key: 6f1d1c1e-anmalan-1
+
+{ "policyId": "pol_bella", "animalId": "ani_bella", "market": "SE", "currency": "SEK", "channel": "customer",
+  "treatmentFrom": "2026-11-10", "treatmentTo": "2026-11-10", "diagnosisCode": "ORA-OTIT",
+  "lines": [{ "id": "l1", "description": "Examination", "category": "examination", "amount": 65000 }] }
+```
+
 ## Arbetsköer
 
 `GET /v1/claims` (rättighet `claims:read`) listar ärenden inom anroparens omfång, äldst först. Varje rad visar ärendet, var det står och det senaste beslutet. Det är underlaget för arbetsköer i ett gränssnitt.
@@ -26,7 +52,7 @@ Reserven bokas när ärendet går till en handläggare och löses upp vid beslut
 | `withdrawn` | Kunden har återkallat anmälan, utan beslut | – |
 | `dismissed` | Avvisat utan beslut, till exempel som dubblett | – |
 
-Om flera stämmer gäller den som står först av `withdrawn` eller `dismissed`, `awaiting-approval`, `awaiting-information`, `review-requested`, `decided` och `awaiting-decision`. Fler lägen kan tillkomma (ADR 0036), så en klient ska visa ett okänt läge i stället för att fallera. Listan filtreras med `status`, `market`, `policyId` och `animalId`. En klinik ser bara sina egna ärenden och kundkanalen bara ärenden på sina försäkringar.
+Om flera stämmer gäller den som står först av `withdrawn` eller `dismissed`, `awaiting-approval`, `awaiting-information`, `review-requested`, `decided` och `awaiting-decision`. Fler lägen kan tillkomma (ADR 0036), så en klient ska visa ett okänt läge i stället för att fallera. Listan filtreras med `status`, `market`, `policyId` och `animalId`. En klinik ser bara sina egna ärenden och kundkanalen bara ärenden på kundens försäkringar.
 
 Varje rad har också `basisCompleteAt`, alltså när underlaget blev komplett (se [Komplettering](#komplettering)). En rad har `informationMissing` när den senaste begäran gick ut utan svar.
 
