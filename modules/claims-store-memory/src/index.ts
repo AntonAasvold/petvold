@@ -1,4 +1,4 @@
-import { StoreConflictError, accounts, basisCompleteAt, informationMissing } from '@petvold/claims-core';
+import { StoreConflictError, accounts, basisCompleteAt, basisStart, informationMissing } from '@petvold/claims-core';
 import type {
   ClaimFilter,
   ClaimState,
@@ -72,6 +72,13 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
     this.claims.set(claim.id, structuredClone(claim));
     this.journals.push(...structuredClone(journals));
     this.appendEvents(events);
+  }
+
+  async importClaim(claim: Claim, journals: LedgerJournal[], attachments: ClaimAttachment[]) {
+    if ([...this.claims.values()].some((c) => c.claimNo === claim.claimNo)) throw new StoreConflictError('claim_exists', `Claim number ${claim.claimNo} is taken`);
+    if (attachments.some((a) => a.claimId !== claim.id)) throw new Error(`An attachment is not on claim ${claim.id}`);
+    await this.saveClaim(claim, [], journals);
+    this.attachments.push(...structuredClone(attachments));
   }
 
   async getBalance(account: string): Promise<MinorUnits> {
@@ -238,6 +245,7 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
       const c = this.current(id)!;
       if (filter.market && c.market !== filter.market) continue;
       if (filter.policyId && c.policyId !== filter.policyId) continue;
+      if (filter.claimNo && c.claimNo !== filter.claimNo && c.imported?.claimNo !== filter.claimNo) continue;
       if (filter.animalId && c.animalId !== filter.animalId) continue;
       if (filter.clinicId && c.clinicId !== filter.clinicId) continue;
       const latest = this.decisions.filter((d) => d.claimId === c.id).sort((a, b) => b.seq - a.seq)[0];
@@ -255,7 +263,7 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
             ? 'decided'
             : 'awaiting-decision';
       if (filter.state && state !== filter.state) continue;
-      const complete = basisCompleteAt(c.receivedAt, requests);
+      const complete = basisCompleteAt(basisStart(c), requests);
       out.push({
         id: c.id,
         claimNo: c.claimNo,

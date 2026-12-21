@@ -1,7 +1,7 @@
 export * from './types.ts';
 export * from './ports.ts';
 export { CALCULATION_MODEL, assess, calculate, validateClaim, deductibleScope, ageInYears, variableBpFor, lifeValueBp } from './assess.ts';
-export { ClaimsService, DomainError, limitIn, type ImportHistoryInput, type ImportLimitInput, type ImportPeriodInput, type PolicyFacts } from './service.ts';
+export { ClaimsService, DomainError, limitIn, type ImportClaimInput, type ImportHistoryInput, type ImportLimitInput, type ImportPeriodInput, type PolicyFacts } from './service.ts';
 export { relayOutbox } from './relay.ts';
 export { replay, diff, CALCULATION_MODELS } from './replay.ts';
 export type { ReplayResult, Difference } from './replay.ts';
@@ -11,7 +11,7 @@ export { simulate } from './simulate.ts';
 export type { SimulationResult, SimulatedDecision, SimulationTotals } from './simulate.ts';
 export type { DecisionExplanation, ExplanationStep, ExplanationStepCode, ExplainContext, Reason } from './explain.ts';
 export { accounts } from './ledger.ts';
-export { basisCompleteAt, informationMissing, informationDates, daysBetween, dueAction, MAX_INFORMATION_DAYS } from './information.ts';
+export { basisCompleteAt, basisStart, informationMissing, informationDates, daysBetween, dueAction, MAX_INFORMATION_DAYS } from './information.ts';
 export type { LimitKey } from './ledger.ts';
 export type { DecideCommand, DecideResult, AmountLimits, ApproveCommand, ReturnProposalCommand, ReviewRequestCommand, InformationRequestCommand, InformationAnswerCommand, CorrectionCommand, CorrectionResult, AttachmentCommand, InformationRunResult, ClaimView, LimitsView, ClaimsServiceDeps, DomainErrorCode } from './service.ts';
 export { sha256, canonicalJson } from './util.ts';

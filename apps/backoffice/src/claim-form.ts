@@ -31,7 +31,7 @@ export interface LifeForm {
 export interface ClaimForm {
   /** Vet care, or the life cover when the animal died (ADR 0043). */
   kind: 'vet-care' | 'life';
-  channel: 'customer' | 'clinic_direct';
+  channel: 'customer' | 'clinic_direct' | 'import';
   treatmentFrom: string;
   treatmentTo: string;
   diagnosisCode: string;
@@ -132,7 +132,7 @@ export function toMajorText(minor: number, currency: string): string {
 interface StoredClaim {
   kind?: 'life';
   life?: LifeForm;
-  channel: 'customer' | 'clinic_direct';
+  channel: 'customer' | 'clinic_direct' | 'import';
   treatmentFrom: string;
   treatmentTo: string;
   diagnosisCode: string;

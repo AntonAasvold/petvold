@@ -217,6 +217,8 @@ export class AccountingView extends LitElement {
         return msg('Claims payable', { id: 'account.kind.claimsPayable' });
       case 'recoveries-receivable':
         return msg('Recoveries receivable', { id: 'account.kind.recoveries' });
+      case 'opening-balance':
+        return msg('Opening balance', { id: 'account.kind.opening' });
       default:
         return k;
     }

@@ -411,6 +411,7 @@ export function createApp(d: AppDeps) {
       ...(status ? { state: status as ClaimState } : {}),
       ...(q('policyId') ? { policyId: q('policyId')! } : {}),
       ...(q('animalId') ? { animalId: q('animalId')! } : {}),
+      ...(q('claimNo') ? { claimNo: q('claimNo')! } : {}),
       ...(q('market') ? { market: q('market')! } : {}),
       ...(scope.clinicId ? { clinicId: scope.clinicId } : {}),
     });
@@ -1754,8 +1755,30 @@ export function createApp(d: AppDeps) {
     const r = await readJson(c, 'Empty');
     if (!r.ok) return r.res;
     const run = await visibleImport(c);
-    return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals, policies, billing, claims: d.service }), c.get('principal').subject) }));
+    return idempotent(c, r.body, async () => {
+      const loaded = await imports.load(run.id, importParts({ parties, animals, policies, billing, claims: d.service }), c.get('principal').subject);
+      // What was loaded is booked even when loading stopped part way: a new run of the files skips it (ADR 0049).
+      if (loaded.status === 'loaded' || loaded.status === 'failed') await bookOpening(loaded.id, loaded.market);
+      return { status: 201, body: loaded };
+    });
   });
+
+  /**
+   * The import's opening entry (ADR 0049), per currency: the invoices still open
+   * in the old system, on the payer accounts this run loaded. A repeat books nothing new.
+   */
+  const bookOpening = async (importId: string, market: string) => {
+    const owed = new Map<string, { payerAccountId: string; amount: number }[]>();
+    for (const m of (await imports.mappings(importId)).filter((x) => x.part === 'payers')) {
+      for (const i of await billing.invoices({ accountId: m.id })) {
+        if (!i.imported) continue;
+        owed.set(i.currency, [...(owed.get(i.currency) ?? []), { payerAccountId: i.accountId, amount: i.open }]);
+      }
+    }
+    for (const [currency, receivables] of owed) {
+      await accounting.bookOpening({ importId, market, currency, onDate: marketDate(market, d.clock.now()), receivables });
+    }
+  };
 
   // Accounting (ADR 0040, punkt 9): the verifications and the balances. Scope: the caller's markets.
   const accounting =

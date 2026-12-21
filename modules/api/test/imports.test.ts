@@ -91,7 +91,7 @@ test('only a caller who is not bound, in the run\'s market, may import', async (
   const { upload } = await setup();
   assert.equal((await upload('handler', 'SE', { parties: jsonl('parties', PARTIES) })).status, 403, 'no permission');
   assert.equal((await upload('danish', 'SE', { parties: jsonl('parties', PARTIES) })).status, 403, 'another market');
-  assert.equal((await upload('first', 'SE', { claims: jsonl('claims', []) })).status, 422, 'a part that cannot be imported yet');
+  assert.equal((await upload('first', 'SE', { documents: jsonl('documents', []) })).status, 422, 'a part that cannot be imported yet');
 });
 
 const POLICIES = [
@@ -229,4 +229,48 @@ test('a second balance for the same year, a period opened by an unknown claim, i
       ['deductible-periods', 'P-3', 'The policy F-501 applies on neither 2027-03-01 nor 2027-03-31'],
     ],
   );
+});
+
+const CLAIMS = [
+  {
+    externalId: 'S-77',
+    policy: 'F-501',
+    claimNo: 'GS-2026-0077',
+    currency: 'SEK',
+    treatmentFrom: '2026-11-02',
+    treatmentTo: '2026-11-02',
+    diagnosisCode: 'ORA-OTIT',
+    lines: [{ description: 'Examination', category: 'examination', amount: 65_000 }, { description: 'Ear flush', category: 'medication', amount: 335_000 }],
+    receivedAt: '2026-11-03T08:00:00.000Z',
+    basisCompleteAt: '2026-11-10T08:00:00.000Z',
+    reserve: 150_000,
+    attachments: [{ kind: 'invoice', mediaType: 'application/pdf', size: 52_000, sha256: 'b'.repeat(64), url: 'urn:oldarchive:S-77-1' }],
+  },
+];
+
+test('an open claim waits for a handler with its old number, and the open invoices get an opening entry', async () => {
+  const { inst, send, upload, load } = await setup();
+  const files = { parties: jsonl('parties', PARTIES), animals: jsonl('animals', ANIMALS), policies: jsonl('policies', POLICIES), payers: jsonl('payers', PAYERS), claims: jsonl('claims', CLAIMS) };
+  const tried = await upload('first', 'SE', files);
+  assert.equal(tried.body.status, 'validated', JSON.stringify(tried.body.problems));
+  const loaded = await load('second', tried.body.id);
+  assert.equal(loaded.body.status, 'loaded', JSON.stringify(loaded.body));
+
+  const found = await send('GET', '/v1/claims?claimNo=GS-2026-0077', 'handler');
+  assert.equal(found.status, 200, JSON.stringify(found.body));
+  const [summary] = found.body.items;
+  assert.deepEqual([summary.channel, summary.status, summary.basisCompleteAt], ['import', 'awaiting-decision', '2026-11-10T08:00:00.000Z']);
+  const claim = await send('GET', `/v1/claims/${summary.id}`, 'handler');
+  assert.equal(validatorFor('Claim')(claim.body), true, JSON.stringify(validatorFor('Claim').errors));
+  assert.deepEqual([claim.body.claimNo, claim.body.imported], ['GS-2026-0077', { source: 'claims S-77', claimNo: 'GS-2026-0077', basisCompleteAt: '2026-11-10T08:00:00.000Z' }]);
+
+  const verifications = await inst.deps.accounting!.verifications({ objectId: tried.body.id });
+  assert.deepEqual(
+    verifications.map((v) => v.lines.map((l) => [l.account, l.debit, l.credit])),
+    [[['premium-receivable', 35_000, 0], ['opening-balance', 0, 35_000]]],
+  );
+
+  // A client cannot register a claim as imported.
+  const own = await send('POST', '/v1/claims', 'handler', JSON.stringify({ policyId: 'pol_x', animalId: 'ani_x', market: 'SE', currency: 'SEK', channel: 'import', treatmentFrom: '2026-11-02', treatmentTo: '2026-11-02', diagnosisCode: 'ORA-OTIT', lines: [] }), true);
+  assert.equal(own.status, 422);
 });

@@ -207,7 +207,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] I1: formatet, prövning och inläsning med fyra ögon, kopplingen från det gamla systemets id, parter och djur
   - [x] I2: policyer med termer, ändringar och undantag, och betalare med ingående balans och öppna fakturor
   - [x] I3: skadehistorik, förbrukat belopp och öppna självriskperioder
-  - [ ] I4: öppna skador med reserv och bilagor, och ingående verifikation i bokföringen
+  - [x] I4: öppna skador med reserv och bilagor, och ingående verifikation i bokföringen
   - [ ] I5: back office för körningen och felen, och exempelfiler som går att läsa in i demon
 - [ ] Sanktionskontroll före utbetalning (ny ADR): mottagaren kontrolleras mot EU:s sanktionslistor genom en port mot en extern tjänst, och en träff stoppar utbetalningen tills en person avgjort den
 - [ ] Åtkomstlogg (ADR 0025, 0038): vem som läst personuppgifter och djur, och när. I dag sparas inte vem som slagit upp ett djur.

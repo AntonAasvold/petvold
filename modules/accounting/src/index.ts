@@ -38,6 +38,8 @@ export const ACCOUNT_KINDS = [
   'refunds-payable',
   /** A claim's payout lowered after it was paid, to be recovered from the customer (ADR 0040, punkt 8). */
   'recoveries-receivable',
+  /** The other side of what an import brought from the old system (ADR 0049): open premium receivables. */
+  'opening-balance',
 ] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 
@@ -67,7 +69,7 @@ export interface Verification {
   eventDate?: ISODate;
   text: string;
   /** The event it was made from, and the object it is about. */
-  source: { eventId: string; eventType: string; objectType: 'invoice' | 'credit-note' | 'payment' | 'payout' | 'refund' | 'claim'; objectId: string };
+  source: { eventId: string; eventType: string; objectType: 'invoice' | 'credit-note' | 'payment' | 'payout' | 'refund' | 'claim' | 'import'; objectId: string };
   lines: VerificationLine[];
   createdAt: Timestamp;
 }
@@ -386,6 +388,42 @@ export class AccountingService {
       createdAt: now,
     }));
     return stored ?? (await this.d.store.bySourceEvent(e.id));
+  }
+
+  /**
+   * The opening entry of an import (ADR 0049), one per run and currency: what
+   * the payers still owed in the old system, as premium receivable on their
+   * accounts against the opening balance. Booked once: a repeat gives the same.
+   * Nothing is booked when nothing is owed.
+   */
+  async bookOpening(input: { importId: string; market: string; currency: string; onDate: ISODate; receivables: { payerAccountId: string; amount: number }[] }): Promise<Verification | null> {
+    const eventId = `import:${input.importId}:${input.currency}`;
+    const done = await this.d.store.bySourceEvent(eventId);
+    if (done) return done;
+    const owed = input.receivables.filter((r) => r.amount > 0);
+    if (!owed.length) return null;
+    if (owed.some((r) => !Number.isSafeInteger(r.amount))) throw new AccountingError('validation', 'An amount is a whole amount in minor units');
+    const total = owed.reduce((sum, r) => sum + r.amount, 0);
+    const draft: VerificationDraft = {
+      market: input.market,
+      currency: input.currency,
+      bookingDate: input.onDate,
+      text: `Opening balance from import ${input.importId}`,
+      source: { eventId, eventType: 'import.loaded', objectType: 'import', objectId: input.importId },
+      lines: [...owed.map((r) => debit('premium-receivable', r.amount, { payerAccountId: r.payerAccountId })), credit('opening-balance', total)],
+    };
+    assertBalanced(draft);
+    const now = this.d.clock.now();
+    const id = this.d.ids.next('ver');
+    const stored = await this.d.store.add(draft.market, draft.bookingDate, (bookingDate, no) => ({
+      ...draft,
+      id,
+      number: `V-${draft.market}-${bookingDate.slice(0, 4)}-${String(no).padStart(6, '0')}`,
+      bookingDate,
+      ...(bookingDate !== draft.bookingDate ? { eventDate: draft.bookingDate } : {}),
+      createdAt: now,
+    }));
+    return stored ?? (await this.d.store.bySourceEvent(eventId));
   }
 
   /**

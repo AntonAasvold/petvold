@@ -14,7 +14,8 @@ import type { LimitKey } from './ledger.ts';
 // Claim
 // ---------------------------------------------------------------------------
 
-export type ClaimChannel = 'clinic_direct' | 'customer';
+/** 'import': an open claim brought from the insurer's old system (ADR 0049). */
+export type ClaimChannel = 'clinic_direct' | 'customer' | 'import';
 
 export interface ClaimLine {
   id: string;
@@ -53,6 +54,12 @@ export interface Claim {
   /** For a life claim: why it died, whether it was put down, and whether a vet's statement on that is attached. */
   life?: LifeClaimFacts;
   receivedAt: Timestamp;
+  /**
+   * An open claim from the insurer's old system (ADR 0049): where it came from,
+   * its number there, and when its basis was complete there, from which the
+   * time to pay counts. Omitted: registered here.
+   */
+  imported?: { source: string; claimNo: string; basisCompleteAt?: Timestamp };
   /**
    * 1 as registered, then one more for each correction (ADR 0036). Omitted: 1.
    * Not part of the assessment's input, so a correction that changes nothing
@@ -217,6 +224,8 @@ export interface ClaimSummary {
 
 export interface ClaimFilter {
   state?: ClaimState;
+  /** The claim number, or the old system's number of an imported claim. */
+  claimNo?: string;
   market?: MarketCode;
   policyId?: string;
   animalId?: string;

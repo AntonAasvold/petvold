@@ -3,6 +3,7 @@ import { CALCULATION_MODEL, assess, deductibleScope, validateClaim } from './ass
 import { StoreConflictError, type ClaimsEvent, type ClaimsStore, type Clock, type IdGenerator, type PolicyPort, type RulesPort } from './ports.ts';
 import type {
   ClaimFilter,
+  ClaimLine,
   ClaimHistoryEntry,
   LimitOpening,
   ClaimSummary,
@@ -43,7 +44,7 @@ import type {
 import { ATTACHMENT_KINDS, CORRECTABLE_FIELDS, INFORMATION_ITEMS } from './types.ts';
 import { canonicalJson } from './util.ts';
 import { addDays, assertDate, marketDate } from '@petvold/common';
-import { MAX_INFORMATION_DAYS, basisCompleteAt, daysBetween, dueAction, informationDates, informationMissing } from './information.ts';
+import { MAX_INFORMATION_DAYS, basisCompleteAt, basisStart, daysBetween, dueAction, informationDates, informationMissing } from './information.ts';
 import { accounts, type LimitKey } from './ledger.ts';
 import { replay, type ReplayResult } from './replay.ts';
 import { explainDecision, type DecisionExplanation } from './explain.ts';
@@ -236,6 +237,39 @@ function decisionAmounts(assessment: Assessment, action: 'accept' | 'reject'): {
 }
 
 const COVERAGE = 'vet_care';
+
+/** What is wrong with an attachment's reference into the archive, or null. */
+function attachmentProblem(a: { kind: string; mediaType: string; size: number; sha256: string; url: string }): string | null {
+  if (!(ATTACHMENT_KINDS as readonly string[]).includes(a.kind)) return `kind is one of ${ATTACHMENT_KINDS.join(', ')}`;
+  if (!/^[a-z]+\/[a-z0-9.+-]+$/i.test(a.mediaType ?? '')) return 'mediaType is a media type, e.g. application/pdf';
+  if (!Number.isSafeInteger(a.size) || a.size < 1) return 'size is the number of bytes';
+  if (!/^[0-9a-f]{64}$/.test(a.sha256 ?? '')) return 'sha256 is 64 lowercase hex digits';
+  if (!/^(https:\/\/\S+|urn:[a-z0-9][a-z0-9-]{0,31}:\S+)$/i.test(a.url ?? '')) return 'url is an https address or a URN in the archive';
+  return null;
+}
+
+const isTimestamp = (v: unknown): v is Timestamp => typeof v === 'string' && !Number.isNaN(Date.parse(v)) && /^\d{4}-\d{2}-\d{2}T/.test(v);
+
+/** An open claim from the old system, as an import gives it (ADR 0049). */
+export interface ImportClaimInput {
+  policyId: string;
+  /** The old system's claim number; it stays the number when it is free. */
+  claimNo: string;
+  currency: CurrencyCode;
+  treatmentFrom: ISODate;
+  treatmentTo: ISODate;
+  diagnosisCode: string;
+  lines: Omit<ClaimLine, 'id'>[];
+  kind?: 'life';
+  life?: Claim['life'];
+  receivedAt: Timestamp;
+  /** When the basis was complete in the old system. Omitted: it was not; counted from receivedAt. */
+  basisCompleteAt?: Timestamp;
+  /** The reserve the old system held, in minor units. 0: none. */
+  reserve: MinorUnits;
+  attachments?: { kind: AttachmentKind; mediaType: string; size: number; sha256: string; url: string }[];
+  source: string;
+}
 
 const HISTORY_OUTCOMES: readonly ClaimHistoryEntry['outcome'][] = ['approved', 'partial', 'rejected', 'withdrawn'];
 const isDate = (v: unknown): v is ISODate => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -605,6 +639,89 @@ export class ClaimsService {
     return period;
   }
 
+  async checkClaimImport(input: ImportClaimInput, inFiles?: PolicyFacts): Promise<string[]> {
+    return problemsOf(this.planClaim(input, 'check', inFiles));
+  }
+
+  /**
+   * Stores an open claim from the old system (ADR 0049): with the channel
+   * `import`, its old number when it is free, its reserve and its attachments,
+   * in one transaction. It is not assessed and tells no one: the first decision
+   * is always a person's, and the time to pay counts from when its basis was
+   * complete in the old system.
+   */
+  async importClaim(input: ImportClaimInput, by: string): Promise<Claim> {
+    const { claim, journals, attachments } = await this.planClaim(input, by);
+    if (input.claimNo && claim.claimNo !== input.claimNo.trim()) claim.claimNo = await this.nextClaimNo(claim);
+    await asConflict(this.d.store.importClaim(claim, journals, attachments));
+    return claim;
+  }
+
+  private async planClaim(input: ImportClaimInput, by: string, inFiles?: PolicyFacts): Promise<{ claim: Claim; journals: LedgerJournal[]; attachments: ClaimAttachment[] }> {
+    const fail = (m: string): never => {
+      throw new DomainError('validation', m);
+    };
+    const now = this.d.clock.now();
+    if (!input.claimNo?.trim()) fail('claimNo is required');
+    if (!isTimestamp(input.receivedAt) || input.receivedAt > now) fail('receivedAt is a time, not in the future');
+    if (input.basisCompleteAt !== undefined && (!isTimestamp(input.basisCompleteAt) || input.basisCompleteAt < input.receivedAt || input.basisCompleteAt > now)) {
+      fail('basisCompleteAt is a time from receivedAt until now');
+    }
+    if (!isAmount(input.reserve)) fail('reserve is a whole amount in minor units');
+    const policy = await this.importedPolicyOn(input.policyId, input.treatmentFrom, inFiles);
+    if (!policy) return fail(`The policy ${input.policyId} did not apply on ${input.treatmentFrom}`);
+    if (policy.currency && policy.currency !== input.currency) fail(`The policy is in ${policy.currency}, not ${input.currency}`);
+    const id = this.d.ids.next('clm');
+    const oldNo = input.claimNo.trim();
+    const claim: Claim = {
+      id,
+      // The old number when it is free; else importClaim gives the next in the series (ADR 0049).
+      claimNo: (await this.d.store.claimNoTaken(oldNo)) ? '' : oldNo,
+      policyId: input.policyId,
+      animalId: policy.animalId ?? 'ani_unknown',
+      market: policy.market,
+      currency: input.currency,
+      channel: 'import',
+      treatmentFrom: input.treatmentFrom,
+      treatmentTo: input.treatmentTo,
+      diagnosisCode: input.diagnosisCode,
+      lines: input.lines.map((l, i) => ({ ...l, id: `l${i + 1}` })),
+      ...(input.kind ? { kind: input.kind } : {}),
+      ...(input.life ? { life: input.life } : {}),
+      receivedAt: input.receivedAt,
+      imported: { source: input.source, claimNo: oldNo, ...(input.basisCompleteAt ? { basisCompleteAt: input.basisCompleteAt } : {}) },
+    };
+    try {
+      validateClaim({ ...claim, claimNo: claim.claimNo || oldNo });
+    } catch (e) {
+      fail((e as Error).message);
+    }
+    const attachments = (input.attachments ?? []).map((a, i) => {
+      const problem = attachmentProblem(a);
+      if (problem) fail(`attachment ${i + 1}: ${problem}`);
+      return { id: this.d.ids.next('att'), claimId: id, kind: a.kind, mediaType: a.mediaType.toLowerCase(), size: a.size, sha256: a.sha256, url: a.url, addedBy: by, addedAt: now };
+    });
+    // The reserve the old system held for it, released by the first decision as any other.
+    const journals: LedgerJournal[] =
+      input.reserve > 0
+        ? [
+            {
+              id: this.d.ids.next('jrn'),
+              sourceType: 'claim_reserve',
+              sourceId: id,
+              claimId: id,
+              currency: input.currency,
+              bookedAt: now,
+              lines: [
+                { account: accounts.reserveExpense(input.currency, id), amount: input.reserve },
+                { account: accounts.claimReserve(input.currency, id), amount: -input.reserve },
+              ],
+            },
+          ]
+        : [];
+    return { claim, journals, attachments };
+  }
+
   /** The policy on a day: as the policy module has it, or as the import's files give it. */
   private async importedPolicyOn(policyId: string, onDate: ISODate, inFiles?: PolicyFacts): Promise<ImportedPolicyDay | null> {
     if (inFiles) {
@@ -705,7 +822,7 @@ export class ClaimsService {
     const claim = await this.requireClaim(claimId);
     const closure = await this.d.store.getClosure(claimId);
     const requests = await this.d.store.getInformationRequests(claimId);
-    const complete = basisCompleteAt(claim.receivedAt, requests);
+    const complete = basisCompleteAt(basisStart(claim), requests);
     const reopened = await this.isReopened(claimId);
     return {
       ...claim,
@@ -749,6 +866,8 @@ export class ClaimsService {
       diagnosisCode: cmd.diagnosisCode ?? claim.diagnosisCode,
       lines: cmd.lines ?? claim.lines,
     };
+    // An imported claim stays imported, and no other claim becomes one (ADR 0049).
+    if ((data.channel === 'import') !== (claim.channel === 'import')) throw new DomainError('validation', 'The channel import is only for a claim from the old system, and stays on it');
     const fields = CORRECTABLE_FIELDS.filter((f) => canonicalJson(data[f]) !== canonicalJson(claim[f]));
     if (!fields.length) throw new DomainError('validation', 'The correction changes nothing');
     const next: Claim = { ...claim, ...data, revision: current + 1 };
@@ -793,11 +912,8 @@ export class ClaimsService {
     const fail = (m: string): never => {
       throw new DomainError('validation', m);
     };
-    if (!ATTACHMENT_KINDS.includes(cmd.kind)) fail(`kind is one of ${ATTACHMENT_KINDS.join(', ')}`);
-    if (!/^[a-z]+\/[a-z0-9.+-]+$/i.test(cmd.mediaType ?? '')) fail('mediaType is a media type, e.g. application/pdf');
-    if (!Number.isSafeInteger(cmd.size) || cmd.size < 1) fail('size is the number of bytes');
-    if (!/^[0-9a-f]{64}$/.test(cmd.sha256 ?? '')) fail('sha256 is 64 lowercase hex digits');
-    if (!/^(https:\/\/\S+|urn:[a-z0-9][a-z0-9-]{0,31}:\S+)$/i.test(cmd.url ?? '')) fail('url is an https address or a URN in the archive');
+    const problem = attachmentProblem(cmd);
+    if (problem) fail(problem);
     if (await this.d.store.getClosure(claimId)) throw new DomainError('conflict', `Claim ${claimId} is closed`);
     const existing = await this.d.store.getAttachments(claimId);
     if (cmd.replaces !== undefined) {

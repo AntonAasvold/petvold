@@ -466,6 +466,26 @@ export function claimsStoreSuite(name: string, factory: StoreFactory): void {
       await assert.rejects(store.importDeductiblePeriod({ ...period, id: 'dp_imp2', validFrom: '2026-09-01', validTo: '2026-10-01' }), (e: unknown) => e instanceof StoreConflictError && e.reason === 'period_overlaps');
     });
 
+    it('an open claim from the old system is stored with its reserve and attachments at once, and found by its old number (ADR 0049)', async (store) => {
+      const c = claim('clm_imp', { claimNo: 'S-2026-000900', channel: 'import', imported: { source: 'claims S-77', claimNo: 'GS-77', basisCompleteAt: '2026-10-05T08:00:00.000Z' } });
+      const reserve: LedgerJournal = {
+        id: 'jrn_imp', sourceType: 'claim_reserve', sourceId: 'clm_imp', claimId: 'clm_imp', currency: 'SEK', bookedAt: '2026-12-20T10:00:00.000Z',
+        lines: [{ account: accounts.reserveExpense('SEK', 'clm_imp'), amount: 40_000 }, { account: accounts.claimReserve('SEK', 'clm_imp'), amount: -40_000 }],
+      };
+      const att: ClaimAttachment = { id: 'att_imp', claimId: 'clm_imp', kind: 'invoice', mediaType: 'application/pdf', size: 1200, sha256: 'a'.repeat(64), url: 'urn:oldarchive:doc-77', addedBy: 'migrator', addedAt: '2026-12-20T10:00:00.000Z' };
+      await store.importClaim(c, [reserve], [att]);
+      assert.deepEqual(await store.getClaim('clm_imp'), c);
+      assert.equal(await store.getBalance(accounts.claimReserve('SEK', 'clm_imp')), -40_000);
+      assert.deepEqual(await store.getAttachments('clm_imp'), [att]);
+      const [found] = await store.listClaims({ claimNo: 'GS-77' });
+      assert.deepEqual([found?.id, found?.basisCompleteAt, found?.channel], ['clm_imp', '2026-10-05T08:00:00.000Z', 'import']);
+      assert.equal((await store.listClaims({ claimNo: 'S-2026-000900' })).length, 1);
+      assert.equal((await store.pendingEvents(10)).length, 0, 'no events');
+      // A number taken stores nothing, not even the attachments.
+      await assert.rejects(store.importClaim({ ...c, id: 'clm_imp2' }, [], [{ ...att, id: 'att_imp2', claimId: 'clm_imp2' }]), (e: unknown) => e instanceof StoreConflictError && e.reason === 'claim_exists');
+      assert.equal(await store.getClaim('clm_imp2'), null);
+    });
+
     it('the consumed limit counts only amounts in the limit\'s currency', async (store) => {
       await save(store, claim('clm_sek'));
       await save(store, claim('clm_eur', { market: 'DE', currency: 'EUR' }));

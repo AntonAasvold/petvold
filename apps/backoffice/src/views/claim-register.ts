@@ -366,9 +366,15 @@ export class ClaimRegister extends LitElement {
                   </wa-radio-group>`
                 : nothing}
               <div class="row">
-                <wa-select label=${msg('Channel', { id: 'claims.col.channel' })} value=${this.form.channel} @change=${(e: Event) => this.set('channel', (e.target as HTMLSelectElement).value as ClaimForm['channel'])}>
+                <wa-select
+                  label=${msg('Channel', { id: 'claims.col.channel' })}
+                  value=${this.form.channel}
+                  ?disabled=${this.form.channel === 'import'}
+                  @change=${(e: Event) => this.set('channel', (e.target as HTMLSelectElement).value as ClaimForm['channel'])}
+                >
                   <wa-option value="customer">${channelLabel('customer')}</wa-option>
                   <wa-option value="clinic_direct">${channelLabel('clinic_direct')}</wa-option>
+                  ${this.form.channel === 'import' ? html`<wa-option value="import">${channelLabel('import')}</wa-option>` : nothing}
                 </wa-select>
                 ${life
                   ? html`<pv-date label=${msg('The day the animal died', { id: 'register.deathDate' })} .value=${this.form.treatmentFrom} @change=${(e: Event) => this.set('treatmentFrom', (e.target as HTMLInputElement).value)}></pv-date>`

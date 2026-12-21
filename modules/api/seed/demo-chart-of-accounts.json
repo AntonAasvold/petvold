@@ -9,5 +9,6 @@
   "claims-cost": { "number": "4010", "name": "Skadekostnad" },
   "claims-payable": { "number": "2450", "name": "Ersättningar att betala ut" },
   "refunds-payable": { "number": "2420", "name": "Återbetalningar till kunder" },
-  "recoveries-receivable": { "number": "1690", "name": "Återkrav" }
+  "recoveries-receivable": { "number": "1690", "name": "Återkrav" },
+  "opening-balance": { "number": "2899", "name": "Ingående balans från import" }
 }
