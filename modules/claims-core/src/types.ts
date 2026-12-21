@@ -8,6 +8,7 @@
 import type { CurrencyCode, ISODate, MarketCode, MinorUnits, Timestamp } from '@petvold/common';
 
 export type { CurrencyCode, ISODate, MarketCode, MinorUnits, Timestamp };
+import type { LimitKey } from './ledger.ts';
 
 // ---------------------------------------------------------------------------
 // Claim
@@ -366,6 +367,47 @@ export interface DeductiblePeriod {
   coverKey?: string;
   /** The fixed deductible the period opened with. Omitted on periods from before ADR 0044, T3. */
   fixed?: MinorUnits;
+}
+
+/**
+ * A claim settled in the insurer's old system (ADR 0049): a summary for the
+ * handler, on the animal and the policy. Not a decision of Petvold's: it is
+ * never assessed again, and a deductible period imported with it may name it
+ * as the claim that opened the period. Never changes.
+ */
+export interface ClaimHistoryEntry {
+  id: string;
+  market: MarketCode;
+  policyId: string;
+  animalId: string;
+  /** The old system's claim number. */
+  claimNo: string;
+  treatmentFrom: ISODate;
+  diagnosisCode: string;
+  currency: CurrencyCode;
+  claimed: MinorUnits;
+  paid: MinorUnits;
+  outcome: 'approved' | 'partial' | 'rejected' | 'withdrawn';
+  decidedOn: ISODate;
+  /** Where it came from, e.g. the import part and the old system's id. */
+  source: string;
+  importedBy: string;
+  importedAt: Timestamp;
+}
+
+/**
+ * What the old system had paid of an annual limit when it was imported (ADR
+ * 0049): an opening balance that getConsumed counts with the ledger. One per
+ * limit. Never changes.
+ */
+export interface LimitOpening {
+  id: string;
+  limit: LimitKey;
+  policyId: string;
+  amount: MinorUnits;
+  source: string;
+  importedBy: string;
+  importedAt: Timestamp;
 }
 
 // ---------------------------------------------------------------------------

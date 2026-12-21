@@ -436,6 +436,36 @@ export function claimsStoreSuite(name: string, factory: StoreFactory): void {
       assert.equal(await store.getConsumed(limit('ani_okant')), 0);
     });
 
+    it('an imported opening balance counts as consumed, once per limit, also when a claim is left out (ADR 0049)', async (store) => {
+      await save(store, claim('clm_a'));
+      const a1 = decision('clm_a', 1, 50_000);
+      await store.commitDecision(commit(a1, [consumption(a1, 50_000)]));
+      const opening = { id: 'lop_1', limit: limit(), policyId: 'pol_suite', amount: 700_000, source: 'limits L-1', importedBy: 'migrator', importedAt: '2026-12-20T10:00:00.000Z' };
+      await store.addLimitOpening(opening);
+      assert.equal(await store.getConsumed(limit()), 750_000);
+      assert.equal(await store.getConsumed(limit(), 'clm_a'), 700_000);
+      assert.equal(await store.getConsumed(limit('ani_suite', '2025-04-01')), 0);
+      await assert.rejects(store.addLimitOpening({ ...opening, id: 'lop_2' }), (e: unknown) => e instanceof StoreConflictError && e.reason === 'opening_exists');
+    });
+
+    it('a claim from the old system is kept as history, and may open an imported deductible period (ADR 0049)', async (store) => {
+      const entry = {
+        id: 'chx_1', market: 'SE', policyId: 'pol_suite', animalId: 'ani_suite', claimNo: 'GS-42', treatmentFrom: '2026-05-10', diagnosisCode: 'ORA-OTIT',
+        currency: 'SEK', claimed: 400_000, paid: 150_000, outcome: 'partial' as const, decidedOn: '2026-05-20', source: 'claim-history S-42', importedBy: 'migrator', importedAt: '2026-12-20T10:00:00.000Z',
+      };
+      await store.importHistory(entry);
+      await store.importHistory({ ...entry, id: 'chx_2', treatmentFrom: '2026-01-10', decidedOn: '2026-01-11', policyId: 'pol_other' });
+      assert.deepEqual(await store.historyEntry('chx_1'), entry);
+      assert.deepEqual((await store.claimHistory({ animalId: 'ani_suite' })).map((h) => h.id), ['chx_2', 'chx_1']);
+      assert.deepEqual((await store.claimHistory({ policyId: 'pol_suite' })).map((h) => h.id), ['chx_1']);
+      await assert.rejects(store.importHistory(entry), (e: unknown) => e instanceof StoreConflictError && e.reason === 'claim_exists');
+
+      const period: DeductiblePeriod = { id: 'dp_imp', animalId: 'ani_suite', diagnosisGroup: 'ora', validFrom: '2026-05-10', validTo: '2026-09-12', openedByClaimId: 'chx_1', coverKey: 'pol_suite@2024-04-01', fixed: 200_000 };
+      await store.importDeductiblePeriod(period);
+      assert.deepEqual(await store.findDeductiblePeriod('ani_suite', 'ora', '2026-06-01', undefined, 'pol_suite@2024-04-01'), period);
+      await assert.rejects(store.importDeductiblePeriod({ ...period, id: 'dp_imp2', validFrom: '2026-09-01', validTo: '2026-10-01' }), (e: unknown) => e instanceof StoreConflictError && e.reason === 'period_overlaps');
+    });
+
     it('the consumed limit counts only amounts in the limit\'s currency', async (store) => {
       await save(store, claim('clm_sek'));
       await save(store, claim('clm_eur', { market: 'DE', currency: 'EUR' }));

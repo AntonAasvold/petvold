@@ -3,6 +3,8 @@ import { CALCULATION_MODEL, assess, deductibleScope, validateClaim } from './ass
 import { StoreConflictError, type ClaimsEvent, type ClaimsStore, type Clock, type IdGenerator, type PolicyPort, type RulesPort } from './ports.ts';
 import type {
   ClaimFilter,
+  ClaimHistoryEntry,
+  LimitOpening,
   ClaimSummary,
   Assessment,
   AssessmentInput,
@@ -234,6 +236,72 @@ function decisionAmounts(assessment: Assessment, action: 'accept' | 'reject'): {
 }
 
 const COVERAGE = 'vet_care';
+
+const HISTORY_OUTCOMES: readonly ClaimHistoryEntry['outcome'][] = ['approved', 'partial', 'rejected', 'withdrawn'];
+const isDate = (v: unknown): v is ISODate => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isAmount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const problemsOf = (p: Promise<unknown>): Promise<string[]> =>
+  p.then(
+    () => [],
+    (e) => {
+      if (e instanceof DomainError) return [e.message];
+      throw e;
+    },
+  );
+
+/** A claim settled in the old system, as an import gives it (ADR 0049). */
+export interface ImportHistoryInput {
+  policyId: string;
+  claimNo: string;
+  treatmentFrom: ISODate;
+  diagnosisCode: string;
+  currency: CurrencyCode;
+  claimed: MinorUnits;
+  paid: MinorUnits;
+  outcome: ClaimHistoryEntry['outcome'];
+  decidedOn: ISODate;
+  source: string;
+}
+
+/** What the old system had paid of the vet care limit of one policy year (ADR 0049). */
+export interface ImportLimitInput {
+  policyId: string;
+  /** The first day of the term: the policy year. */
+  policyYearStart: ISODate;
+  currency: CurrencyCode;
+  amount: MinorUnits;
+  source: string;
+}
+
+/** A deductible period open in the old system (ADR 0049). */
+export interface ImportPeriodInput {
+  policyId: string;
+  /** The claim of the imported history that opened it. */
+  openedBy: string;
+  /** A diagnosis group of the product's rules, or '*' for the whole policy year. */
+  diagnosisGroup: string;
+  validFrom: ISODate;
+  /** Exclusive. */
+  validTo: ISODate;
+  /** The fixed deductible it opened with. */
+  fixed?: MinorUnits;
+}
+
+/** A policy in the same import's files, not stored yet: its market and terms. */
+export interface PolicyFacts {
+  market: MarketCode;
+  terms: { startDate: ISODate; endDate: ISODate; productVersion: string }[];
+}
+
+interface ImportedPolicyDay {
+  market: MarketCode;
+  animalId?: string;
+  currency?: CurrencyCode;
+  policyYearStart: ISODate;
+  policyYearEnd: ISODate;
+  productVersion: string;
+  annualLimit?: MinorUnits;
+}
 
 function limitKey(animalId: string, policy: PolicySnapshot): LimitKey {
   return { animalId, coverage: COVERAGE, policyYearStart: policy.policyYearStart, currency: policy.currency };
@@ -495,6 +563,144 @@ export class ClaimsService {
    * The claim, with its closure when it was withdrawn or dismissed, and when
    * its basis was complete (ADR 0036).
    */
+  // -------------------------------------------------------------------------
+  // Import from the old system (ADR 0049, I3): history and opening balances,
+  // never decisions. Each check plans the same as the import, without storing.
+
+  async checkHistoryImport(input: ImportHistoryInput, inFiles?: PolicyFacts): Promise<string[]> {
+    return problemsOf(this.planHistory(input, 'check', inFiles));
+  }
+
+  /** Stores a claim settled in the old system as history on the animal and the policy (ADR 0049). */
+  async importHistory(input: ImportHistoryInput, by: string): Promise<ClaimHistoryEntry> {
+    const entry = await this.planHistory(input, by);
+    await asConflict(this.d.store.importHistory(entry));
+    return entry;
+  }
+
+  async claimHistory(filter: { animalId?: string; policyId?: string }): Promise<ClaimHistoryEntry[]> {
+    return this.d.store.claimHistory(filter);
+  }
+
+  async checkLimitImport(input: ImportLimitInput, inFiles?: PolicyFacts): Promise<string[]> {
+    return problemsOf(this.planLimit(input, 'check', inFiles));
+  }
+
+  /** Stores what the old system had paid of a policy year's annual limit, as its opening balance (ADR 0049). */
+  async importLimit(input: ImportLimitInput, by: string): Promise<LimitOpening> {
+    const opening = await this.planLimit(input, by);
+    await asConflict(this.d.store.addLimitOpening(opening));
+    return opening;
+  }
+
+  /** `inFiles`: the policy, or the claim that opened the period, is in the same import's files and not stored yet. */
+  async checkPeriodImport(input: ImportPeriodInput, inFiles: { policy?: PolicyFacts; opener?: boolean } = {}): Promise<string[]> {
+    return problemsOf(this.planPeriod(input, inFiles));
+  }
+
+  /** Stores a deductible period open in the old system, opened by a claim of the imported history (ADR 0049). */
+  async importPeriod(input: ImportPeriodInput): Promise<DeductiblePeriod> {
+    const period = await this.planPeriod(input);
+    await asConflict(this.d.store.importDeductiblePeriod(period));
+    return period;
+  }
+
+  /** The policy on a day: as the policy module has it, or as the import's files give it. */
+  private async importedPolicyOn(policyId: string, onDate: ISODate, inFiles?: PolicyFacts): Promise<ImportedPolicyDay | null> {
+    if (inFiles) {
+      const t = inFiles.terms.find((x) => x.startDate <= onDate && onDate < x.endDate);
+      return t ? { market: inFiles.market, policyYearStart: t.startDate, policyYearEnd: t.endDate, productVersion: t.productVersion } : null;
+    }
+    const p = await this.d.policies.getPolicyAt(policyId, onDate);
+    return p ? { market: p.market, animalId: p.animalId, currency: p.currency, policyYearStart: p.policyYearStart, policyYearEnd: p.policyYearEnd, productVersion: p.productVersion, ...(p.vetCare ? { annualLimit: p.vetCare.annualLimit } : {}) } : null;
+  }
+
+  private async planHistory(input: ImportHistoryInput, by: string, inFiles?: PolicyFacts): Promise<ClaimHistoryEntry> {
+    const fail = (m: string): never => {
+      throw new DomainError('validation', m);
+    };
+    if (!isDate(input.treatmentFrom) || !isDate(input.decidedOn) || input.decidedOn < input.treatmentFrom) fail('treatmentFrom and decidedOn are dates, decidedOn not before treatmentFrom');
+    if (!input.claimNo?.trim()) fail('claimNo is required');
+    if (!isAmount(input.claimed) || !isAmount(input.paid) || input.paid > input.claimed) fail('claimed and paid are whole amounts in minor units, paid at most claimed');
+    if ((input.outcome === 'rejected' || input.outcome === 'withdrawn') && input.paid !== 0) fail(`A claim ${input.outcome} has nothing paid`);
+    if (!HISTORY_OUTCOMES.includes(input.outcome)) fail(`outcome is one of ${HISTORY_OUTCOMES.join(', ')}`);
+    const policy = await this.importedPolicyOn(input.policyId, input.treatmentFrom, inFiles);
+    if (!policy) return fail(`The policy ${input.policyId} did not apply on ${input.treatmentFrom}`);
+    if (policy.currency && policy.currency !== input.currency) fail(`The policy is in ${policy.currency}, not ${input.currency}`);
+    return {
+      id: this.d.ids.next('chx'),
+      market: policy.market,
+      policyId: input.policyId,
+      animalId: policy.animalId ?? '',
+      claimNo: input.claimNo.trim(),
+      treatmentFrom: input.treatmentFrom,
+      diagnosisCode: input.diagnosisCode,
+      currency: input.currency,
+      claimed: input.claimed,
+      paid: input.paid,
+      outcome: input.outcome,
+      decidedOn: input.decidedOn,
+      source: input.source,
+      importedBy: by,
+      importedAt: this.d.clock.now(),
+    };
+  }
+
+  private async planLimit(input: ImportLimitInput, by: string, inFiles?: PolicyFacts): Promise<LimitOpening> {
+    const fail = (m: string): never => {
+      throw new DomainError('validation', m);
+    };
+    if (!isDate(input.policyYearStart)) fail('policyYearStart is a date');
+    if (!isAmount(input.amount) || input.amount === 0) fail('amount is a whole amount in minor units above 0');
+    const policy = await this.importedPolicyOn(input.policyId, input.policyYearStart, inFiles);
+    if (!policy || policy.policyYearStart !== input.policyYearStart) return fail(`${input.policyYearStart} is not the first day of a term of the policy ${input.policyId}`);
+    if (policy.currency && policy.currency !== input.currency) fail(`The policy is in ${policy.currency}, not ${input.currency}`);
+    if (policy.annualLimit !== undefined && input.amount > policy.annualLimit) fail(`amount is more than the annual limit ${policy.annualLimit}`);
+    return {
+      id: this.d.ids.next('lop'),
+      limit: { animalId: policy.animalId ?? '', coverage: COVERAGE, policyYearStart: input.policyYearStart, currency: input.currency },
+      policyId: input.policyId,
+      amount: input.amount,
+      source: input.source,
+      importedBy: by,
+      importedAt: this.d.clock.now(),
+    };
+  }
+
+  private async planPeriod(input: ImportPeriodInput, inFiles: { policy?: PolicyFacts; opener?: boolean } = {}): Promise<DeductiblePeriod> {
+    const fail = (m: string): never => {
+      throw new DomainError('validation', m);
+    };
+    if (!isDate(input.validFrom) || !isDate(input.validTo) || input.validTo <= input.validFrom) fail('validFrom and validTo are dates, validTo after validFrom');
+    if (input.fixed !== undefined && !isAmount(input.fixed)) fail('fixed is a whole amount in minor units');
+    const last = addDays(input.validTo, -1);
+    const policy = (await this.importedPolicyOn(input.policyId, input.validFrom, inFiles.policy)) ?? (await this.importedPolicyOn(input.policyId, last, inFiles.policy));
+    if (!policy) return fail(`The policy ${input.policyId} applies on neither ${input.validFrom} nor ${last}`);
+    if (input.diagnosisGroup !== '*') {
+      const rules = await this.d.rules.getRules(policy.productVersion, policy.policyYearStart);
+      if (rules && !Object.values(rules.diagnosisGroups).includes(input.diagnosisGroup)) fail(`${policy.productVersion} has no diagnosis group '${input.diagnosisGroup}'`);
+    }
+    let animalId = policy.animalId ?? '';
+    if (!inFiles.opener) {
+      const opener = await this.d.store.historyEntry(input.openedBy);
+      if (!opener) return fail(`The claim ${input.openedBy} that opened the period is not in the claim history`);
+      if (opener.policyId !== input.policyId) fail(`The claim ${opener.claimNo} that opened the period is on another policy`);
+      animalId = opener.animalId;
+    }
+    // The stretch of unbroken cover the period belongs to (ADR 0044), as a period opened here would have it.
+    const coverStart = !inFiles.policy && this.d.policies.coverStart ? await this.d.policies.coverStart(input.policyId, input.validFrom) : null;
+    return {
+      id: this.d.ids.next('dp'),
+      animalId,
+      diagnosisGroup: input.diagnosisGroup,
+      validFrom: input.validFrom,
+      validTo: input.validTo,
+      openedByClaimId: input.openedBy,
+      ...(coverStart ? { coverKey: `${input.policyId}@${coverStart}` } : {}),
+      ...(input.fixed !== undefined ? { fixed: input.fixed } : {}),
+    };
+  }
+
   async getClaim(claimId: string): Promise<ClaimView> {
     const claim = await this.requireClaim(claimId);
     const closure = await this.d.store.getClosure(claimId);
