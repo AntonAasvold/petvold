@@ -3397,10 +3397,11 @@ export interface paths {
         /**
          * Try import files from the old system and keep them for loading
          * @description Requires the permission `imports:run` (ADR 0049). One JSON Lines file
-         *     per part, in the form part named by it: `parties`, `animals`. The first
-         *     line of a file is its header, `{"part":"parties","rows":2}`; each row
-         *     after it is one object with the old system's id in `externalId`, as
-         *     `ImportPartyRow` and `ImportAnimalRow` describe. A row refers to a row
+         *     per part, in the form part named by it: `parties`, `animals`,
+         *     `policies`, `payers`. The first line of a file is its header,
+         *     `{"part":"parties","rows":2}`; each row after it is one object with the
+         *     old system's id in `externalId`, as `ImportPartyRow`, `ImportAnimalRow`,
+         *     `ImportPolicyRow` and `ImportPayerRow` describe. A row refers to a row
          *     of an earlier part by its externalId, in the same files or loaded
          *     before.
          *
@@ -3453,7 +3454,7 @@ export interface paths {
          *     `validated` run, and not by the one who tried it (four eyes, 403). The
          *     files are tried again against what is stored now; a new problem makes
          *     the run `invalid` and nothing is loaded. Then the rows are stored part by
-         *     part, in the order parties, animals, by the modules that own them, with
+         *     part, in the order parties, animals, policies, payers, by the modules that own them, with
          *     the one who loads as the one who did it. Each row's mapping from its
          *     externalId is kept with the run. The run becomes `loaded` with the
          *     counts per part, to reconcile against the header. If a row fails, the
@@ -6911,6 +6912,16 @@ export interface components {
              * @description JSON Lines: the header, then ImportAnimalRow per line.
              */
             animals?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportPolicyRow per line.
+             */
+            policies?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportPayerRow per line.
+             */
+            payers?: string;
         };
         /** @description A person or organization from the old system, as RegisterPartyRequest without the market, which is the run's. */
         ImportPartyRow: {
@@ -6949,6 +6960,94 @@ export interface components {
                 from: components["schemas"]["Date"];
             };
         };
+        /**
+         * @description A policy from the old system with its history (ADR 0049): every term
+         *     there in order, each starting the day the one before ends, with the
+         *     changes within it and its exclusions. The premiums are the old
+         *     system's; no tariff prices them. Nothing is sent, invoiced or told to
+         *     others when it is loaded: billing gets the payer from the payers part.
+         */
+        ImportPolicyRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @description The externalId of the animal in the animals part */
+            animal: string;
+            /** @description The externalId of the policyholder in the parties part. */
+            policyholder: string;
+            /** @description The first day of the first term ever, which may be before the first term given. The waiting period and the unbroken cover count from it. */
+            inceptionDate: components["schemas"]["Date"];
+            terms: {
+                startDate: components["schemas"]["Date"];
+                /** @description Exclusive. */
+                endDate: components["schemas"]["Date"];
+                /** @description The product version in Petvold the old product is mapped to. */
+                productVersion: string;
+                vetCare?: {
+                    annualLimit?: number;
+                    deductible?: string;
+                };
+                /** @description The premium for the whole term in minor units, without tax. */
+                premium: number;
+                riders?: {
+                    description: string;
+                    diagnosisCodes: string[];
+                    validFrom: components["schemas"]["Date"];
+                    validTo?: components["schemas"]["Date"];
+                }[];
+                /** @description Changes of choices within the term, in order. Each holds from its day to the next change or the term's end. */
+                changes?: {
+                    from: components["schemas"]["Date"];
+                    vetCare?: {
+                        annualLimit?: number;
+                        deductible?: string;
+                    };
+                    /** @description The premium for a whole term at the new choices. */
+                    premium: number;
+                }[];
+            }[];
+            /** @description The policy was cancelled in the old system. Any refund was made there. */
+            cancellation?: {
+                /** @description The first day the policy no longer applies. */
+                effectiveDate: components["schemas"]["Date"];
+                reason: components["schemas"]["CancellationReason"];
+            };
+        };
+        /**
+         * @description A payer account from the old system (ADR 0049): for each of its
+         *     policies what is left to invoice of the current term, and the invoices
+         *     still open there, which are the account's opening balance. The account
+         *     pays by invoice; Autogiro is chosen again after loading.
+         */
+        ImportPayerRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @description The externalId of the payer in the parties part. */
+            party: string;
+            currency: components["schemas"]["Currency"];
+            plans?: {
+                /** @description The externalId of the policy in the policies part. Its payer is this account. */
+                policy: string;
+                /** @description The first day the old system has not invoiced, within the policy's current term. */
+                invoicedTo: components["schemas"]["Date"];
+                /** @description The premium for the days from invoicedTo to the term's end, in minor units, without tax. */
+                premium: number;
+                interval: components["schemas"]["PaymentInterval"];
+            }[];
+            openInvoices?: {
+                /** @description The old system's invoice number. */
+                number: string;
+                /** @description The payment reference the payer was given, so a payment with it is matched here. */
+                reference: {
+                    /** @enum {string} */
+                    type: "ocr" | "rf";
+                    value: string;
+                };
+                issueDate: components["schemas"]["Date"];
+                dueDate: components["schemas"]["Date"];
+                /** @description What is left to pay */
+                amount: number;
+            }[];
+        };
         /** @description Files from the old system, tried and perhaps loaded (ADR 0049). The files are kept with it. */
         ImportRun: {
             id: string;
@@ -6960,7 +7059,7 @@ export interface components {
             status: "invalid" | "validated" | "loaded" | "failed";
             parts: {
                 /** @enum {string} */
-                part: "parties" | "animals";
+                part: "parties" | "animals" | "policies" | "payers";
                 /** @description Rows in the file. */
                 rows: number;
                 /** @description Rows not loaded before. */
@@ -6981,7 +7080,7 @@ export interface components {
         };
         ImportProblem: {
             /** @enum {string} */
-            part: "parties" | "animals";
+            part: "parties" | "animals" | "policies" | "payers";
             /** @description The line in the file. Line 1 is the header. */
             line: number;
             externalId?: string;
@@ -7050,6 +7149,10 @@ export interface components {
              * @enum {string}
              */
             paymentMethod?: "autogiro";
+            /** @description An invoice open in the old system when it was imported (ADR 0049): its number and reference are the old ones, its total what was left to pay, and it has no lines. Omitted: made here. */
+            imported?: {
+                source: string;
+            };
             partyId: string;
             market: components["schemas"]["Market"];
             currency: components["schemas"]["Currency"];
@@ -7064,6 +7167,7 @@ export interface components {
                 type: "ocr" | "rf";
                 value: string;
             };
+            /** @description At least one, except on an imported invoice, which has none. */
             lines: {
                 planId: string;
                 policyId: string;

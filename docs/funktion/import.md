@@ -2,7 +2,7 @@
 
 Ett bolag som börjar använda Petvold flyttar sitt bestånd från sitt gamla system med filer, en per del (ADR 0049). Filerna prövas först utan att något sparas. En annan person läser sedan in dem. Varje rad behåller det gamla systemets id, och kopplingen till Petvolds id sparas med körningen.
 
-Det här är steg I1: parter och djur. Policyer, betalare, skadehistorik, förbrukat försäkringsbelopp och öppna skador kommer i steg I2 till I4.
+Steg I1 och I2 är byggda: parter, djur, policyer med sin historik och betalare med öppna fakturor. Skadehistorik, förbrukat försäkringsbelopp och öppna skador kommer i steg I3 och I4.
 
 ## Filerna
 
@@ -23,11 +23,52 @@ En fil per del i formatet JSON Lines: ett JSON-objekt per rad. Första raden är
 | --- | --- | --- |
 | `parties` | `ImportPartyRow`: som en registrering av en part (`POST /v1/parties`), utan marknad | – |
 | `animals` | `ImportAnimalRow`: som en registrering av ett djur (`POST /v1/animals`), utan marknad. Ägaren anges med partens `externalId` och dagen djuret blev hens. | `parties` |
+| `policies` | `ImportPolicyRow`: en policy med första dagen och varje term, med ändringar inom termen, undantag och en uppsägning. Se [Policyer](#policyer). | `animals`, `parties` |
+| `payers` | `ImportPayerRow`: ett betalarkonto med vad som är kvar att fakturera av varje policys term och de öppna fakturorna. Se [Betalare](#betalare). | `parties`, `policies` |
 
 - **`externalId`** är det gamla systemets id, högst 100 tecken, och unikt inom delen.
 - **Marknaden** gäller hela körningen och anges med filerna.
 - **En hänvisning** till en annan del görs med dess `externalId`. Raden kan finnas i samma körning eller ha lästs in i en tidigare körning.
 - **Ägarens datum** behålls, så att ägarskapet börjar samma dag som i det gamla systemet. Bara den nuvarande ägaren tas med.
+
+## Policyer
+
+En policy tas med sin historik, så att väntetiden och det obrutna skyddet räknas från samma dag som i det gamla systemet:
+
+```json
+{"part":"policies","rows":1}
+{"externalId":"F-501","animal":"D-77","policyholder":"K-1001","inceptionDate":"2023-01-15","terms":[{"startDate":"2026-01-15","endDate":"2027-01-15","productVersion":"SE-HUND-PLUS@2026.1","vetCare":{"deductible":"standard"},"premium":480000,"riders":[{"description":"Vänster höft","diagnosisCodes":["M16"],"validFrom":"2026-01-15"}],"changes":[{"from":"2026-07-15","vetCare":{"deductible":"high"},"premium":420000}]}]}
+```
+
+- **`inceptionDate`** är första dagen för den allra första termen. Den kan ligga före den första termen i filen, om äldre termer inte tas med.
+- **`terms`** är termerna i ordning. Varje term börjar den dag den förra slutar (`endDate` räknas inte med). Det gamla systemets produkt anges som den produktversion i Petvold den motsvarar. Valen (`vetCare`) prövas mot produktversionen.
+- **`premium`** är termens premie i det gamla systemet, i minsta enhet och utan skatt. Ingen tariff räknar om den.
+- **`changes`** är ändringar av valen inom termen. Varje ändring gäller från sin dag till nästa ändring eller till termens slut, och `premium` är premien för en hel term med de nya valen. Skaderegleringen ser ändringen från dess dag.
+- **`riders`** är undantagen för djuret, med diagnoskoder och datum.
+- **`cancellation`** anger att policyn är uppsagd, med första dagen den inte gäller och orsaken. En återbetalning gjordes i det gamla systemet, och ingen räknas här.
+
+En inläst policy skickar inga händelser. Ingen bekräftelse skickas, ingen faktura görs och inga webhooks går ut. Termerna och ändringarna sparas med transaktioner som säger att de kommer från importen. När termen förnyas i Petvold görs det som för andra policyer, med tariffen som gäller då.
+
+## Betalare
+
+Ett betalarkonto tas med det som är kvar att fakturera och det som är obetalt:
+
+```json
+{"part":"payers","rows":1}
+{"externalId":"B-501","party":"K-1001","currency":"SEK","plans":[{"policy":"F-501","invoicedTo":"2027-01-01","premium":15000,"interval":"month"}],"openInvoices":[{"number":"GS-2026-9911","reference":{"type":"ocr","value":"99110000017"},"issueDate":"2026-11-20","dueDate":"2026-12-31","amount":35000}]}
+```
+
+- **Betalaren är försäkringstagaren.** Varje policy i `plans` ska ha betalarens part som försäkringstagare, och en policy får bara stå på en rad.
+- **`plans`** säger hur långt det gamla systemet har fakturerat varje policy. `invoicedTo` är första dagen som inte är fakturerad och ligger i den term som pågår. `premium` är premien för dagarna därifrån till termens slut, utan skatt. Petvold gör en premieplan för de dagarna med betalningsintervallet, och faktureringen tar dem som vanligt. Inget före `invoicedTo` faktureras igen. En policy som är fakturerad till termens slut lämnas utanför `plans`, och nästa term faktureras när den förnyas.
+- **`openInvoices`** är fakturor som inte var betalda i det gamla systemet. De blir kontots ingående balans, med det gamla numret och betalreferensen och med `amount` som det som är kvar att betala. En betalning med referensen hamnar på fakturan. Fakturan har inga rader och tar inget nummer ur Petvolds serie. I `GET /v1/invoices` syns den med `imported`:
+
+```json
+{ "id": "inv_7", "number": "GS-2026-9911", "lines": [], "total": 35000, "open": 35000, "status": "open", "imported": { "source": "payers B-501" } }
+```
+
+- **Kontot betalar med faktura.** Medgivanden för Autogiro tas inte med i det här steget. När kontot har ett medgivande väljs betalsättet om (`POST /v1/payer-accounts/{id}/payment-method-changes`).
+- **Påminnelser** går ut för en importerad faktura som för andra. Den har inga rader, så en obetald importerad faktura leder inte till att någon policy sägs upp. Det görs för hand om det behövs.
+- Ingenting bokförs när betalaren läses in. Den ingående verifikationen kommer i steg I4.
 
 ## Pröva
 
@@ -42,6 +83,8 @@ curl -X POST https://petvold.bolaget.se/v1/imports \
 Varje rad prövas mot sitt schema i kontraktet och sedan av modulen som äger den, precis som vid en registrering, men utan att något sparas. Prövningen tittar också efter:
 - ett id-nummer som redan finns i Petvold, eller som står på två rader i filen
 - en ägare som inte finns i delen `parties`, och inte heller har lästs in förut
+- termer som inte följer på varandra, val som produktversionen inte har, och ett djur som har en annan policy samma tid, i Petvold eller i filen
+- en betalare som inte är försäkringstagaren, ett betalarkonto som redan finns, och en betalreferens som redan används
 - ett huvud som säger ett annat antal rader än filen har
 
 Körningen sparas med filerna och blir `validated` om inget är fel, annars `invalid` med felen per rad:
@@ -69,7 +112,7 @@ Rad 1 är huvudet. Högst 500 fel visas, och `problemCount` säger hur många de
 `POST /v1/imports/{id}/loads` läser in en körning som är `validated`.
 - **Fyra ögon.** Den som prövade filerna kan inte läsa in dem, och får `403`.
 - **Prövas igen.** Filerna prövas mot det som finns i Petvold just då. Ett nytt fel gör körningen `invalid`, och inget läses in.
-- **Delarna läses in i ordning:** parter, sedan djur. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
+- **Delarna läses in i ordning:** parter, djur, policyer och betalare. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
 - **Kopplingen sparas.** Varje rads koppling från `externalId` till Petvolds id sparas med körningen.
 - **Resultatet** blir `loaded`, med antalet inlästa rader per del (`parts[].loaded`). Det stäms av mot huvudet.
 - **Om en rad inte går att spara** blir körningen `failed`, med raden i `failure`. Raderna före den är inlästa, och en ny körning med samma filer hoppar över dem.

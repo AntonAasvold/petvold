@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import type { Timestamp } from '@petvold/common';
 
 /** The parts in the order they are loaded: a row may refer only to parts before it. */
-export const IMPORT_PARTS = ['parties', 'animals'] as const;
+export const IMPORT_PARTS = ['parties', 'animals', 'policies', 'payers'] as const;
 export type ImportPart = (typeof IMPORT_PARTS)[number];
 
 export const isImportPart = (v: unknown): v is ImportPart => typeof v === 'string' && (IMPORT_PARTS as readonly string[]).includes(v);

@@ -51,7 +51,7 @@ function allocation(r: Record<string, any>): Allocation {
 const date = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d));
 
 const INVOICE = `i.invoice_id, i.invoice_no, i.account_id, i.party_id, i.market, i.currency, i.issue_date::text as issue_date, i.due_date::text as due_date,
-  i.reference_type, i.reference, i.total, i.created_by, i.created_at, i.payment_method,
+  i.reference_type, i.reference, i.total, i.created_by, i.created_at, i.payment_method, i.imported_from,
   (select json_agg(json_build_object('planId', l.plan_id, 'policyId', l.policy_id, 'termNo', l.term_no, 'seq', l.seq, 'periodStart', l.period_start,
      'periodEnd', l.period_end, 'premium', l.premium, 'tax', l.tax, 'fee', l.fee, 'amount', l.amount) order by l.line_no)
    from billing.invoice_line l where l.invoice_id = i.invoice_id) as lines`;
@@ -72,6 +72,7 @@ function invoice(r: Record<string, any>): Invoice {
     ...(r.payment_method === 'autogiro' ? { paymentMethod: 'autogiro' as const } : {}),
     createdBy: r.created_by,
     createdAt: iso(r.created_at),
+    ...(r.imported_from ? { imported: { source: r.imported_from } } : {}),
   };
 }
 
@@ -124,6 +125,29 @@ const planArgs = (p: PlanRecord, accountId: string) => [
 
 export class PostgresBillingStore implements BillingStore {
   constructor(private readonly pool: pg.Pool) {}
+
+  async importAccount(a: PayerAccount, plans: PlanRecord[], invoices: Invoice[]): Promise<void> {
+    const db = await this.pool.connect();
+    try {
+      await db.query('begin');
+      await db.query(`insert into billing.payer_account (${ACCOUNT}) values ($1, $2, $3, $4, $5, $6)`, [a.id, a.partyId, a.market, a.currency, a.paymentMethod, a.createdAt]);
+      for (const p of plans) await db.query(`insert into billing.premium_plan (${PLAN}) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`, planArgs(p, a.id));
+      for (const inv of invoices) {
+        await db.query(
+          `insert into billing.invoice (invoice_id, invoice_no, account_id, party_id, market, currency, issue_date, due_date, reference_type, reference, total, created_by, created_at, payment_method, imported_from)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'invoice', $14)`,
+          [inv.id, inv.number, inv.accountId, inv.partyId, inv.market, inv.currency, inv.issueDate, inv.dueDate, inv.reference.type, inv.reference.value, inv.total, inv.createdBy, inv.createdAt, inv.imported!.source],
+        );
+      }
+      await db.query('commit');
+    } catch (e) {
+      await db.query('rollback');
+      if ((e as { code?: string }).code === UNIQUE_VIOLATION) throw new InvoiceConflictError(`The payer, a plan or an invoice is there already (${(e as { constraint?: string }).constraint})`);
+      throw e;
+    } finally {
+      db.release();
+    }
+  }
 
   async addPlan(a: PayerAccount, p: PlanRecord): Promise<boolean> {
     const db = await this.pool.connect();

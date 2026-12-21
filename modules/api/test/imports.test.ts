@@ -28,7 +28,7 @@ async function setup() {
   const inst = await compose({ databases: {}, engineVersion: 'test', clock });
   await seedSampleData(inst, clock);
   const { access: _access, ...deps } = inst.deps;
-  const app = createApp({ ...deps, roles: { ...DEFAULT_ROLES, migration: { permissions: ['imports:read', 'imports:run'] } }, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...deps, roles: { ...DEFAULT_ROLES, migration: { permissions: ['imports:read', 'imports:run', 'billing:read'] } }, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let n = 0;
   const send = async (method: string, path: string, token: string, body?: BodyInit, json = false): Promise<{ status: number; body: any }> => {
     const headers: Record<string, string> = { authorization: `Bearer ${token}`, ...(method === 'POST' ? { 'idempotency-key': `key-imp-${++n}` } : {}), ...(json ? { 'content-type': 'application/json' } : {}) };
@@ -91,5 +91,86 @@ test('only a caller who is not bound, in the run\'s market, may import', async (
   const { upload } = await setup();
   assert.equal((await upload('handler', 'SE', { parties: jsonl('parties', PARTIES) })).status, 403, 'no permission');
   assert.equal((await upload('danish', 'SE', { parties: jsonl('parties', PARTIES) })).status, 403, 'another market');
-  assert.equal((await upload('first', 'SE', { policies: jsonl('policies', []) })).status, 422, 'a part that cannot be imported yet');
+  assert.equal((await upload('first', 'SE', { claims: jsonl('claims', []) })).status, 422, 'a part that cannot be imported yet');
+});
+
+const POLICIES = [
+  {
+    externalId: 'F-501',
+    animal: 'D-77',
+    policyholder: 'K-1001',
+    inceptionDate: '2023-01-15',
+    terms: [
+      {
+        startDate: '2026-01-15',
+        endDate: '2027-01-15',
+        productVersion: 'SE-HUND-PLUS@2026.1',
+        vetCare: { deductible: 'standard' },
+        premium: 480_000,
+        riders: [{ description: 'Left hip', diagnosisCodes: ['M16'], validFrom: '2026-01-15' }],
+        changes: [{ from: '2026-07-15', vetCare: { deductible: 'high' }, premium: 420_000 }],
+      },
+    ],
+  },
+];
+const PAYERS = [
+  {
+    externalId: 'B-501',
+    party: 'K-1001',
+    currency: 'SEK',
+    plans: [{ policy: 'F-501', invoicedTo: '2027-01-01', premium: 15_000, interval: 'month' }],
+    openInvoices: [{ number: 'OLD-2026-9911', reference: { type: 'ocr', value: '99110000017' }, issueDate: '2026-11-20', dueDate: '2026-12-31', amount: 35_000 }],
+  },
+];
+
+test('a policy with its history and its payer are loaded without a new invoice for what the old system invoiced', async () => {
+  const { inst, send, upload, load } = await setup();
+  const files = { parties: jsonl('parties', PARTIES), animals: jsonl('animals', ANIMALS), policies: jsonl('policies', POLICIES), payers: jsonl('payers', PAYERS) };
+  const tried = await upload('first', 'SE', files);
+  assert.equal(tried.body.status, 'validated', JSON.stringify(tried.body.problems));
+  const loaded = await load('second', tried.body.id);
+  assert.equal(loaded.body.status, 'loaded', JSON.stringify(loaded.body));
+  assert.deepEqual(loaded.body.parts.map((p: any) => [p.part, p.loaded]), [['parties', 2], ['animals', 1], ['policies', 1], ['payers', 1]]);
+
+  const maps = await inst.deps.imports!.mappings(tried.body.id);
+  const policyId = maps.find((m) => m.part === 'policies')!.id;
+  const policy = await inst.deps.policies!.get(policyId);
+  assert.equal(policy.inceptionDate, '2023-01-15');
+  assert.deepEqual(policy.terms[0]!.changes?.map((c) => [c.from, c.deductibleOption, c.premium]), [['2026-07-15', 'high', 420_000]]);
+  assert.deepEqual(policy.terms[0]!.riders.map((r) => r.diagnosisCodes), [['M16']]);
+
+  // The open invoice is the account's opening balance; a payment with its old reference finds it.
+  const accountId = maps.find((m) => m.part === 'payers')!.id;
+  const invoices = await send('GET', `/v1/invoices?accountId=${accountId}`, 'second');
+  assert.equal(invoices.status, 200, JSON.stringify(invoices.body));
+  const [old] = invoices.body.items;
+  assert.equal(validatorFor('Invoice')(old), true, JSON.stringify(validatorFor('Invoice').errors));
+  assert.deepEqual([old.number, old.total, old.open, old.lines.length, old.imported?.source], ['OLD-2026-9911', 35_000, 35_000, 0, 'payers B-501']);
+
+  // The plan holds only what is left of the term: the installments from the day the old system invoiced to.
+  const [plan] = await inst.deps.billing!.plans({ policyId });
+  assert.deepEqual([plan!.termNo, plan!.input.termStart, plan!.input.termEnd, plan!.plan.installments.length, plan!.source.eventType], [1, '2027-01-01', '2027-01-15', 1, 'import']);
+
+  // The invoicing run invoices that rest and nothing before it.
+  await inst.deps.billing!.invoicingRun({ market: 'SE', onDate: '2026-12-20', dryRun: false }, 'scheduler');
+  const after = await send('GET', `/v1/invoices?accountId=${accountId}`, 'second');
+  assert.deepEqual(
+    after.body.items.map((i: any) => [i.imported ? 'old' : 'new', i.lines.map((l: any) => [l.periodStart, l.periodEnd])]),
+    [['old', []], ['new', [['2027-01-01', '2027-01-15']]]],
+  );
+});
+
+test('a payer who is not the policyholder, and a policy for an animal with another in the files, are problems', async () => {
+  const { upload } = await setup();
+  const two = [POLICIES[0]!, { ...POLICIES[0]!, externalId: 'F-502' }];
+  const payer = [{ ...PAYERS[0]!, party: 'K-1002', openInvoices: [] }];
+  const tried = await upload('first', 'SE', { parties: jsonl('parties', PARTIES), animals: jsonl('animals', ANIMALS), policies: jsonl('policies', two), payers: jsonl('payers', payer) });
+  assert.equal(tried.body.status, 'invalid');
+  assert.deepEqual(
+    tried.body.problems.map((p: any) => [p.part, p.externalId, p.message]),
+    [
+      ['policies', 'F-502', 'The animal D-77 has another policy in the file for that time'],
+      ['payers', 'B-501', 'The payer of F-501 is its policyholder, not K-1002'],
+    ],
+  );
 });

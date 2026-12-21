@@ -27,6 +27,7 @@ import {
   type PremiumPlan,
   type ReferenceType,
   type TermLine,
+  REFERENCE_TYPES,
 } from '@petvold/billing-core';
 
 export { PAYMENT_INTERVALS, type PaymentInterval, type PlanInput, type PremiumPlan, type ReferenceType } from '@petvold/billing-core';
@@ -216,6 +217,37 @@ export interface Invoice {
   /** The invoicing run that made it: 'scheduler' or a person. */
   createdBy: string;
   createdAt: Timestamp;
+  /**
+   * An invoice from the insurer's old system, still open when it was imported
+   * (ADR 0049): its number and reference are the old system's, its total what
+   * was left to pay, and it has no lines. Omitted: made here.
+   */
+  imported?: { source: string };
+}
+
+/**
+ * A payer from the insurer's old system (ADR 0049): the account, a plan for
+ * what is left to invoice of each policy's current term, and the invoices
+ * still open there, which are the account's opening balance.
+ */
+export interface ImportPayerInput {
+  market: string;
+  partyId: string;
+  currency: string;
+  plans: {
+    policyId: string;
+    termNo: number;
+    productVersion: string;
+    /** The term's end, exclusive. */
+    termEnd: ISODate;
+    /** The first day the old system has not invoiced. */
+    invoicedTo: ISODate;
+    /** The premium for the days from invoicedTo to the term's end, without tax. */
+    premium: number;
+    interval: string;
+  }[];
+  openInvoices: { number: string; reference: { type: string; value: string }; issueDate: ISODate; dueDate: ISODate; amount: number }[];
+  source: string;
 }
 
 /** What the module tells others (ADR 0008, 0033). Written with the change. */
@@ -301,6 +333,12 @@ export interface BillingStore {
    * event already gave a plan. The plan's accountId is set to the account's.
    */
   addPlan(account: PayerAccount, plan: PlanRecord): Promise<boolean>;
+  /**
+   * Stores an imported payer at once, without events and outside the invoice
+   * series (ADR 0049). Throws InvoiceConflictError if the account, a plan or an
+   * invoice's number or reference is there already.
+   */
+  importAccount(account: PayerAccount, plans: PlanRecord[], invoices: Invoice[]): Promise<void>;
   account(id: string): Promise<PayerAccount | null>;
   /** Sets the account's payment method and keeps the change. Throws InvoiceConflictError if change seq is taken. */
   changePaymentMethod(change: PaymentMethodChange): Promise<void>;
@@ -584,6 +622,102 @@ export class BillingService {
    * invoice. Autogiro needs an active mandate for the account; invoice can
    * always be chosen, e.g. when the mandate ends.
    */
+  /** Checks a payer from the old system as importPayer would, without storing it (ADR 0049). Returns the problems, or an empty list. */
+  async checkPayerImport(input: ImportPayerInput): Promise<string[]> {
+    try {
+      await this.planPayerImport(input, 'check');
+      return [];
+    } catch (e) {
+      if (e instanceof BillingError) return [e.message];
+      throw e;
+    }
+  }
+
+  /**
+   * Stores a payer from the insurer's old system (ADR 0049): the account, a
+   * plan per policy for what the old system has not invoiced of the current
+   * term, and the invoices still open there. Silent: nothing is invoiced, sent
+   * or booked from it; the opening entry comes with the import's verification.
+   */
+  async importPayer(input: ImportPayerInput, by: string): Promise<{ account: PayerAccount; plans: PlanRecord[]; invoices: Invoice[] }> {
+    const planned = await this.planPayerImport(input, by);
+    await this.d.store.importAccount(planned.account, planned.plans, planned.invoices).catch((e) => {
+      if (e instanceof InvoiceConflictError) throw new BillingError('conflict', e.message);
+      throw e;
+    });
+    return planned;
+  }
+
+  private async planPayerImport(input: ImportPayerInput, by: string) {
+    const fail = (m: string): never => {
+      throw new BillingError('validation', m);
+    };
+    const rules = (this.d.rules ?? BILLING_MARKET_RULES)[input.market];
+    if (!rules) fail(`No billing rules for the market ${input.market}`);
+    if (await this.d.store.accountFor(input.partyId, input.market, input.currency)) fail(`The party ${input.partyId} already has a payer account in ${input.currency}`);
+    const now = this.d.clock.now();
+    const account: PayerAccount = { id: this.d.ids.next('bac'), partyId: input.partyId, market: input.market, currency: input.currency, paymentMethod: 'invoice', createdAt: now };
+    const plans: PlanRecord[] = [];
+    for (const [i, p] of input.plans.entries()) {
+      const at = `plan ${i + 1} (${p.policyId})`;
+      const product = await this.d.products.billing(p.productVersion);
+      if (!product) return fail(`${at}: the product version ${p.productVersion} does not exist`);
+      if (product.market !== input.market || product.currency !== input.currency) fail(`${at}: ${p.productVersion} is not sold in ${input.market} in ${input.currency}`);
+      if (!(product.paymentIntervals as string[]).includes(p.interval)) fail(`${at}: ${p.productVersion} cannot be paid by ${p.interval}`);
+      if (!(p.invoicedTo < p.termEnd)) fail(`${at}: invoicedTo is before the term's end ${p.termEnd}; with nothing left to invoice, leave the plan out`);
+      if (!Number.isSafeInteger(p.premium) || p.premium < 0) fail(`${at}: premium is a whole amount in minor units, not negative`);
+      if ((await this.d.store.plans({ policyId: p.policyId })).length || plans.some((x) => x.policyId === p.policyId)) fail(`${at}: the policy already has a premium plan`);
+      const planInput: PlanInput = {
+        currency: input.currency,
+        termStart: p.invoicedTo,
+        termEnd: p.termEnd,
+        termPremium: p.premium,
+        interval: p.interval as PaymentInterval,
+        ...(product.installmentFee > 0 ? { installmentFee: product.installmentFee } : {}),
+        ...(rules!.premiumTaxBp > 0 ? { premiumTaxBp: rules!.premiumTaxBp } : {}),
+      };
+      plans.push({
+        id: this.d.ids.next('ppl'),
+        accountId: account.id,
+        policyId: p.policyId,
+        termNo: p.termNo,
+        market: input.market,
+        productVersion: p.productVersion,
+        source: { eventId: `import:${p.policyId}:${p.termNo}`, eventType: 'import', occurredAt: now },
+        input: planInput,
+        plan: premiumPlan(planInput),
+        invoiceLeadDays: product.invoiceLeadDays,
+        createdAt: now,
+      });
+    }
+    const invoices: Invoice[] = [];
+    for (const [i, o] of input.openInvoices.entries()) {
+      const at = `open invoice ${i + 1} (${o.number})`;
+      if (!o.number?.trim()) fail(`open invoice ${i + 1}: number is required`);
+      if (!(REFERENCE_TYPES as readonly string[]).includes(o.reference.type)) fail(`${at}: unknown reference type '${o.reference.type}'`);
+      if (!Number.isSafeInteger(o.amount) || o.amount <= 0) fail(`${at}: amount is what is left to pay, a whole amount in minor units above 0`);
+      if (o.dueDate < o.issueDate) fail(`${at}: dueDate is before issueDate`);
+      if ((await this.d.store.invoiceByReference(input.market, o.reference.value)) || invoices.some((x) => x.reference.value === o.reference.value)) fail(`${at}: the reference ${o.reference.value} is taken`);
+      invoices.push({
+        id: this.d.ids.next('inv'),
+        number: o.number.trim(),
+        accountId: account.id,
+        partyId: input.partyId,
+        market: input.market,
+        currency: input.currency,
+        issueDate: o.issueDate,
+        dueDate: o.dueDate,
+        reference: { type: o.reference.type as ReferenceType, value: o.reference.value },
+        lines: [],
+        total: o.amount,
+        createdBy: by,
+        createdAt: now,
+        imported: { source: input.source },
+      });
+    }
+    return { account, plans, invoices };
+  }
+
   async changePaymentMethod(accountId: string, input: { paymentMethod: PaymentMethod; reason: string }, by: string): Promise<PayerAccount> {
     const account = await this.d.store.account(accountId);
     if (!account) throw new BillingError('not_found', `Payer account ${accountId} does not exist`);
@@ -1993,6 +2127,17 @@ export class InMemoryBillingStore implements BillingStore {
 
   async allocations(filter: { accountId?: string }) {
     return structuredClone(this.allocationList.filter((a) => !filter.accountId || a.accountId === filter.accountId));
+  }
+
+  async importAccount(account: PayerAccount, plans: PlanRecord[], invoices: Invoice[]) {
+    if ([...this.accountsById.values()].some((a) => a.partyId === account.partyId && a.market === account.market && a.currency === account.currency)) {
+      throw new InvoiceConflictError(`The party ${account.partyId} already has a payer account`);
+    }
+    if (plans.some((p) => this.planList.some((x) => x.source.eventId === p.source.eventId))) throw new InvoiceConflictError('A plan is there already');
+    if (invoices.some((i) => this.invoiceList.some((x) => x.number === i.number || x.reference.value === i.reference.value))) throw new InvoiceConflictError('An invoice number or reference is taken');
+    this.accountsById.set(account.id, structuredClone(account));
+    this.planList.push(...structuredClone(plans));
+    this.invoiceList.push(...structuredClone(invoices));
   }
 
   async addPlan(account: PayerAccount, plan: PlanRecord): Promise<boolean> {
