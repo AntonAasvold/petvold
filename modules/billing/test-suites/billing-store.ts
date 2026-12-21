@@ -62,6 +62,22 @@ export function billingStoreSuite(name: string, make: () => Promise<{ store: Bil
       assert.deepEqual(await store.plans({ policyId: 'pol_1' }), [planRecord()]);
     });
 
+    test('an imported payer is stored at once, with its open invoice outside the series, and only once (ADR 0049)', async () => {
+      const { store } = await make();
+      const plan = planRecord(1, { source: { eventId: 'import:pol_1:1', eventType: 'import', occurredAt: '2026-11-21T10:00:00.000Z' } });
+      const old: Invoice = { ...invoiceOf('inv_old', 0, plan, []), number: 'OLD-9911', reference: { type: 'ocr', value: '99110000017' }, total: 35_000, imported: { source: 'payers B-501' } };
+      await store.importAccount(payer(), [plan], [old]);
+      assert.deepEqual(await store.account('bac_1'), payer());
+      assert.deepEqual(await store.plans({ policyId: 'pol_1' }), [plan]);
+      assert.deepEqual(await store.invoice('inv_old'), old);
+      assert.equal((await store.invoiceByReference('SE', '99110000017'))?.id, 'inv_old');
+      await assert.rejects(store.importAccount(payer(2, { partyId: 'pty_bo' }), [], [{ ...old, id: 'inv_old2', accountId: 'bac_2' }]), InvoiceConflictError, 'the reference is taken');
+      assert.equal(await store.account('bac_2'), null, 'nothing of it stored');
+      // The series is untouched: the first invoice made here is number 1.
+      const made = await store.addInvoice('SE', 2026, (no) => invoiceOf('inv_new', no, plan), () => []);
+      assert.equal(made.number, 'SE-2026-000001');
+    });
+
     test('the payment method changes with its history, and an invoice keeps the one it was made with (ADR 0042)', async () => {
       const { store } = await make();
       await store.addPlan(payer(), planRecord());

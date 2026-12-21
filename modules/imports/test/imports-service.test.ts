@@ -40,7 +40,7 @@ test('the header, JSON on every line and a unique externalId are checked before 
   ]);
   assert.match(parseFiles([{ part: 'parties', text: '{"part":"parties","rows":2}\n{"externalId":"K1"}' }]).problems[0]!.message, /says 2 rows, the file has 1/);
   assert.equal(parseFiles([{ part: 'parties', text: 'x' }]).problems[0]!.line, 1);
-  assert.throws(() => parseFiles([{ part: 'policies', text: '' }]), ImportError);
+  assert.throws(() => parseFiles([{ part: 'claims', text: '' }]), ImportError);
 });
 
 test('a run is tried, loaded by someone else in the order of the parts, and a rerun skips what is loaded', async () => {

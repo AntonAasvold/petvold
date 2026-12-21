@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, effectiveTerms, lifeTermsFor, offerPartyOf, type AcceptedDocument, type ApplicationInput, type IssueInput, type OfferInput, type ProductOffer } from '../src/index.ts';
+import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, effectiveTerms, lifeTermsFor, offerPartyOf, type AcceptedDocument, type ApplicationInput, type ImportPolicyInput, type IssueInput, type OfferInput, type ProductOffer } from '../src/index.ts';
 import { underwrite } from '@petvold/underwriting-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { TARIFF } from '@petvold/pricing-core/fixtures';
@@ -1300,4 +1300,58 @@ test('price fields about the policy are kept on the term, changed from a day and
   at2('2027-11-01T10:00:00.000Z');
   await s2.renew(p.id, { premium: { amount: 365_000, currency: 'SEK' } }, 'cs');
   assert.deepEqual((await s2.get(p.id)).terms[1]!.fields, { service: 'guide' });
+});
+
+const imported = (o: Partial<ImportPolicyInput> = {}): ImportPolicyInput => ({
+  market: 'SE',
+  animalId: 'ani_rex',
+  policyholderPartyId: 'pty_anna',
+  inceptionDate: '2024-06-01',
+  terms: [
+    { startDate: '2025-06-01', endDate: '2026-06-01', productVersion: 'SE-HUND@1', premium: 420_000 },
+    {
+      startDate: '2026-06-01',
+      endDate: '2027-06-01',
+      productVersion: 'SE-HUND@1',
+      vetCare: { deductible: 'high' },
+      premium: 450_000,
+      riders: [{ description: 'Left knee', diagnosisCodes: ['M23'], validFrom: '2026-06-01' }],
+      changes: [{ from: '2026-09-01', vetCare: { deductible: 'standard' }, premium: 480_000 }],
+    },
+  ],
+  source: 'imp_1 POL-77',
+  ...o,
+});
+
+test('a policy from the old system keeps its first day, terms, changes and exclusions, and tells no one', async () => {
+  const s = setup();
+  const p = await s.importPolicy(imported(), 'migrator@example.test');
+  assert.equal(p.inceptionDate, '2024-06-01');
+  assert.deepEqual(p.terms.map((t) => [t.termNo, t.startDate, t.premium, t.deductibleOption]), [[1, '2025-06-01', 420_000, 'standard'], [2, '2026-06-01', 450_000, 'high']]);
+  assert.deepEqual(p.terms[1]!.riders.map((r) => [r.description, r.diagnosisCodes, r.source]), [['Left knee', ['M23'], 'manual']]);
+  assert.deepEqual(p.terms[1]!.changes?.map((c) => [c.changeNo, c.from, c.premium, c.deductibleOption]), [[1, '2026-09-01', 480_000, 'standard']]);
+  assert.deepEqual(p.versions.map((v) => [v.validFrom, v.validTo, v.termNo, v.changeNo ?? null]), [
+    ['2025-06-01', '2026-06-01', 1, null],
+    ['2026-06-01', '2026-09-01', 2, null],
+    ['2026-09-01', '2027-06-01', 2, 1],
+  ]);
+  const h = await s.history(p.id);
+  assert.deepEqual(h.transactions.map((t) => t.type), ['issue', 'renew', 'change']);
+  assert.ok(h.transactions.every((t) => t.steps[0]!.note === 'Imported from the old system: imp_1 POL-77'));
+  // The claims engine sees the change, and the waiting period counts from the old first day.
+  const snap = await s.getPolicyAt(p.id, '2026-10-01');
+  assert.deepEqual([snap?.inceptionDate, snap?.policyYearStart], ['2024-06-01', '2026-06-01']);
+});
+
+test('an imported policy may be cancelled, and is refused when its terms do not hold together', async () => {
+  const s = setup();
+  const p = await s.importPolicy(imported({ terms: [imported().terms[0]!], cancellation: { effectiveDate: '2026-01-15', reason: 'need-ceased' } }), by);
+  assert.deepEqual(p.versions.map((v) => [v.validFrom, v.validTo, v.status]), [['2025-06-01', '2026-01-15', 'active'], ['2026-01-15', '2026-06-01', 'cancelled']]);
+  assert.deepEqual(await s.checkImport(imported({ animalId: 'ani_dead' })), []);
+  const gap = imported({ terms: [imported().terms[0]!, { ...imported().terms[1]!, startDate: '2026-06-02' }] });
+  assert.match((await s.checkImport(gap))[0]!, /term 2 does not start the day the term before ends/);
+  assert.match((await s.checkImport(imported({ inceptionDate: '2025-07-01' })))[0]!, /inceptionDate/);
+  assert.match((await s.checkImport(imported({ animalId: 'ani_rex' })))[0]!, /already has the policy/);
+  assert.match((await s.checkImport(imported({ animalId: 'ani_dead', terms: [{ ...imported().terms[0]!, productVersion: 'SE-NONE@1' }] })))[0]!, /does not exist/);
+  assert.match((await s.checkImport(imported({ animalId: 'ani_dead', cancellation: { effectiveDate: '2026-08-01', reason: 'need-ceased' } })))[0]!, /before a change/);
 });

@@ -114,6 +114,36 @@ export const CANCELLATION_REASONS = [
 ] as const;
 export type CancellationReason = (typeof CANCELLATION_REASONS)[number];
 
+/** Whether an imported cancellation comes before a change it would cut off: the old system would not have made that change. */
+const cancelledEarly = (input: ImportPolicyInput, effectiveDate: ISODate) => input.terms.some((t) => (t.changes ?? []).some((c) => c.from >= effectiveDate));
+
+/**
+ * A policy from the insurer's old system (ADR 0049): its first day, every term
+ * known there in order, and a cancellation. `source` says where it came from,
+ * e.g. the import and the old system's id; it is kept on the transactions.
+ */
+export interface ImportPolicyInput {
+  market: string;
+  animalId: string;
+  policyholderPartyId: string;
+  /** The first day of the first term ever, which may be before the first term imported. The waiting period counts from it. */
+  inceptionDate: ISODate;
+  terms: {
+    startDate: ISODate;
+    /** Exclusive: the next term starts this day. */
+    endDate: ISODate;
+    productVersion: string;
+    vetCare?: { annualLimit?: number; deductible?: string };
+    /** The term's premium in the old system, in minor units. */
+    premium: number;
+    riders?: { description: string; diagnosisCodes: string[]; validFrom: ISODate; validTo?: ISODate }[];
+    /** Changes of choices within the term, in order; each holds from its day to the next or the term's end. */
+    changes?: { from: ISODate; vetCare?: { annualLimit?: number; deductible?: string }; premium: number }[];
+  }[];
+  cancellation?: { effectiveDate: ISODate; reason: string };
+  source: string;
+}
+
 export interface Policy {
   id: string;
   market: string;
@@ -3170,6 +3200,181 @@ export class PolicyService implements PolicyPort {
       .catch(this.translate);
     if (input.groupId !== undefined) await this.addMember(input.groupId, { policyId, from: input.startDate }, by);
     return this.get(policyId);
+  }
+
+  /**
+   * Checks a policy from the insurer's old system as importPolicy would, without
+   * storing it (ADR 0049). Returns the problems, or an empty list. `inFiles`:
+   * the animal and the policyholder are in the same import's files and not
+   * registered yet, so the animal is as the file has it and the policyholder is
+   * taken to exist.
+   */
+  async checkImport(input: ImportPolicyInput, inFiles: { animal?: { species: string }; policyholder?: boolean } = {}): Promise<string[]> {
+    try {
+      await this.planImport(input, 'check', inFiles);
+      return [];
+    } catch (e) {
+      if (e instanceof PolicyError) return [e.message];
+      throw e;
+    }
+  }
+
+  /**
+   * Stores a policy from the insurer's old system with its history (ADR 0049):
+   * the same first day, every term with its product version, choices, premium
+   * and exclusions, and a cancellation. The premium is the old system's; no
+   * tariff prices it. Silent: no events, so no confirmation, invoice or webhook
+   * is made from it; billing gets the payer separately.
+   */
+  async importPolicy(input: ImportPolicyInput, by: string): Promise<PolicyRecord> {
+    const plan = await this.planImport(input, by);
+    const { policy, terms, versions, txs, changes, cancelled } = plan;
+    // Each term with its first version, then each change with the version from its day.
+    const firstOf = (termNo: number) => versions.filter((v) => v.termNo === termNo && v.changeNo === undefined);
+    await this.d.store.issue(policy, terms[0]!, firstOf(1)[0]!, txs[0]!, []).catch(this.translate);
+    for (const [i, term] of terms.entries()) {
+      if (i > 0) await this.d.store.apply(policy.id, [], firstOf(term.termNo), txs[i]!, [], { terms: [term] }).catch(this.translate);
+      for (const c of changes.filter((x) => x.change.termNo === term.termNo)) {
+        const version = versions.filter((v) => v.termNo === term.termNo && v.changeNo === c.change.changeNo);
+        await this.d.store.apply(policy.id, [], version, c.tx, [], { changes: [c.change] }).catch(this.translate);
+      }
+    }
+    if (cancelled) await this.d.store.apply(policy.id, [], [cancelled.version], cancelled.tx, []).catch(this.translate);
+    return this.get(policy.id);
+  }
+
+  private async planImport(input: ImportPolicyInput, by: string, inFiles: { animal?: { species: string }; policyholder?: boolean } = {}) {
+    const fail = (m: string): never => {
+      throw new PolicyError('validation', m);
+    };
+    this.profile(input.market);
+    const now = this.d.clock.now();
+    const animal = inFiles.animal ? { market: input.market, species: inFiles.animal.species } : await this.d.animals.get(input.animalId);
+    if (!animal || animal.market !== input.market) fail(`The animal ${input.animalId} does not exist in market ${input.market}`);
+    if (!inFiles.policyholder && (await this.d.parties.marketOf(input.policyholderPartyId)) !== input.market) fail(`The party ${input.policyholderPartyId} does not exist in market ${input.market}`);
+    if (!input.terms.length) fail('A policy has at least one term');
+    if (!validDate(input.inceptionDate) || input.inceptionDate > input.terms[0]!.startDate) fail('inceptionDate is a date on or before the first term');
+    const policyId = this.d.ids.next('pol');
+    const terms: Term[] = [];
+    const versions: PolicyVersion[] = [];
+    const txs: PolicyTransaction[] = [];
+    const changes: { change: TermChange & { policyId: string; termNo: number }; tx: PolicyTransaction }[] = [];
+    let currency: string | undefined;
+    for (const [i, t] of input.terms.entries()) {
+      const at = `term ${i + 1}`;
+      if (!validDate(t.startDate) || !validDate(t.endDate) || t.endDate <= t.startDate) fail(`${at}: startDate and endDate are dates, the end after the start`);
+      if (i > 0 && t.startDate !== input.terms[i - 1]!.endDate) fail(`${at} does not start the day the term before ends (${input.terms[i - 1]!.endDate})`);
+      if (t.endDate > addMonths(t.startDate, this.profile(input.market).maxTermMonths)) fail(`${at} is longer than ${input.market} allows`);
+      if (!Number.isSafeInteger(t.premium) || t.premium < 0) fail(`${at}: premium is a whole amount in minor units, not negative`);
+      const offer = await this.d.products.offer(t.productVersion, t.startDate);
+      if (!offer) fail(`${at}: the product version ${t.productVersion} does not exist`);
+      if (offer!.market !== input.market) fail(`${at}: ${t.productVersion} is not sold in market ${input.market}`);
+      if (!offer!.species.includes(animal!.species)) fail(`${at}: ${t.productVersion} does not cover ${animal!.species}`);
+      if (currency && offer!.currency !== currency) fail(`${at}: ${t.productVersion} is in ${offer!.currency}, the terms before in ${currency}`);
+      currency = offer!.currency;
+      let vetCare: VetCareTerms & { deductibleOption: string };
+      try {
+        vetCare = offer!.vetCareTermsFor(t.vetCare ?? {});
+      } catch (e) {
+        return fail(`${at}: ${(e as Error).message}`);
+      }
+      const { deductibleOption, ...termsOf } = vetCare;
+      const riders: Rider[] = (t.riders ?? []).map((r) => {
+        if (!r.description?.trim() || !Array.isArray(r.diagnosisCodes) || !r.diagnosisCodes.length) fail(`${at}: an exclusion has a description and diagnosis codes`);
+        if (!validDate(r.validFrom) || (r.validTo !== undefined && !validDate(r.validTo))) fail(`${at}: an exclusion's validFrom and validTo are dates`);
+        return { id: this.d.ids.next('rdr'), description: r.description.trim(), diagnosisCodes: [...r.diagnosisCodes].sort(), validFrom: r.validFrom, ...(r.validTo ? { validTo: r.validTo } : {}), source: 'manual' as const };
+      });
+      const txId = this.d.ids.next('ptx');
+      const note = `Imported from the old system: ${input.source}`;
+      terms.push({ policyId, termNo: i + 1, startDate: t.startDate, endDate: t.endDate, productVersion: t.productVersion, currency: offer!.currency, vetCare: termsOf, deductibleOption, premium: t.premium, riders, transactionId: txId });
+      // Each change cuts the term's versions at its day, as a change made in Petvold does.
+      const cuts = [t.startDate, ...(t.changes ?? []).map((c) => c.from), t.endDate];
+      for (const [n, c] of (t.changes ?? []).entries()) {
+        if (!validDate(c.from) || c.from <= cuts[n]! || c.from >= t.endDate) fail(`${at}: change ${n + 1} is a day within the term, after the one before`);
+        if (!Number.isSafeInteger(c.premium) || c.premium < 0) fail(`${at}: change ${n + 1}: premium is a whole amount in minor units, not negative`);
+        let changed: VetCareTerms & { deductibleOption: string };
+        try {
+          changed = offer!.vetCareTermsFor(c.vetCare ?? {});
+        } catch (e) {
+          return fail(`${at}: change ${n + 1}: ${(e as Error).message}`);
+        }
+        const { deductibleOption: option, ...vet } = changed;
+        const changeTx = this.d.ids.next('ptx');
+        changes.push({
+          change: { policyId, termNo: i + 1, changeNo: n + 1, from: c.from, vetCare: vet, deductibleOption: option, premium: c.premium, transactionId: changeTx },
+          tx: {
+            id: changeTx,
+            policyId,
+            type: 'change',
+            steps: [{ step: 'issued', at: now, note }],
+            requestedBy: by,
+            requestedAt: now,
+            change: { termNo: i + 1, changeNo: n + 1, from: c.from, annualLimit: vet.annualLimit, deductibleOption: option, premium: { amount: c.premium, currency: offer!.currency }, premiumAdjustment: 0, reason: note },
+          },
+        });
+      }
+      for (let n = 0; n + 1 < cuts.length; n++) {
+        versions.push({
+          id: this.d.ids.next('pv'),
+          policyId,
+          validFrom: cuts[n]!,
+          validTo: cuts[n + 1]!,
+          sysFrom: now,
+          policyholderPartyId: input.policyholderPartyId,
+          status: 'active',
+          termNo: i + 1,
+          ...(n > 0 ? { changeNo: n } : {}),
+          transactionId: n > 0 ? changes.find((c) => c.change.termNo === i + 1 && c.change.changeNo === n)!.tx.id : txId,
+        });
+      }
+      txs.push({
+        id: txId,
+        policyId,
+        type: i === 0 ? 'issue' : 'renew',
+        steps: [{ step: 'issued', at: now, note }],
+        requestedBy: by,
+        requestedAt: now,
+        ...(i === 0 ? {} : { renewal: { termNo: i + 1, productVersion: t.productVersion, premium: { amount: t.premium, currency: offer!.currency } } }),
+      });
+    }
+    const first = input.terms[0]!.startDate;
+    const last = input.terms.at(-1)!.endDate;
+    // The animal has no other policy in the same time (ADR 0007).
+    for (const other of await this.d.store.findByAnimal(input.animalId)) {
+      const o = await this.d.store.get(other);
+      if (o?.versions.some((v) => !v.sysTo && v.status === 'active' && v.validFrom < last && first < v.validTo)) fail(`The animal ${input.animalId} already has the policy ${other} for that time`);
+    }
+    // A cancellation is stored as it ended: the versions stop on its day and a cancelled one follows. Nothing
+    // is superseded, as all of it becomes known at once.
+    let cancelled: { version: PolicyVersion; tx: PolicyTransaction } | undefined;
+    if (input.cancellation) {
+      const { effectiveDate, reason } = input.cancellation;
+      if (!(CANCELLATION_REASONS as readonly string[]).includes(reason)) fail(`Unknown cancellation reason '${reason}'`);
+      if (!validDate(effectiveDate) || effectiveDate <= first || effectiveDate >= last) fail('The cancellation is a day after the first term starts and before the last one ends');
+      if (cancelledEarly(input, effectiveDate)) fail('The cancellation is before a change of the same term');
+      const txId = this.d.ids.next('ptx');
+      for (let k = versions.length - 1; k >= 0; k--) {
+        const v = versions[k]!;
+        if (v.validFrom >= effectiveDate) versions.splice(k, 1);
+        else if (v.validTo > effectiveDate) v.validTo = effectiveDate;
+      }
+      const inTerm = terms.find((t) => t.startDate <= effectiveDate && effectiveDate < t.endDate)!;
+      cancelled = {
+        version: { id: this.d.ids.next('pv'), policyId, validFrom: effectiveDate, validTo: last, sysFrom: now, policyholderPartyId: input.policyholderPartyId, status: 'cancelled', termNo: inTerm.termNo, transactionId: txId },
+        tx: {
+          id: txId,
+          policyId,
+          type: 'cancel',
+          steps: [{ step: 'issued', at: now, note: `Imported from the old system: ${input.source}` }],
+          requestedBy: by,
+          requestedAt: now,
+          supersedes: [],
+          cancellation: { reason: reason as CancellationReason, receivedOn: effectiveDate, effectiveDate, refund: { amount: 0, currency: currency! }, note: 'Imported: any refund was made in the old system' },
+        },
+      };
+    }
+    const policy: Policy = { id: policyId, market: input.market, animalId: input.animalId, inceptionDate: input.inceptionDate, createdBy: by, createdAt: now };
+    return { policy, terms, versions, txs, changes, cancelled };
   }
 
   /** The customer's acceptance at issue (ADR 0031): a channel, and a time that is not in the future. */

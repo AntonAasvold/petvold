@@ -1722,7 +1722,7 @@ export function createApp(d: AppDeps) {
       files.push({ part: name, text: await value.text() });
     }
     const fingerprint = { market, files: files.map((f) => ({ part: f.part, sha256: sha256(new TextEncoder().encode(f.text)) })) };
-    return idempotent(c, fingerprint, async () => ({ status: 201, body: await imports.validate(market, files, importParts({ parties, animals }), c.get('principal').subject) }));
+    return idempotent(c, fingerprint, async () => ({ status: 201, body: await imports.validate(market, files, importParts({ parties, animals, policies, billing }), c.get('principal').subject) }));
   });
 
   app.get('/v1/imports', async (c) => {
@@ -1743,7 +1743,7 @@ export function createApp(d: AppDeps) {
     const r = await readJson(c, 'Empty');
     if (!r.ok) return r.res;
     const run = await visibleImport(c);
-    return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals }), c.get('principal').subject) }));
+    return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals, policies, billing }), c.get('principal').subject) }));
   });
 
   // Accounting (ADR 0040, punkt 9): the verifications and the balances. Scope: the caller's markets.
