@@ -418,6 +418,17 @@ export function createApp(d: AppDeps) {
     return sendPage(c, found.filter((x) => coversClaim(scope, x)).map(({ state, ...x }) => ({ ...x, status: state })));
   });
 
+  // Claims settled in the old system (ADR 0049): history, not decisions. A clinic did not send them.
+  app.get('/v1/claim-history', async (c) => {
+    const animalId = c.req.query('animalId');
+    const policyId = c.req.query('policyId');
+    if (!animalId && !policyId) return problem(c, 422, 'animalId or policyId is required');
+    const scope = c.get('scope');
+    if (scope.clinicId) return sendPage(c, []);
+    const found = await d.service.claimHistory({ ...(animalId ? { animalId } : {}), ...(policyId ? { policyId } : {}) });
+    return sendPage(c, found.filter((h) => coversClaim(scope, h)));
+  });
+
   app.post('/v1/claims', async (c) => {
     const r = await readJson(c, 'ClaimInput');
     if (!r.ok) return r.res;
@@ -1722,7 +1733,7 @@ export function createApp(d: AppDeps) {
       files.push({ part: name, text: await value.text() });
     }
     const fingerprint = { market, files: files.map((f) => ({ part: f.part, sha256: sha256(new TextEncoder().encode(f.text)) })) };
-    return idempotent(c, fingerprint, async () => ({ status: 201, body: await imports.validate(market, files, importParts({ parties, animals, policies, billing }), c.get('principal').subject) }));
+    return idempotent(c, fingerprint, async () => ({ status: 201, body: await imports.validate(market, files, importParts({ parties, animals, policies, billing, claims: d.service }), c.get('principal').subject) }));
   });
 
   app.get('/v1/imports', async (c) => {
@@ -1743,7 +1754,7 @@ export function createApp(d: AppDeps) {
     const r = await readJson(c, 'Empty');
     if (!r.ok) return r.res;
     const run = await visibleImport(c);
-    return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals, policies, billing }), c.get('principal').subject) }));
+    return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals, policies, billing, claims: d.service }), c.get('principal').subject) }));
   });
 
   // Accounting (ADR 0040, punkt 9): the verifications and the balances. Scope: the caller's markets.

@@ -16,15 +16,16 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Kundens skadeanmälan, PR #247 (ADR 0048, steg 2): kundportalen anmäler skador på kundens policyer med bilagor, svarar på komplettering till kunden, tar tillbaka före beslut och lämnar egna betaluppgifter. Rättelse ligger kvar hos handläggaren.
 - Import av bestånd I1, PR #248 (ADR 0049): den nya modulen `imports` prövar filer från det gamla systemet och läser in dem med fyra ögon. Parter och djur, med koppling från det gamla id:t. Rollen `imports_service` behövs före migration 0092.
 - Import av bestånd I2, PR #249 (ADR 0049): policyer med första dag, termer, ändringar, undantag och uppsägning, och betalare med plan för resten av termen och öppna fakturor. Inget skickas, faktureras eller bokförs vid inläsningen.
+- Import av bestånd I3, PR #NNN (ADR 0049): avslutade skador som historik (`GET /v1/claim-history`), förbrukat belopp som ingående balans som bedömningen räknar med, och öppna självriskperioder. Migration 0094.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
 2. Pröva Ny försäkring, menyn, datumfälten och offerterna på demoservern. Kör `npm run roles:sync -- --apply` där för `offers:*`.
-3. Nästa är importens I3 (skadehistorik, förbrukat belopp och självriskperioder). Sanktionskontrollen (#244) väntar.
+3. Nästa är importens I4 (öppna skador med reserv och bilagor, och ingående verifikation). Sanktionskontrollen (#244) väntar.
 
 **Öppet**
 - Kanalerna måste skicka `acceptance` på `POST /v1/policies`. Det bryter mot äldre anrop, men inga kanaler finns i drift än.
 - Gallringen känner till djur, policyer, ansökningar och skador. Innan den körs skarpt hos ett försäkringsbolag behöver bolaget bekräfta lagringstiderna och att inga andra system har relationer som Petvold inte känner till, till exempel betalningar (M5).
 - Det sparas inte vem som slagit upp ett djur.
-- Importen tar inte med medgivanden för Autogiro eller tillgodohavanden på betalarkonton, fast ADR 0049 nämner dem.
+- Importen tar inte med medgivanden för Autogiro eller tillgodohavanden på betalarkonton, fast ADR 0049 nämner dem. Gallringen känner inte till den importerade skadehistoriken.
 - Regelserier kan inte börjas i back office, bara kopieras (#216).

@@ -5,6 +5,7 @@
  * registration with the one who loads as the one who did it.
  */
 import { AnimalError, type AnimalService, type IdentifierType } from '@petvold/animals';
+import { DomainError, type ClaimsService, type PolicyFacts } from '@petvold/claims-core';
 import { BillingError, type BillingService, type ImportPayerInput } from '@petvold/billing';
 import type { PartHandlers, RefResolver } from '@petvold/imports';
 import { PartyError, type PartyIdentifierType, type PartyService, type RegisterPartyInput } from '@petvold/parties';
@@ -17,12 +18,15 @@ const schemaProblems = (schema: string, data: unknown): string[] => {
 };
 
 const moduleProblem = (err: unknown): string[] => {
-  if (err instanceof PartyError || err instanceof AnimalError || err instanceof PolicyError || err instanceof BillingError) return [err.message];
+  if (err instanceof PartyError || err instanceof AnimalError || err instanceof PolicyError || err instanceof BillingError || err instanceof DomainError) return [err.message];
   throw err;
 };
 
 type PolicyRow = Omit<ImportPolicyInput, 'market' | 'animalId' | 'policyholderPartyId' | 'source'> & { externalId: string; animal: string; policyholder: string };
 type PayerRow = { externalId: string; party: string; currency: string; plans?: { policy: string; invoicedTo: string; premium: number; interval: string }[]; openInvoices?: ImportPayerInput['openInvoices'] };
+type HistoryRow = { externalId: string; policy: string; claimNo: string; treatmentFrom: string; diagnosisCode: string; currency: string; claimed: number; paid: number; outcome: 'approved' | 'partial' | 'rejected' | 'withdrawn'; decidedOn: string };
+type LimitRow = { externalId: string; policy: string; policyYearStart: string; currency: string; amount: number };
+type PeriodRow = { externalId: string; policy: string; openedBy: string; diagnosisGroup: string; validFrom: string; validTo: string; fixed?: number };
 type TermOf = { termNo: number; productVersion: string; endDate: string } | undefined;
 
 /** The term a day falls in: the one the old system invoices when it has invoiced to that day. */
@@ -32,7 +36,7 @@ const termOn = (terms: { startDate: string; endDate: string; productVersion: str
 };
 
 /** New handlers for one try or load: they remember the identifiers of the run's rows, so a number given twice in the files is found before loading. */
-export function importParts(d: { parties: PartyService; animals: AnimalService; policies: PolicyService; billing: BillingService }): PartHandlers {
+export function importParts(d: { parties: PartyService; animals: AnimalService; policies: PolicyService; billing: BillingService; claims: ClaimsService }): PartHandlers {
   const partyNumbers = new Set<string>();
   const animalNumbers = new Set<string>();
   /** The rows of this run's files not loaded yet, as later parts need them before they are stored. */
@@ -40,6 +44,18 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
   const newPolicies = new Map<string, PolicyRow>();
   const animalPeriods = new Map<string, [string, string][]>();
   const paidPolicies = new Set<string>();
+  /** History rows of this run: the policy they are on, so a period they opened is checked against it. */
+  const newHistory = new Map<string, string>();
+  const limitKeys = new Set<string>();
+  const periodsInFiles: { policy: string; group: string; from: string; to: string }[] = [];
+  /** The policy a row of a later part is on: Petvold's id when loaded before, or its facts from the files. */
+  const claimPolicy = async (ref: string, refs: RefResolver, market: string): Promise<{ policyId: string; inFiles?: PolicyFacts } | string> => {
+    const fromFiles = newPolicies.get(ref);
+    if (fromFiles) return { policyId: ref, inFiles: { market, terms: fromFiles.terms.map((t) => ({ startDate: t.startDate, endDate: t.endDate, productVersion: t.productVersion })) } };
+    if (!(await refs.exists('policies', ref))) return `The policy ${ref} is not in the policies part, nor loaded before`;
+    const id = await refs.idOf('policies', ref).catch(() => null);
+    return id ? { policyId: id } : `The policy ${ref} has problems of its own in the file`;
+  };
   const policyInput = async (row: PolicyRow, refs: RefResolver, market: string): Promise<ImportPolicyInput> => {
     const { externalId, animal, policyholder, ...rest } = row;
     return { ...rest, market, animalId: await refs.idOf('animals', animal), policyholderPartyId: await refs.idOf('parties', policyholder), source: `policies ${externalId}` };
@@ -126,6 +142,60 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
       },
       async load(row, refs, market, by) {
         return (await d.policies.importPolicy(await policyInput(row.data as PolicyRow, refs, market), by)).id;
+      },
+    },
+    'claim-history': {
+      async check(row, refs, market) {
+        const problems = schemaProblems('ImportClaimHistoryRow', row.data);
+        if (problems.length) return problems;
+        const { externalId, policy: ref, ...rest } = row.data as HistoryRow;
+        const policy = await claimPolicy(ref, refs, market);
+        if (typeof policy === 'string') return [policy];
+        newHistory.set(externalId, ref);
+        return d.claims.checkHistoryImport({ ...rest, policyId: policy.policyId, source: `claim-history ${externalId}` }, policy.inFiles);
+      },
+      async load(row, refs, _market, by) {
+        const { externalId, policy, ...rest } = row.data as HistoryRow;
+        return (await d.claims.importHistory({ ...rest, policyId: await refs.idOf('policies', policy), source: `claim-history ${externalId}` }, by)).id;
+      },
+    },
+    limits: {
+      async check(row, refs, market) {
+        const problems = schemaProblems('ImportLimitRow', row.data);
+        if (problems.length) return problems;
+        const { externalId, policy: ref, ...rest } = row.data as LimitRow;
+        const key = `${ref}:${rest.policyYearStart}:${rest.currency}`;
+        if (limitKeys.has(key)) return [`The policy ${ref} has another row for the year from ${rest.policyYearStart}`];
+        limitKeys.add(key);
+        const policy = await claimPolicy(ref, refs, market);
+        if (typeof policy === 'string') return [policy];
+        return d.claims.checkLimitImport({ ...rest, policyId: policy.policyId, source: `limits ${externalId}` }, policy.inFiles);
+      },
+      async load(row, refs, _market, by) {
+        const { externalId, policy, ...rest } = row.data as LimitRow;
+        return (await d.claims.importLimit({ ...rest, policyId: await refs.idOf('policies', policy), source: `limits ${externalId}` }, by)).id;
+      },
+    },
+    'deductible-periods': {
+      async check(row, refs, market) {
+        const problems = schemaProblems('ImportDeductiblePeriodRow', row.data);
+        if (problems.length) return problems;
+        const { policy: ref, openedBy, diagnosisGroup, validFrom, validTo, fixed } = row.data as PeriodRow;
+        if (periodsInFiles.some((p) => p.policy === ref && p.group === diagnosisGroup && p.from < validTo && validFrom < p.to)) return [`Another row has a period for ${diagnosisGroup} on ${ref} in the same time`];
+        periodsInFiles.push({ policy: ref, group: diagnosisGroup, from: validFrom, to: validTo });
+        const policy = await claimPolicy(ref, refs, market);
+        if (typeof policy === 'string') return [policy];
+        const openerInFiles = newHistory.has(openedBy);
+        if (openerInFiles && newHistory.get(openedBy) !== ref) return [`The claim ${openedBy} that opened the period is on another policy`];
+        if (!openerInFiles && !(await refs.exists('claim-history', openedBy))) return [`The claim ${openedBy} is not in the claim-history part, nor loaded before`];
+        const opener = openerInFiles ? openedBy : await refs.idOf('claim-history', openedBy);
+        const input = { policyId: policy.policyId, openedBy: opener, diagnosisGroup, validFrom, validTo, ...(fixed !== undefined ? { fixed } : {}) };
+        return d.claims.checkPeriodImport(input, { ...(policy.inFiles ? { policy: policy.inFiles } : {}), opener: openerInFiles });
+      },
+      async load(row, refs) {
+        const { policy, openedBy, diagnosisGroup, validFrom, validTo, fixed } = row.data as PeriodRow;
+        const input = { policyId: await refs.idOf('policies', policy), openedBy: await refs.idOf('claim-history', openedBy), diagnosisGroup, validFrom, validTo, ...(fixed !== undefined ? { fixed } : {}) };
+        return (await d.claims.importPeriod(input)).id;
       },
     },
     payers: {

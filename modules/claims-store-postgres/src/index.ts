@@ -38,6 +38,8 @@ import {
   type ISODate,
   type MinorUnits,
   type Timestamp,
+  type ClaimHistoryEntry,
+  type LimitOpening,
 } from '@petvold/claims-core';
 
 // Types: dates as 'YYYY-MM-DD', bigint as numbers, timestamps as ISO strings.
@@ -151,6 +153,29 @@ function withBasis(receivedAt: Timestamp, requests: InformationRequest[]): { bas
 
 // Postgres error codes (SQLSTATE).
 const UNIQUE_VIOLATION = '23505';
+
+const HISTORY_COLUMNS = `id, market, policy_id, animal_id, claim_no, treatment_from::text as treatment_from, diagnosis_code, currency, claimed, paid, outcome,
+  decided_on::text as decided_on, source, imported_by, imported_at`;
+
+function toHistory(r: Record<string, any>): ClaimHistoryEntry {
+  return {
+    id: r.id,
+    market: r.market,
+    policyId: r.policy_id,
+    animalId: r.animal_id,
+    claimNo: r.claim_no,
+    treatmentFrom: r.treatment_from,
+    diagnosisCode: r.diagnosis_code,
+    currency: r.currency,
+    claimed: Number(r.claimed),
+    paid: Number(r.paid),
+    outcome: r.outcome,
+    decidedOn: r.decided_on,
+    source: r.source,
+    importedBy: r.imported_by,
+    importedAt: r.imported_at instanceof Date ? r.imported_at.toISOString() : String(r.imported_at),
+  };
+}
 /** Raised by the triggers in migration 0037 (ADR 0036). */
 const CLAIM_CLOSED = 'PVC01';
 const CLAIM_DECIDED = 'PVC02';
@@ -414,13 +439,69 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
   }
 
   async getConsumed(limit: LimitKey, excludeClaimId?: string): Promise<MinorUnits> {
+    // The ledger, and the opening balance an import gave the limit (ADR 0049).
     const { rows } = await this.pool.query(
-      `select coalesce(sum(jl.amount_minor), 0)::bigint as consumed
-       from claims.journal_line jl join claims.journal j on j.id = jl.journal_id
-       where jl.account = $1 and ($2::text is null or j.claim_id <> $2)`,
+      `select (coalesce((select sum(jl.amount_minor)
+                         from claims.journal_line jl join claims.journal j on j.id = jl.journal_id
+                         where jl.account = $1 and ($2::text is null or j.claim_id <> $2)), 0)
+             + coalesce((select amount from claims.limit_opening where account = $1), 0))::bigint as consumed`,
       [accounts.limitConsumed(limit), excludeClaimId ?? null],
     );
     return rows[0].consumed;
+  }
+
+  async importHistory(e: ClaimHistoryEntry): Promise<void> {
+    try {
+      await this.pool.query(
+        `insert into claims.claim_history (id, market, policy_id, animal_id, claim_no, treatment_from, diagnosis_code, currency, claimed, paid, outcome, decided_on, source, imported_by, imported_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [e.id, e.market, e.policyId, e.animalId, e.claimNo, e.treatmentFrom, e.diagnosisCode, e.currency, e.claimed, e.paid, e.outcome, e.decidedOn, e.source, e.importedBy, e.importedAt],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === UNIQUE_VIOLATION) throw new StoreConflictError('claim_exists', `${e.id} exists`);
+      throw err;
+    }
+  }
+
+  async historyEntry(id: string): Promise<ClaimHistoryEntry | null> {
+    const { rows } = await this.pool.query(`select ${HISTORY_COLUMNS} from claims.claim_history where id = $1`, [id]);
+    return rows[0] ? toHistory(rows[0]) : null;
+  }
+
+  async claimHistory(filter: { animalId?: string; policyId?: string }): Promise<ClaimHistoryEntry[]> {
+    const { rows } = await this.pool.query(
+      `select ${HISTORY_COLUMNS} from claims.claim_history
+       where ($1::text is null or animal_id = $1) and ($2::text is null or policy_id = $2)
+       order by treatment_from, id`,
+      [filter.animalId ?? null, filter.policyId ?? null],
+    );
+    return rows.map(toHistory);
+  }
+
+  async addLimitOpening(o: LimitOpening): Promise<void> {
+    try {
+      await this.pool.query(
+        `insert into claims.limit_opening (id, account, animal_id, coverage, policy_year_start, currency, policy_id, amount, source, imported_by, imported_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [o.id, accounts.limitConsumed(o.limit), o.limit.animalId, o.limit.coverage, o.limit.policyYearStart, o.limit.currency, o.policyId, o.amount, o.source, o.importedBy, o.importedAt],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === UNIQUE_VIOLATION) throw new StoreConflictError('opening_exists', `The limit ${accounts.limitConsumed(o.limit)} has an opening balance`);
+      throw err;
+    }
+  }
+
+  async importDeductiblePeriod(p: DeductiblePeriod): Promise<void> {
+    try {
+      await this.pool.query(
+        `insert into claims.deductible_period (id, animal_id, diagnosis_group, valid, opened_by_claim_id, cover_key, fixed_amount)
+         values ($1, $2, $3, daterange($4::date, $5::date, '[)'), $6, $7, $8)`,
+        [p.id, p.animalId, p.diagnosisGroup, p.validFrom, p.validTo, p.openedByClaimId, p.coverKey ?? null, p.fixed ?? null],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === EXCLUSION_VIOLATION) throw new StoreConflictError('period_overlaps', `The deductible period ${p.id} clashes with another period`);
+      throw err;
+    }
   }
 
   async getDecisions(claimId: string): Promise<ClaimDecision[]> {

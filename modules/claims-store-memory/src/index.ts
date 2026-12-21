@@ -33,6 +33,8 @@ import type {
   ClaimAttachment,
   IdGenerator,
   Timestamp,
+  ClaimHistoryEntry,
+  LimitOpening,
 } from '@petvold/claims-core';
 
 /**
@@ -48,6 +50,8 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
   private evidence = new Map<string, DecisionEvidence>();
   private journals: LedgerJournal[] = [];
   private periods: DeductiblePeriod[] = [];
+  private history: ClaimHistoryEntry[] = [];
+  private openings: LimitOpening[] = [];
   private reviews: ReviewRequest[] = [];
   private proposals: DecisionProposal[] = [];
   private information: InformationRequest[] = [];
@@ -164,9 +168,47 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
     return hit ? { ...hit } : null;
   }
 
+  async importHistory(entry: ClaimHistoryEntry) {
+    if (this.history.some((h) => h.id === entry.id)) throw new StoreConflictError('claim_exists', `${entry.id} exists`);
+    this.history.push(structuredClone(entry));
+  }
+
+  async historyEntry(id: string) {
+    const h = this.history.find((x) => x.id === id);
+    return h ? structuredClone(h) : null;
+  }
+
+  async claimHistory(filter: { animalId?: string; policyId?: string }) {
+    return structuredClone(
+      this.history
+        .filter((h) => (!filter.animalId || h.animalId === filter.animalId) && (!filter.policyId || h.policyId === filter.policyId))
+        .sort((a, b) => (a.treatmentFrom < b.treatmentFrom ? -1 : a.treatmentFrom > b.treatmentFrom ? 1 : a.id < b.id ? -1 : 1)),
+    );
+  }
+
+  async addLimitOpening(opening: LimitOpening) {
+    const account = accounts.limitConsumed(opening.limit);
+    if (this.openings.some((o) => accounts.limitConsumed(o.limit) === account)) throw new StoreConflictError('opening_exists', `The limit ${account} has an opening balance`);
+    this.openings.push(structuredClone(opening));
+  }
+
+  async importDeductiblePeriod(period: DeductiblePeriod) {
+    const clash = this.periods.find(
+      (p) =>
+        p.animalId === period.animalId &&
+        p.diagnosisGroup === period.diagnosisGroup &&
+        (p.coverKey ?? '') === (period.coverKey ?? '') &&
+        p.validFrom < period.validTo &&
+        period.validFrom < p.validTo,
+    );
+    if (clash) throw new StoreConflictError('period_overlaps', `The deductible period clashes with ${clash.id}`);
+    this.periods.push({ ...period });
+  }
+
   async getConsumed(limit: LimitKey, excludeClaimId?: string): Promise<MinorUnits> {
     const account = accounts.limitConsumed(limit);
-    return this.journals
+    const opening = this.openings.filter((o) => accounts.limitConsumed(o.limit) === account).reduce((s, o) => s + o.amount, 0);
+    return opening + this.journals
       .filter((j) => j.claimId !== excludeClaimId)
       .flatMap((j) => j.lines)
       .filter((l) => l.account === account)

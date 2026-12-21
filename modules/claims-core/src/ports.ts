@@ -23,6 +23,8 @@ import type {
   ClaimRevision,
   ClaimAttachment,
   MarketCode,
+  ClaimHistoryEntry,
+  LimitOpening,
 } from './types.ts';
 import type { LimitKey } from './ledger.ts';
 
@@ -98,6 +100,20 @@ export interface ClaimsStore {
    * The claim's own previously consumed amount is excluded on reassessment.
    */
   getConsumed(limit: LimitKey, excludeClaimId?: string): Promise<MinorUnits>;
+
+  /** Stores a claim settled in the old system (ADR 0049). Throws StoreConflictError('claim_exists') if the id is there. */
+  importHistory(entry: ClaimHistoryEntry): Promise<void>;
+  historyEntry(id: string): Promise<ClaimHistoryEntry | null>;
+  /** The claims from the old system on an animal or a policy, oldest treatment first. */
+  claimHistory(filter: { animalId?: string; policyId?: string }): Promise<ClaimHistoryEntry[]>;
+  /** Stores an opening balance of a limit (ADR 0049). Throws StoreConflictError('opening_exists') if the limit has one. */
+  addLimitOpening(opening: LimitOpening): Promise<void>;
+  /**
+   * Stores a deductible period from the old system (ADR 0049), opened by an
+   * entry of the claim history. Throws StoreConflictError('period_overlaps')
+   * if it clashes with another period of the animal, group and cover.
+   */
+  importDeductiblePeriod(period: DeductiblePeriod): Promise<void>;
 
   /** The claim's decisions in ascending sequence. Empty list if there are none. */
   getDecisions(claimId: string): Promise<ClaimDecision[]>;
@@ -225,7 +241,8 @@ export class StoreConflictError extends Error {
       | 'information_open'
       | 'information_closed'
       | 'revision_changed'
-      | 'attachment_replaced',
+      | 'attachment_replaced'
+      | 'opening_exists',
     message: string,
   ) {
     super(message);

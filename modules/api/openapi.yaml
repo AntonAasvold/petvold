@@ -162,6 +162,38 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /v1/claim-history:
+    get:
+      tags: [claims]
+      operationId: listClaimHistory
+      x-permission: claims:read
+      summary: Claims settled in the old system, on an animal or a policy
+      description: |
+        Requires the permission `claims:read` (ADR 0049). The claims an import
+        brought as history, oldest treatment first. One of `animalId` and
+        `policyId` is required. Only claims on the caller's policies and
+        markets; a caller bound to a clinic sees none, as the clinic did not
+        send them.
+      parameters:
+        - { name: animalId, in: query, schema: { type: string } }
+        - { name: policyId, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '200':
+          description: The history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ClaimHistoryEntry' } }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+
   /v1/claims/{claimId}:
     get:
       tags: [claims]
@@ -4935,10 +4967,12 @@ paths:
       description: |
         Requires the permission `imports:run` (ADR 0049). One JSON Lines file
         per part, in the form part named by it: `parties`, `animals`,
-        `policies`, `payers`. The first line of a file is its header,
-        `{"part":"parties","rows":2}`; each row after it is one object with the
-        old system's id in `externalId`, as `ImportPartyRow`, `ImportAnimalRow`,
-        `ImportPolicyRow` and `ImportPayerRow` describe. A row refers to a row
+        `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`.
+        The first line of a file is its header, `{"part":"parties","rows":2}`;
+        each row after it is one object with the old system's id in
+        `externalId`, as the schemas `ImportPartyRow`, `ImportAnimalRow`,
+        `ImportPolicyRow`, `ImportPayerRow`, `ImportClaimHistoryRow`,
+        `ImportLimitRow` and `ImportDeductiblePeriodRow` describe. A row refers to a row
         of an earlier part by its externalId, in the same files or loaded
         before.
 
@@ -5023,7 +5057,8 @@ paths:
         `validated` run, and not by the one who tried it (four eyes, 403). The
         files are tried again against what is stored now; a new problem makes
         the run `invalid` and nothing is loaded. Then the rows are stored part by
-        part, in the order parties, animals, policies, payers, by the modules that own them, with
+        part, in the order parties, animals, policies, payers, claim-history,
+        limits, deductible-periods, by the modules that own them, with
         the one who loads as the one who did it. Each row's mapping from its
         externalId is kept with the run. The run becomes `loaded` with the
         counts per part, to reconcile against the header. If a row fails, the
@@ -9750,6 +9785,9 @@ components:
         animals: { type: string, format: binary, description: 'JSON Lines: the header, then ImportAnimalRow per line.' }
         policies: { type: string, format: binary, description: 'JSON Lines: the header, then ImportPolicyRow per line.' }
         payers: { type: string, format: binary, description: 'JSON Lines: the header, then ImportPayerRow per line.' }
+        claim-history: { type: string, format: binary, description: 'JSON Lines: the header, then ImportClaimHistoryRow per line.' }
+        limits: { type: string, format: binary, description: 'JSON Lines: the header, then ImportLimitRow per line.' }
+        deductible-periods: { type: string, format: binary, description: 'JSON Lines: the header, then ImportDeductiblePeriodRow per line.' }
 
     ImportPartyRow:
       type: object
@@ -9911,6 +9949,79 @@ components:
               dueDate: { $ref: '#/components/schemas/Date' }
               amount: { type: integer, minimum: 1, description: What is left to pay, in minor units. }
 
+    ImportClaimHistoryRow:
+      type: object
+      additionalProperties: false
+      description: |
+        A claim settled in the old system (ADR 0049): a summary kept as history
+        on the animal and the policy. It is no decision of Petvold's and is
+        never assessed again.
+      required: [externalId, policy, claimNo, treatmentFrom, diagnosisCode, currency, claimed, paid, outcome, decidedOn]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 100, description: The old system's id. }
+        policy: { type: string, minLength: 1, maxLength: 100, description: The externalId of the policy in the policies part. The animal is the policy's. }
+        claimNo: { type: string, minLength: 1, maxLength: 50, description: The old system's claim number. }
+        treatmentFrom: { $ref: '#/components/schemas/Date' }
+        diagnosisCode: { type: string, minLength: 1 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        claimed: { type: integer, minimum: 0, description: Minor units. }
+        paid: { type: integer, minimum: 0, description: 'Minor units, at most claimed; 0 when rejected or withdrawn.' }
+        outcome: { type: string, enum: [approved, partial, rejected, withdrawn] }
+        decidedOn: { $ref: '#/components/schemas/Date' }
+
+    ImportLimitRow:
+      type: object
+      additionalProperties: false
+      description: |
+        What the old system had paid of the vet care annual limit in one policy
+        year (ADR 0049). It is the limit's opening balance, counted as consumed
+        with what Petvold pays, so the limit is not paid twice.
+      required: [externalId, policy, policyYearStart, currency, amount]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 100, description: The old system's id. }
+        policy: { type: string, minLength: 1, maxLength: 100, description: The externalId of the policy in the policies part. }
+        policyYearStart: { $ref: '#/components/schemas/Date', description: The first day of the policy's term. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        amount: { type: integer, minimum: 1, description: 'Paid of the limit, in minor units; at most the annual limit.' }
+
+    ImportDeductiblePeriodRow:
+      type: object
+      additionalProperties: false
+      description: |
+        A deductible period open in the old system (ADR 0049). A claim in it
+        pays no new fixed deductible, as with a period Petvold opened.
+      required: [externalId, policy, openedBy, diagnosisGroup, validFrom, validTo]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 100, description: The old system's id. }
+        policy: { type: string, minLength: 1, maxLength: 100, description: The externalId of the policy in the policies part. }
+        openedBy: { type: string, minLength: 1, maxLength: 100, description: The externalId of the claim that opened it, in the claim-history part, on the same policy. }
+        diagnosisGroup: { type: string, minLength: 1, description: "A diagnosis group of the product's claims rules, or '*' for the whole policy year." }
+        validFrom: { $ref: '#/components/schemas/Date' }
+        validTo: { $ref: '#/components/schemas/Date', description: Exclusive. }
+        fixed: { type: integer, minimum: 0, description: The fixed deductible it opened with, in minor units. }
+
+    ClaimHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, market, policyId, animalId, claimNo, treatmentFrom, diagnosisCode, currency, claimed, paid, outcome, decidedOn, source, importedBy, importedAt]
+      description: A claim settled in the old system, imported as history (ADR 0049). Not a decision of Petvold's. Never changes.
+      properties:
+        id: { type: string, pattern: '^chx_[A-Za-z0-9]+$' }
+        market: { $ref: '#/components/schemas/Market' }
+        policyId: { type: string }
+        animalId: { type: string }
+        claimNo: { type: string, description: The old system's claim number. }
+        treatmentFrom: { $ref: '#/components/schemas/Date' }
+        diagnosisCode: { type: string }
+        currency: { $ref: '#/components/schemas/Currency' }
+        claimed: { type: integer }
+        paid: { type: integer }
+        outcome: { type: string, enum: [approved, partial, rejected, withdrawn] }
+        decidedOn: { $ref: '#/components/schemas/Date' }
+        source: { type: string, description: 'The import part and the old system''s id.' }
+        importedBy: { type: string }
+        importedAt: { $ref: '#/components/schemas/DateTime' }
+
     ImportRun:
       type: object
       additionalProperties: false
@@ -9930,7 +10041,7 @@ components:
             additionalProperties: false
             required: [part, rows, new, unchanged]
             properties:
-              part: { type: string, enum: [parties, animals, policies, payers] }
+              part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods] }
               rows: { type: integer, minimum: 0, description: Rows in the file. }
               new: { type: integer, minimum: 0, description: Rows not loaded before. }
               unchanged: { type: integer, minimum: 0, description: Rows loaded before with the same content, skipped. }
@@ -9951,7 +10062,7 @@ components:
       additionalProperties: false
       required: [part, line, message]
       properties:
-        part: { type: string, enum: [parties, animals, policies, payers] }
+        part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods] }
         line: { type: integer, minimum: 1, description: The line in the file. Line 1 is the header. }
         externalId: { type: string }
         message: { type: string }

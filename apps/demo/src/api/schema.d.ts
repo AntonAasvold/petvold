@@ -40,6 +40,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/claim-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Claims settled in the old system, on an animal or a policy
+         * @description Requires the permission `claims:read` (ADR 0049). The claims an import
+         *     brought as history, oldest treatment first. One of `animalId` and
+         *     `policyId` is required. Only claims on the caller's policies and
+         *     markets; a caller bound to a clinic sees none, as the clinic did not
+         *     send them.
+         */
+        get: operations["listClaimHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/claims/{claimId}": {
         parameters: {
             query?: never;
@@ -3398,10 +3422,12 @@ export interface paths {
          * Try import files from the old system and keep them for loading
          * @description Requires the permission `imports:run` (ADR 0049). One JSON Lines file
          *     per part, in the form part named by it: `parties`, `animals`,
-         *     `policies`, `payers`. The first line of a file is its header,
-         *     `{"part":"parties","rows":2}`; each row after it is one object with the
-         *     old system's id in `externalId`, as `ImportPartyRow`, `ImportAnimalRow`,
-         *     `ImportPolicyRow` and `ImportPayerRow` describe. A row refers to a row
+         *     `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`.
+         *     The first line of a file is its header, `{"part":"parties","rows":2}`;
+         *     each row after it is one object with the old system's id in
+         *     `externalId`, as the schemas `ImportPartyRow`, `ImportAnimalRow`,
+         *     `ImportPolicyRow`, `ImportPayerRow`, `ImportClaimHistoryRow`,
+         *     `ImportLimitRow` and `ImportDeductiblePeriodRow` describe. A row refers to a row
          *     of an earlier part by its externalId, in the same files or loaded
          *     before.
          *
@@ -3454,7 +3480,8 @@ export interface paths {
          *     `validated` run, and not by the one who tried it (four eyes, 403). The
          *     files are tried again against what is stored now; a new problem makes
          *     the run `invalid` and nothing is loaded. Then the rows are stored part by
-         *     part, in the order parties, animals, policies, payers, by the modules that own them, with
+         *     part, in the order parties, animals, policies, payers, claim-history,
+         *     limits, deductible-periods, by the modules that own them, with
          *     the one who loads as the one who did it. Each row's mapping from its
          *     externalId is kept with the run. The run becomes `loaded` with the
          *     counts per part, to reconcile against the header. If a row fails, the
@@ -6922,6 +6949,21 @@ export interface components {
              * @description JSON Lines: the header, then ImportPayerRow per line.
              */
             payers?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportClaimHistoryRow per line.
+             */
+            "claim-history"?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportLimitRow per line.
+             */
+            limits?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportDeductiblePeriodRow per line.
+             */
+            "deductible-periods"?: string;
         };
         /** @description A person or organization from the old system, as RegisterPartyRequest without the market, which is the run's. */
         ImportPartyRow: {
@@ -7048,6 +7090,85 @@ export interface components {
                 amount: number;
             }[];
         };
+        /**
+         * @description A claim settled in the old system (ADR 0049): a summary kept as history
+         *     on the animal and the policy. It is no decision of Petvold's and is
+         *     never assessed again.
+         */
+        ImportClaimHistoryRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @description The externalId of the policy in the policies part. The animal is the policy's. */
+            policy: string;
+            /** @description The old system's claim number. */
+            claimNo: string;
+            treatmentFrom: components["schemas"]["Date"];
+            diagnosisCode: string;
+            currency: components["schemas"]["Currency"];
+            /** @description Minor units. */
+            claimed: number;
+            /** @description Minor units, at most claimed; 0 when rejected or withdrawn. */
+            paid: number;
+            /** @enum {string} */
+            outcome: "approved" | "partial" | "rejected" | "withdrawn";
+            decidedOn: components["schemas"]["Date"];
+        };
+        /**
+         * @description What the old system had paid of the vet care annual limit in one policy
+         *     year (ADR 0049). It is the limit's opening balance, counted as consumed
+         *     with what Petvold pays, so the limit is not paid twice.
+         */
+        ImportLimitRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @description The externalId of the policy in the policies part. */
+            policy: string;
+            /** @description The first day of the policy's term. */
+            policyYearStart: components["schemas"]["Date"];
+            currency: components["schemas"]["Currency"];
+            /** @description Paid of the limit, in minor units; at most the annual limit. */
+            amount: number;
+        };
+        /**
+         * @description A deductible period open in the old system (ADR 0049). A claim in it
+         *     pays no new fixed deductible, as with a period Petvold opened.
+         */
+        ImportDeductiblePeriodRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @description The externalId of the policy in the policies part. */
+            policy: string;
+            /** @description The externalId of the claim that opened it */
+            openedBy: string;
+            /** @description A diagnosis group of the product's claims rules, or '*' for the whole policy year. */
+            diagnosisGroup: string;
+            validFrom: components["schemas"]["Date"];
+            /** @description Exclusive. */
+            validTo: components["schemas"]["Date"];
+            /** @description The fixed deductible it opened with */
+            fixed?: number;
+        };
+        /** @description A claim settled in the old system, imported as history (ADR 0049). Not a decision of Petvold's. Never changes. */
+        ClaimHistoryEntry: {
+            id: string;
+            market: components["schemas"]["Market"];
+            policyId: string;
+            animalId: string;
+            /** @description The old system's claim number. */
+            claimNo: string;
+            treatmentFrom: components["schemas"]["Date"];
+            diagnosisCode: string;
+            currency: components["schemas"]["Currency"];
+            claimed: number;
+            paid: number;
+            /** @enum {string} */
+            outcome: "approved" | "partial" | "rejected" | "withdrawn";
+            decidedOn: components["schemas"]["Date"];
+            /** @description The import part and the old system's id. */
+            source: string;
+            importedBy: string;
+            importedAt: components["schemas"]["DateTime"];
+        };
         /** @description Files from the old system, tried and perhaps loaded (ADR 0049). The files are kept with it. */
         ImportRun: {
             id: string;
@@ -7059,7 +7180,7 @@ export interface components {
             status: "invalid" | "validated" | "loaded" | "failed";
             parts: {
                 /** @enum {string} */
-                part: "parties" | "animals" | "policies" | "payers";
+                part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods";
                 /** @description Rows in the file. */
                 rows: number;
                 /** @description Rows not loaded before. */
@@ -7080,7 +7201,7 @@ export interface components {
         };
         ImportProblem: {
             /** @enum {string} */
-            part: "parties" | "animals" | "policies" | "payers";
+            part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods";
             /** @description The line in the file. Line 1 is the header. */
             line: number;
             externalId?: string;
@@ -8928,6 +9049,40 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listClaimHistory: {
+        parameters: {
+            query?: {
+                animalId?: string;
+                policyId?: string;
+                /** @description Items per page, 1-200. Default 50. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The nextCursor from the previous page (ADR 0002). Opaque. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ClaimHistoryEntry"][];
+                        /** @description Give it as cursor for the next page. Omitted on the last page. */
+                        nextCursor?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
         };
     };

@@ -296,6 +296,8 @@ Varje beslut bokförs i en ledger med dubbel bokföring. Förbrukat försäkring
 
 Anropet `GET /v1/policies/{policy}/limits?onDate=` visar årets försäkringsbelopp, vad som förbrukats och vad som återstår.
 
+En policy som har flyttats från ett annat system kan ha en ingående balans för ett försäkringsår: det som det gamla systemet betalat ut. Den räknas som förbrukad tillsammans med bokföringen. De avslutade skadorna därifrån finns som historik i `GET /v1/claim-history`, och en självriskperiod som var öppen där gäller som en period som Petvold öppnat ([Import av bestånd](import.md#förbrukat-belopp)).
+
 ## Beslut och spårbarhet
 
 - **Beslut mot rätt underlag.** Varje bedömning har en kontrollsumma (`inputHash`) över allt som påverkar den. En handläggare skickar med den när hon eller han beslutar. Om underlaget har ändrats sedan dess, till exempel om en annan skada har förbrukat försäkringsbelopp, avvisas beslutet med 409 och en ny bedömning behövs.

@@ -2,7 +2,7 @@
 
 Ett bolag som börjar använda Petvold flyttar sitt bestånd från sitt gamla system med filer, en per del (ADR 0049). Filerna prövas först utan att något sparas. En annan person läser sedan in dem. Varje rad behåller det gamla systemets id, och kopplingen till Petvolds id sparas med körningen.
 
-Steg I1 och I2 är byggda: parter, djur, policyer med sin historik och betalare med öppna fakturor. Skadehistorik, förbrukat försäkringsbelopp och öppna skador kommer i steg I3 och I4.
+Steg I1 till I3 är byggda: parter, djur, policyer med sin historik, betalare med öppna fakturor, avslutade skador, förbrukat försäkringsbelopp och öppna självriskperioder. Öppna skador kommer i steg I4.
 
 ## Filerna
 
@@ -25,6 +25,9 @@ En fil per del i formatet JSON Lines: ett JSON-objekt per rad. Första raden är
 | `animals` | `ImportAnimalRow`: som en registrering av ett djur (`POST /v1/animals`), utan marknad. Ägaren anges med partens `externalId` och dagen djuret blev hens. | `parties` |
 | `policies` | `ImportPolicyRow`: en policy med första dagen och varje term, med ändringar inom termen, undantag och en uppsägning. Se [Policyer](#policyer). | `animals`, `parties` |
 | `payers` | `ImportPayerRow`: ett betalarkonto med vad som är kvar att fakturera av varje policys term och de öppna fakturorna. Se [Betalare](#betalare). | `parties`, `policies` |
+| `claim-history` | `ImportClaimHistoryRow`: en avslutad skada som sammanfattning. Se [Skadehistorik](#skadehistorik). | `policies` |
+| `limits` | `ImportLimitRow`: vad som är utbetalt av försäkringsbeloppet ett försäkringsår. Se [Förbrukat belopp](#förbrukat-belopp). | `policies` |
+| `deductible-periods` | `ImportDeductiblePeriodRow`: en självriskperiod som är öppen. Se [Självriskperioder](#självriskperioder). | `policies`, `claim-history` |
 
 - **`externalId`** är det gamla systemets id, högst 100 tecken, och unikt inom delen.
 - **Marknaden** gäller hela körningen och anges med filerna.
@@ -70,6 +73,57 @@ Ett betalarkonto tas med det som är kvar att fakturera och det som är obetalt:
 - **Påminnelser** går ut för en importerad faktura som för andra. Den har inga rader, så en obetald importerad faktura leder inte till att någon policy sägs upp. Det görs för hand om det behövs.
 - Ingenting bokförs när betalaren läses in. Den ingående verifikationen kommer i steg I4.
 
+## Skadehistorik
+
+En skada som är avslutad i det gamla systemet tas med som en sammanfattning:
+
+```json
+{"part":"claim-history","rows":1}
+{"externalId":"S-42","policy":"F-501","claimNo":"GS-2026-0042","treatmentFrom":"2026-10-01","diagnosisCode":"ORA-OTIT","currency":"SEK","claimed":400000,"paid":150000,"outcome":"partial","decidedOn":"2026-10-10"}
+```
+
+- **Det är historik, inget beslut.** Skadan bedöms aldrig igen, och motorn räknar inte om den.
+- **Djuret är policyns.** Policyn ska ha gällt den dag behandlingen började, och valutan ska vara policyns.
+- **`paid`** är högst `claimed`, och 0 när skadan är avvisad (`rejected`) eller återtagen (`withdrawn`).
+- **Handläggaren ser historiken** med `GET /v1/claim-history?animalId=…` eller `?policyId=…`, med rättigheten `claims:read`. En roll bunden till en klinik ser ingen historik, eftersom kliniken inte skickade skadorna.
+
+```json
+{ "items": [{ "id": "chx_1", "policyId": "pol_7", "animalId": "ani_3", "claimNo": "GS-2026-0042", "treatmentFrom": "2026-10-01", "diagnosisCode": "ORA-OTIT", "currency": "SEK", "claimed": 400000, "paid": 150000, "outcome": "partial", "decidedOn": "2026-10-10", "source": "claim-history S-42", "importedBy": "migrering-b@bolaget.se", "importedAt": "2026-12-21T10:00:00.000Z", "market": "SE" }] }
+```
+
+Utbetalningarna i historiken räknas inte av försäkringsbeloppet. Det gör raderna i `limits`.
+
+## Förbrukat belopp
+
+Det som det gamla systemet har betalat ut av försäkringsbeloppet för veterinärvård ett försäkringsår tas med som en ingående balans:
+
+```json
+{"part":"limits","rows":1}
+{"externalId":"L-1","policy":"F-501","policyYearStart":"2026-01-15","currency":"SEK","amount":1500000}
+```
+
+- **`policyYearStart`** är första dagen i en av policyns termer.
+- **`amount`** räknas som förbrukat tillsammans med det Petvold betalar ut. Om försäkringsbeloppet är 6 000 000 öre och 1 500 000 öre är betalt i det gamla systemet, är 4 500 000 öre kvar för en ny skada samma år.
+- **Ett försäkringsår har en balans.** En andra rad för samma policy och år är ett fel.
+- **Beloppet** får inte vara större än försäkringsbeloppet.
+
+Ett tidigare år behöver bara tas med om en skada från det året kan bedömas i Petvold.
+
+## Självriskperioder
+
+En självriskperiod som är öppen i det gamla systemet tas med, så att kunden inte betalar den fasta självrisken två gånger:
+
+```json
+{"part":"deductible-periods","rows":1}
+{"externalId":"P-1","policy":"F-501","openedBy":"S-42","diagnosisGroup":"ora","validFrom":"2026-10-01","validTo":"2027-02-03","fixed":200000}
+```
+
+- **`openedBy`** är skadan som öppnade perioden, i delen `claim-history` och på samma policy.
+- **`diagnosisGroup`** är en diagnosgrupp i produktens skaderegler, eller `*` för hela försäkringsåret.
+- **`validTo`** räknas inte med. **`fixed`** är den fasta självrisk som perioden öppnades med.
+- **Perioden hör till policyns obrutna skydd** (ADR 0044), som en period som Petvold öppnat. En ny skada i samma grupp inom perioden får ingen ny fast självrisk.
+- Två perioder för samma djur och grupp får inte gälla samma dagar.
+
 ## Pröva
 
 `POST /v1/imports` tar filerna som `multipart/form-data`, med marknaden i fältet `market` och en fil per del i ett fält med delens namn.
@@ -85,6 +139,7 @@ Varje rad prövas mot sitt schema i kontraktet och sedan av modulen som äger de
 - en ägare som inte finns i delen `parties`, och inte heller har lästs in förut
 - termer som inte följer på varandra, val som produktversionen inte har, och ett djur som har en annan policy samma tid, i Petvold eller i filen
 - en betalare som inte är försäkringstagaren, ett betalarkonto som redan finns, och en betalreferens som redan används
+- en skada, ett försäkringsår eller en självriskperiod som policyn inte gällde för, en diagnosgrupp som reglerna saknar, och en balans eller period som redan finns
 - ett huvud som säger ett annat antal rader än filen har
 
 Körningen sparas med filerna och blir `validated` om inget är fel, annars `invalid` med felen per rad:
@@ -112,7 +167,7 @@ Rad 1 är huvudet. Högst 500 fel visas, och `problemCount` säger hur många de
 `POST /v1/imports/{id}/loads` läser in en körning som är `validated`.
 - **Fyra ögon.** Den som prövade filerna kan inte läsa in dem, och får `403`.
 - **Prövas igen.** Filerna prövas mot det som finns i Petvold just då. Ett nytt fel gör körningen `invalid`, och inget läses in.
-- **Delarna läses in i ordning:** parter, djur, policyer och betalare. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
+- **Delarna läses in i ordning:** parter, djur, policyer, betalare, skadehistorik, förbrukat belopp och självriskperioder. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
 - **Kopplingen sparas.** Varje rads koppling från `externalId` till Petvolds id sparas med körningen.
 - **Resultatet** blir `loaded`, med antalet inlästa rader per del (`parts[].loaded`). Det stäms av mot huvudet.
 - **Om en rad inte går att spara** blir körningen `failed`, med raden i `failure`. Raderna före den är inlästa, och en ny körning med samma filer hoppar över dem.

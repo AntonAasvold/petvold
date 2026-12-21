@@ -174,3 +174,59 @@ test('a payer who is not the policyholder, and a policy for an animal with anoth
     ],
   );
 });
+
+const HISTORY = [{ externalId: 'S-42', policy: 'F-501', claimNo: 'GS-2026-0042', treatmentFrom: '2026-10-01', diagnosisCode: 'ORA-OTIT', currency: 'SEK', claimed: 400_000, paid: 150_000, outcome: 'partial', decidedOn: '2026-10-10' }];
+const LIMITS = [{ externalId: 'L-1', policy: 'F-501', policyYearStart: '2026-01-15', currency: 'SEK', amount: 1_500_000 }];
+const PERIODS = [{ externalId: 'P-1', policy: 'F-501', openedBy: 'S-42', diagnosisGroup: 'ora', validFrom: '2026-10-01', validTo: '2027-02-03', fixed: 200_000 }];
+
+test('claims history, the consumed limit and an open deductible period come with the policy', async () => {
+  const { inst, send, upload, load } = await setup();
+  const files = {
+    parties: jsonl('parties', PARTIES),
+    animals: jsonl('animals', ANIMALS),
+    policies: jsonl('policies', POLICIES),
+    'claim-history': jsonl('claim-history', HISTORY),
+    limits: jsonl('limits', LIMITS),
+    'deductible-periods': jsonl('deductible-periods', PERIODS),
+  };
+  const tried = await upload('first', 'SE', files);
+  assert.equal(tried.body.status, 'validated', JSON.stringify(tried.body.problems));
+  const loaded = await load('second', tried.body.id);
+  assert.equal(loaded.body.status, 'loaded', JSON.stringify(loaded.body));
+  assert.deepEqual(loaded.body.parts.map((p: any) => [p.part, p.loaded]), [['parties', 2], ['animals', 1], ['policies', 1], ['claim-history', 1], ['limits', 1], ['deductible-periods', 1]]);
+
+  const policyId = (await inst.deps.imports!.mappings(tried.body.id)).find((m) => m.part === 'policies')!.id;
+  const history = await send('GET', `/v1/claim-history?policyId=${policyId}`, 'handler');
+  assert.equal(history.status, 200, JSON.stringify(history.body));
+  assert.equal(validatorFor('ClaimHistoryEntry')(history.body.items[0]), true, JSON.stringify(validatorFor('ClaimHistoryEntry').errors));
+  assert.deepEqual(history.body.items.map((h: any) => [h.claimNo, h.paid, h.source]), [['GS-2026-0042', 150_000, 'claim-history S-42']]);
+  assert.equal((await send('GET', '/v1/claim-history', 'handler')).status, 422, 'an animal or a policy');
+  const limits = await inst.deps.service.getLimits(policyId, '2026-12-01');
+  assert.deepEqual([limits.consumed, limits.remaining], [1_500_000, limits.annualLimit - 1_500_000]);
+});
+
+test('a second balance for the same year, a period opened by an unknown claim, in an unknown group or outside the policy, are problems', async () => {
+  const { upload } = await setup();
+  const files = {
+    parties: jsonl('parties', PARTIES),
+    animals: jsonl('animals', ANIMALS),
+    policies: jsonl('policies', POLICIES),
+    'claim-history': jsonl('claim-history', HISTORY),
+    limits: jsonl('limits', [...LIMITS, { ...LIMITS[0]!, externalId: 'L-2' }]),
+    'deductible-periods': jsonl('deductible-periods', [
+      { ...PERIODS[0]!, openedBy: 'S-99' },
+      { ...PERIODS[0]!, externalId: 'P-2', diagnosisGroup: 'teeth' },
+      { ...PERIODS[0]!, externalId: 'P-3', diagnosisGroup: '*', validFrom: '2027-03-01', validTo: '2027-04-01' },
+    ]),
+  };
+  const tried = await upload('first', 'SE', files);
+  assert.deepEqual(
+    tried.body.problems.map((p: any) => [p.part, p.externalId, p.message]),
+    [
+      ['limits', 'L-2', 'The policy F-501 has another row for the year from 2026-01-15'],
+      ['deductible-periods', 'P-1', 'The claim S-99 is not in the claim-history part, nor loaded before'],
+      ['deductible-periods', 'P-2', "SE-HUND-PLUS@2026.1 has no diagnosis group 'teeth'"],
+      ['deductible-periods', 'P-3', 'The policy F-501 applies on neither 2027-03-01 nor 2027-03-31'],
+    ],
+  );
+});
