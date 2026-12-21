@@ -52,7 +52,7 @@ Idempotency-Key: 6f1d1c1e-anmalan-1
 | `withdrawn` | Kunden har återkallat anmälan, utan beslut | – |
 | `dismissed` | Avvisat utan beslut, till exempel som dubblett | – |
 
-Om flera stämmer gäller den som står först av `withdrawn` eller `dismissed`, `awaiting-approval`, `awaiting-information`, `review-requested`, `decided` och `awaiting-decision`. Fler lägen kan tillkomma (ADR 0036), så en klient ska visa ett okänt läge i stället för att fallera. Listan filtreras med `status`, `market`, `policyId` och `animalId`. En klinik ser bara sina egna ärenden och kundkanalen bara ärenden på kundens försäkringar.
+Om flera stämmer gäller den som står först av `withdrawn` eller `dismissed`, `awaiting-approval`, `awaiting-information`, `review-requested`, `decided` och `awaiting-decision`. Fler lägen kan tillkomma (ADR 0036), så en klient ska visa ett okänt läge i stället för att fallera. Listan filtreras med `status`, `market`, `policyId`, `animalId` och `claimNo`. `claimNo` hittar också en skada som flyttats från ett annat system på dess gamla nummer ([Import av bestånd](import.md#öppna-skador)). En klinik ser bara sina egna ärenden och kundkanalen bara ärenden på kundens försäkringar.
 
 Varje rad har också `basisCompleteAt`, alltså när underlaget blev komplett (se [Komplettering](#komplettering)). En rad har `informationMissing` när den senaste begäran gick ut utan svar.
 
@@ -216,6 +216,7 @@ Ett ärende har ett id (`clm_…`) och ett skadenummer som människor använder,
 - **Prefixet** är en inställning per marknad (`PETVOLD_CLAIM_NUMBER_PREFIX`, till exempel `SE=S,NO=N`). Utan inställning är prefixet `S`.
 - **En klient med egna nummer**, till exempel ett äldre skadesystem, kan fortsätta skicka dem. Ett nummer som redan används ger `409`. Serien hoppar över nummer som en klient redan har tagit.
 - **En förhandsbedömning** tar inget nummer ur serien.
+- **En skada från ett annat system** behåller sitt gamla nummer om det är ledigt, och har kanalen `import` ([Import av bestånd](import.md#öppna-skador)).
 
 | Anmälan | Marknad | Kom in | Skadenummer |
 | --- | --- | --- | --- |

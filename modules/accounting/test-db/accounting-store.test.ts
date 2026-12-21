@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { PostgresAccountingStore } from '../src/postgres.ts';
+import { AccountingService } from '../src/index.ts';
 import { accountingStoreSuite, addOf } from '../test-suites/accounting-store.ts';
 
 const ownerUrl = process.env.TEST_DATABASE_URL;
@@ -30,4 +31,15 @@ test('a verification never changes, and a line is debit or credit', async () => 
   await assert.rejects(pool.query(`delete from accounting.verification_line`), /permission denied/);
   await assert.rejects(addOf(store, 7, '2026-12-01', { id: 'ver_bad', source: { eventId: 'e_bad', eventType: 'x', objectType: 'invoice', objectId: 'inv_x' }, lines: [{ account: 'bank', debit: 5, credit: 5 }] }), /check/);
   await assert.rejects(pool.query(`delete from accounting.day_close`), /permission denied/);
+});
+
+test("an import's opening entry is stored against the opening balance (ADR 0049)", async () => {
+  await clean();
+  let n = 0;
+  const service = new AccountingService({ store: new PostgresAccountingStore(pool), sources: { invoice: async () => null, creditNote: async () => null }, clock: { now: () => '2026-12-21T10:00:00.000Z' }, ids: { next: (p) => `${p}_open${++n}` } });
+  const v = (await service.bookOpening({ importId: 'imp_1', market: 'SE', currency: 'SEK', onDate: '2026-12-21', receivables: [{ payerAccountId: 'bac_1', amount: 35_000 }] }))!;
+  assert.deepEqual(await service.verification(v.id), v);
+  assert.equal((await service.bookOpening({ importId: 'imp_1', market: 'SE', currency: 'SEK', onDate: '2026-12-21', receivables: [{ payerAccountId: 'bac_1', amount: 35_000 }] }))!.id, v.id);
+  // CI rolls the migrations back after the tests: leave nothing an older schema cannot hold.
+  await clean();
 });

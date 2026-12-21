@@ -110,6 +110,7 @@ paths:
         - { name: market, in: query, schema: { $ref: '#/components/schemas/Market' } }
         - { name: policyId, in: query, schema: { type: string } }
         - { name: animalId, in: query, schema: { type: string } }
+        - { name: claimNo, in: query, schema: { type: string }, description: "The claim number, or an imported claim's number in the old system (ADR 0049)." }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4967,12 +4968,13 @@ paths:
       description: |
         Requires the permission `imports:run` (ADR 0049). One JSON Lines file
         per part, in the form part named by it: `parties`, `animals`,
-        `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`.
-        The first line of a file is its header, `{"part":"parties","rows":2}`;
-        each row after it is one object with the old system's id in
-        `externalId`, as the schemas `ImportPartyRow`, `ImportAnimalRow`,
-        `ImportPolicyRow`, `ImportPayerRow`, `ImportClaimHistoryRow`,
-        `ImportLimitRow` and `ImportDeductiblePeriodRow` describe. A row refers to a row
+        `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`,
+        `claims`. The first line of a file is its header,
+        `{"part":"parties","rows":2}`; each row after it is one object with the
+        old system's id in `externalId`, as the schemas `ImportPartyRow`,
+        `ImportAnimalRow`, `ImportPolicyRow`, `ImportPayerRow`,
+        `ImportClaimHistoryRow`, `ImportLimitRow`, `ImportDeductiblePeriodRow`
+        and `ImportClaimRow` describe. A row refers to a row
         of an earlier part by its externalId, in the same files or loaded
         before.
 
@@ -5058,7 +5060,7 @@ paths:
         files are tried again against what is stored now; a new problem makes
         the run `invalid` and nothing is loaded. Then the rows are stored part by
         part, in the order parties, animals, policies, payers, claim-history,
-        limits, deductible-periods, by the modules that own them, with
+        limits, deductible-periods, claims, by the modules that own them, with
         the one who loads as the one who did it. Each row's mapping from its
         externalId is kept with the run. The run becomes `loaded` with the
         counts per part, to reconcile against the header. If a row fails, the
@@ -7175,7 +7177,7 @@ components:
         animalId: { type: string, minLength: 1 }
         market: { $ref: '#/components/schemas/Market' }
         currency: { $ref: '#/components/schemas/Currency' }
-        channel: { type: string, enum: [clinic_direct, customer], description: 'A claim from a caller bound to a customer always gets customer, whatever is sent (ADR 0048).' }
+        channel: { type: string, enum: [clinic_direct, customer, import], description: 'A claim from a caller bound to a customer always gets customer, whatever is sent (ADR 0048). import: an open claim from the old system (ADR 0049); a client cannot send it.' }
         treatmentFrom: { $ref: '#/components/schemas/Date' }
         treatmentTo: { $ref: '#/components/schemas/Date' }
         diagnosisCode: { type: string, minLength: 1, description: 'The main diagnosis; for a life claim, the cause of death.' }
@@ -7201,6 +7203,9 @@ components:
       description: What the client sends. receivedAt is set by the server.
       allOf:
         - $ref: '#/components/schemas/ClaimFields'
+        - type: object
+          properties:
+            channel: { type: string, enum: [clinic_direct, customer] }
       unevaluatedProperties: false
 
     Claim:
@@ -7236,6 +7241,19 @@ components:
             clinicId:
               type: string
               description: The clinic that submitted the claim, taken from the caller's token. Never set by the client.
+            imported:
+              type: object
+              additionalProperties: false
+              required: [source, claimNo]
+              description: |
+                An open claim from the old system (ADR 0049). claimNo is its number
+                there, which is the claim's number too unless it was taken; GET
+                /v1/claims?claimNo= finds the claim by either. basisCompleteAt is
+                when the basis was complete there, from which the time to pay counts.
+              properties:
+                source: { type: string }
+                claimNo: { type: string }
+                basisCompleteAt: { $ref: '#/components/schemas/DateTime' }
       unevaluatedProperties: false
 
     RuleResult:
@@ -7607,7 +7625,7 @@ components:
       required: [reason, expectedRevision]
       description: The new details. Fields left out keep their value. Policy, animal, market and currency cannot be corrected.
       properties:
-        channel: { type: string, enum: [clinic_direct, customer] }
+        channel: { type: string, enum: [clinic_direct, customer, import], description: 'import only on a claim from the old system, which keeps it (ADR 0049).' }
         treatmentFrom: { $ref: '#/components/schemas/Date' }
         treatmentTo: { $ref: '#/components/schemas/Date' }
         diagnosisCode: { type: string, minLength: 1 }
@@ -7644,7 +7662,7 @@ components:
           type: object
           required: [channel, treatmentFrom, treatmentTo, diagnosisCode, lines]
           properties:
-            channel: { type: string, enum: [clinic_direct, customer] }
+            channel: { type: string, enum: [clinic_direct, customer, import] }
             treatmentFrom: { $ref: '#/components/schemas/Date' }
             treatmentTo: { $ref: '#/components/schemas/Date' }
             diagnosisCode: { type: string }
@@ -9278,7 +9296,7 @@ components:
 
     AccountKind:
       type: string
-      enum: [bank, premium-receivable, premium-income, premium-tax, installment-fees, unmatched-payments, customer-losses, claims-cost, claims-payable, refunds-payable, recoveries-receivable]
+      enum: [bank, premium-receivable, premium-income, premium-tax, installment-fees, unmatched-payments, customer-losses, claims-cost, claims-payable, refunds-payable, recoveries-receivable, opening-balance]
       description: "Petvold's own kinds of account. The chart of accounts maps them to the insurer's account numbers. premium-receivable is per payer account; a negative balance is the payer's credit."
 
     Verification:
@@ -9300,7 +9318,7 @@ components:
           properties:
             eventId: { type: string }
             eventType: { type: string }
-            objectType: { type: string, enum: [invoice, credit-note, payment, payout, refund, claim] }
+            objectType: { type: string, enum: [invoice, credit-note, payment, payout, refund, claim, import] }
             objectId: { type: string }
         lines:
           type: array
@@ -9788,6 +9806,7 @@ components:
         claim-history: { type: string, format: binary, description: 'JSON Lines: the header, then ImportClaimHistoryRow per line.' }
         limits: { type: string, format: binary, description: 'JSON Lines: the header, then ImportLimitRow per line.' }
         deductible-periods: { type: string, format: binary, description: 'JSON Lines: the header, then ImportDeductiblePeriodRow per line.' }
+        claims: { type: string, format: binary, description: 'JSON Lines: the header, then ImportClaimRow per line.' }
 
     ImportPartyRow:
       type: object
@@ -10000,6 +10019,63 @@ components:
         validTo: { $ref: '#/components/schemas/Date', description: Exclusive. }
         fixed: { type: integer, minimum: 0, description: The fixed deductible it opened with, in minor units. }
 
+    ImportClaimRow:
+      type: object
+      additionalProperties: false
+      description: |
+        A claim open in the old system (ADR 0049). It becomes a claim with the
+        channel import, waiting for a decision by a person: it is not assessed
+        when it is loaded, and nothing is sent. Its old number is its number
+        unless that is taken; either finds it. The time to pay counts from when
+        its basis was complete in the old system.
+      required: [externalId, policy, claimNo, currency, treatmentFrom, treatmentTo, diagnosisCode, lines, receivedAt, reserve]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 100, description: The old system's id. }
+        policy: { type: string, minLength: 1, maxLength: 100, description: The externalId of the policy in the policies part. The animal is the policy's. }
+        claimNo: { type: string, minLength: 1, maxLength: 50, description: The old system's claim number. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        treatmentFrom: { $ref: '#/components/schemas/Date' }
+        treatmentTo: { $ref: '#/components/schemas/Date' }
+        diagnosisCode: { type: string, minLength: 1 }
+        lines:
+          type: array
+          description: The invoice lines, as in ClaimLine without the id. None for a life claim.
+          items:
+            type: object
+            additionalProperties: false
+            required: [description, category, amount]
+            properties:
+              description: { type: string, minLength: 1 }
+              category: { type: string, minLength: 1 }
+              diagnosisCode: { type: string }
+              amount: { $ref: '#/components/schemas/NonNegativeMoney' }
+              vat: { $ref: '#/components/schemas/NonNegativeMoney' }
+        kind: { type: string, enum: [life] }
+        life:
+          type: object
+          additionalProperties: false
+          required: [cause, euthanized, vetStatement]
+          properties:
+            cause: { type: string, enum: [illness, accident] }
+            euthanized: { type: boolean }
+            vetStatement: { type: boolean }
+        receivedAt: { $ref: '#/components/schemas/DateTime' }
+        basisCompleteAt: { $ref: '#/components/schemas/DateTime', description: 'When the basis was complete in the old system. Omitted: it was not; ask for what is missing in Petvold.' }
+        reserve: { type: integer, minimum: 0, description: 'The reserve the old system held for it, in minor units. The first decision releases it.' }
+        attachments:
+          type: array
+          description: References into the insurer's archive, as when an attachment is added. Petvold never stores the file.
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, mediaType, size, sha256, url]
+            properties:
+              kind: { type: string, enum: [invoice, medical-record, referral, photo, other] }
+              mediaType: { type: string, pattern: '^[A-Za-z]+/[A-Za-z0-9.+-]+$' }
+              size: { type: integer, minimum: 1 }
+              sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+              url: { type: string, maxLength: 2000 }
+
     ClaimHistoryEntry:
       type: object
       additionalProperties: false
@@ -10041,7 +10117,7 @@ components:
             additionalProperties: false
             required: [part, rows, new, unchanged]
             properties:
-              part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods] }
+              part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods, claims] }
               rows: { type: integer, minimum: 0, description: Rows in the file. }
               new: { type: integer, minimum: 0, description: Rows not loaded before. }
               unchanged: { type: integer, minimum: 0, description: Rows loaded before with the same content, skipped. }
@@ -10062,7 +10138,7 @@ components:
       additionalProperties: false
       required: [part, line, message]
       properties:
-        part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods] }
+        part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods, claims] }
         line: { type: integer, minimum: 1, description: The line in the file. Line 1 is the header. }
         externalId: { type: string }
         message: { type: string }
@@ -11246,7 +11322,7 @@ components:
         animalId: { type: string }
         market: { $ref: '#/components/schemas/Market' }
         currency: { $ref: '#/components/schemas/Currency' }
-        channel: { type: string, enum: [clinic_direct, customer] }
+        channel: { type: string, enum: [clinic_direct, customer, import] }
         clinicId: { type: string }
         treatmentFrom: { $ref: '#/components/schemas/Date' }
         diagnosisCode: { type: string }
@@ -11850,7 +11926,7 @@ components:
         policyId: { type: string }
         amount: { $ref: '#/components/schemas/Money' }
         currency: { $ref: '#/components/schemas/Currency' }
-        channel: { type: string, enum: [clinic_direct, customer] }
+        channel: { type: string, enum: [clinic_direct, customer, import] }
         clinicId: { type: string }
 
     DeviationReasonCode:

@@ -135,3 +135,14 @@ test('unpaid premium offset against a payout settles the payer from the debt to 
   const payable = [ordered, offset, paid].reduce((s, v) => s + (sums(v)['claims-payable'] ?? 0), 0);
   assert.equal(payable, 0, 'the debt to pay out is settled: part by the offset, the rest from the bank');
 });
+
+test('an import\'s opening entry: what the payers owed in the old system, once per run and currency (ADR 0049)', async () => {
+  const { service } = setup();
+  const input = { importId: 'imp_1', market: 'SE', currency: 'SEK', onDate: '2026-12-21', receivables: [{ payerAccountId: 'bac_1', amount: 35_000 }, { payerAccountId: 'bac_2', amount: 12_000 }, { payerAccountId: 'bac_3', amount: 0 }] };
+  const v = (await service.bookOpening(input))!;
+  assert.deepEqual(sums(v), { 'premium-receivable': 47_000, 'opening-balance': -47_000 });
+  assert.deepEqual(v.lines.filter((l) => l.account === 'premium-receivable').map((l) => l.payerAccountId), ['bac_1', 'bac_2']);
+  assert.deepEqual([v.source.objectType, v.source.objectId, v.bookingDate], ['import', 'imp_1', '2026-12-21']);
+  assert.equal((await service.bookOpening(input))!.id, v.id, 'once');
+  assert.equal(await service.bookOpening({ ...input, importId: 'imp_2', receivables: [] }), null, 'nothing owed, nothing booked');
+});

@@ -114,6 +114,12 @@ export interface ClaimsStore {
    * if it clashes with another period of the animal, group and cover.
    */
   importDeductiblePeriod(period: DeductiblePeriod): Promise<void>;
+  /**
+   * Stores an open claim from the old system with its reserve and attachments
+   * in one transaction, without events (ADR 0049). Throws
+   * StoreConflictError('claim_exists') if the id or the number is taken.
+   */
+  importClaim(claim: Claim, journals: LedgerJournal[], attachments: ClaimAttachment[]): Promise<void>;
 
   /** The claim's decisions in ascending sequence. Empty list if there are none. */
   getDecisions(claimId: string): Promise<ClaimDecision[]>;

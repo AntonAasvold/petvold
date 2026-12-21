@@ -145,6 +145,49 @@ function toInformationRequest(r: Record<string, any>): InformationRequest {
   };
 }
 
+/** Stores a claim and its lines. */
+async function insertClaim(db: pg.PoolClient, claim: Claim): Promise<void> {
+  await db.query(
+    `insert into claims.claim (id, claim_no, policy_id, animal_id, market, currency, channel, treatment_from, treatment_to, diagnosis_code,
+                               received_at, clinic_id, kind, life, imported_from, imported_claim_no, basis_complete_from)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+    [
+      claim.id,
+      claim.claimNo,
+      claim.policyId,
+      claim.animalId,
+      claim.market,
+      claim.currency,
+      claim.channel,
+      claim.treatmentFrom,
+      claim.treatmentTo,
+      claim.diagnosisCode,
+      claim.receivedAt,
+      claim.clinicId ?? null,
+      claim.kind ?? null,
+      claim.life ? JSON.stringify(claim.life) : null,
+      claim.imported?.source ?? null,
+      claim.imported?.claimNo ?? null,
+      claim.imported?.basisCompleteAt ?? null,
+    ],
+  );
+  for (const [i, l] of claim.lines.entries()) {
+    await db.query(
+      `insert into claims.claim_line (claim_id, line_id, line_no, description, category, diagnosis_code, amount_minor, vat_minor)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [claim.id, l.id, i + 1, l.description, l.category, l.diagnosisCode ?? null, l.amount, l.vat ?? null],
+    );
+  }
+}
+
+/** A claim's id or number taken becomes claim_exists. */
+function claimConflict(e: PgError, claim: Claim): never {
+  if (e.code === UNIQUE_VIOLATION && (e.constraint === 'claim_pkey' || e.constraint === 'claim_claim_no_key')) {
+    throw new StoreConflictError('claim_exists', `Claim ${claim.id} (${claim.claimNo}) already exists`);
+  }
+  throw e;
+}
+
 /** basisCompleteAt and informationMissing for a claim in a list (ADR 0036). */
 function withBasis(receivedAt: Timestamp, requests: InformationRequest[]): { basisCompleteAt?: Timestamp; informationMissing?: true } {
   const complete = basisCompleteAt(receivedAt, requests);
@@ -188,42 +231,24 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
 
   async saveClaim(claim: Claim, events: ClaimsEvent[], journals: LedgerJournal[] = []): Promise<void> {
     await this.tx(async (db) => {
-      await db.query(
-        `insert into claims.claim (id, claim_no, policy_id, animal_id, market, currency, channel, treatment_from, treatment_to, diagnosis_code,
-                                   received_at, clinic_id, kind, life)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-        [
-          claim.id,
-          claim.claimNo,
-          claim.policyId,
-          claim.animalId,
-          claim.market,
-          claim.currency,
-          claim.channel,
-          claim.treatmentFrom,
-          claim.treatmentTo,
-          claim.diagnosisCode,
-          claim.receivedAt,
-          claim.clinicId ?? null,
-          claim.kind ?? null,
-          claim.life ? JSON.stringify(claim.life) : null,
-        ],
-      );
-      for (const [i, l] of claim.lines.entries()) {
-        await db.query(
-          `insert into claims.claim_line (claim_id, line_id, line_no, description, category, diagnosis_code, amount_minor, vat_minor)
-           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [claim.id, l.id, i + 1, l.description, l.category, l.diagnosisCode ?? null, l.amount, l.vat ?? null],
-        );
-      }
+      await insertClaim(db, claim);
       await insertJournals(db, journals);
       await insertEvents(db, events);
-    }).catch((e: PgError) => {
-      if (e.code === UNIQUE_VIOLATION && (e.constraint === 'claim_pkey' || e.constraint === 'claim_claim_no_key')) {
-        throw new StoreConflictError('claim_exists', `Claim ${claim.id} (${claim.claimNo}) already exists`);
+    }).catch((e: PgError) => claimConflict(e, claim));
+  }
+
+  async importClaim(claim: Claim, journals: LedgerJournal[], attachments: ClaimAttachment[]): Promise<void> {
+    await this.tx(async (db) => {
+      await insertClaim(db, claim);
+      await insertJournals(db, journals);
+      for (const a of attachments) {
+        await db.query(
+          `insert into claims.claim_attachment (id, claim_id, kind, media_type, size_bytes, sha256, url, information_request_id, replaces, added_by, added_at)
+           values ($1, $2, $3, $4, $5, $6, $7, null, null, $8, $9)`,
+          [a.id, a.claimId, a.kind, a.mediaType, a.size, a.sha256, a.url, a.addedBy, a.addedAt],
+        );
       }
-      throw e;
-    });
+    }).catch((e: PgError) => claimConflict(e, claim));
   }
 
   async claimNoTaken(claimNo: string): Promise<boolean> {
@@ -245,7 +270,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
   async getClaim(claimId: string): Promise<Claim | null> {
     const { rows } = await this.pool.query(
       `select id, claim_no, policy_id, animal_id, market, currency, channel, treatment_from, treatment_to, diagnosis_code, received_at,
-              clinic_id, kind, life
+              clinic_id, kind, life, imported_from, imported_claim_no, basis_complete_from
        from claims.claim where id = $1`,
       [claimId],
     );
@@ -273,6 +298,9 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       ...(c.clinic_id !== null ? { clinicId: c.clinic_id } : {}),
       ...(c.kind !== null ? { kind: c.kind } : {}),
       ...(c.life !== null ? { life: c.life } : {}),
+      ...(c.imported_from !== null
+        ? { imported: { source: c.imported_from, claimNo: c.imported_claim_no, ...(c.basis_complete_from !== null ? { basisCompleteAt: new Date(c.basis_complete_from).toISOString() } : {}) } }
+        : {}),
       treatmentFrom: c.treatment_from,
       treatmentTo: c.treatment_to,
       diagnosisCode: c.diagnosis_code,
@@ -531,6 +559,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       `select * from (
          select c.id, c.claim_no, c.policy_id, c.animal_id, c.market, c.currency, coalesce(v.data->>'channel', c.channel) as channel, c.clinic_id,
                 coalesce(v.data->>'treatmentFrom', c.treatment_from::text) as treatment_from, coalesce(v.data->>'diagnosisCode', c.diagnosis_code) as diagnosis_code, c.received_at,
+                coalesce(c.basis_complete_from, c.received_at) as basis_from,
                 d.seq, d.outcome, d.payout_minor, d.decided_at,
                 case
                   when k.kind is not null then k.kind
@@ -549,10 +578,11 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
            and ($2::text is null or c.policy_id = $2)
            and ($3::text is null or c.animal_id = $3)
            and ($4::text is null or c.clinic_id = $4)
+           and ($6::text is null or c.claim_no = $6 or c.imported_claim_no = $6)
        ) q
        where ($5::text is null or q.state = $5)
        order by q.received_at, q.id`,
-      [filter.market ?? null, filter.policyId ?? null, filter.animalId ?? null, filter.clinicId ?? null, filter.state ?? null],
+      [filter.market ?? null, filter.policyId ?? null, filter.animalId ?? null, filter.clinicId ?? null, filter.state ?? null, filter.claimNo ?? null],
     );
     // When the basis was complete comes from the requests, by the same rule as the memory store.
     const requests = new Map<string, InformationRequest[]>();
@@ -574,7 +604,7 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
       receivedAt: new Date(r.received_at).toISOString(),
       state: r.state,
       ...(r.seq === null ? {} : { latestDecision: { seq: r.seq, outcome: r.outcome, payout: Number(r.payout_minor), decidedAt: new Date(r.decided_at).toISOString() } }),
-      ...withBasis(new Date(r.received_at).toISOString(), requests.get(r.id) ?? []),
+      ...withBasis(new Date(r.basis_from).toISOString(), requests.get(r.id) ?? []),
     }));
   }
 

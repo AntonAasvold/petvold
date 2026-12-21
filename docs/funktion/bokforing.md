@@ -27,6 +27,7 @@ Petvold bokför varje händelse som rör pengar som en verifikation med dubbel b
 | `recovery.decided`, kräv tillbaka | Fordringar på återkrav | Skadekostnad |
 | `recovery.decided`, avräkna | Premiefordran (betalaren) | Skadekostnad |
 | `premium.offset` | Ersättningar att betala | Premiefordran (betalaren) |
+| Import av bestånd, en per körning och valuta | Premiefordran (betalaren), de öppna fakturorna från det gamla systemet | Ingående balans |
 
 `invoice.paid`, `invoice.overdue`, `payout.failed`, `recovery.proposed` och ett återkrav som skrivs av flyttar inga pengar och bokförs inte. Vid en avskrivning står skadekostnaden kvar.
 
@@ -47,6 +48,7 @@ Petvold bokför på sina egna slag av konton. [Kontoplanen](#kontoplanen) övers
 | `claims-payable` | Beslutad ersättning som inte betalats ut |
 | `refunds-payable` | Tillgodohavanden som ska betalas tillbaka och inte betalats ut |
 | `recoveries-receivable` | Ersättning som betalats för mycket och ska krävas tillbaka av kunden (ADR 0040, punkt 8) |
+| `opening-balance` | Motkontot till det som en import av bestånd tog med från det gamla systemet (ADR 0049, [Import av bestånd](import.md#bokföringen)) |
 
 - **Varje inbetalning går först till okopplade inbetalningar.** När `billing` kopplat den till en betalare, med referensen eller av en person, flyttas den till premiefordran. Saldot på okopplade inbetalningar är alltså alltid det som ligger i kön.
 - **Tillgodohavanden** är ett negativt saldo på premiefordran per betalare. Bolaget kan flytta dem till skuld i sitt ekonomisystem vid periodens slut.

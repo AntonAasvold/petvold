@@ -5,7 +5,7 @@
  * registration with the one who loads as the one who did it.
  */
 import { AnimalError, type AnimalService, type IdentifierType } from '@petvold/animals';
-import { DomainError, type ClaimsService, type PolicyFacts } from '@petvold/claims-core';
+import { DomainError, type ClaimsService, type ImportClaimInput, type PolicyFacts } from '@petvold/claims-core';
 import { BillingError, type BillingService, type ImportPayerInput } from '@petvold/billing';
 import type { PartHandlers, RefResolver } from '@petvold/imports';
 import { PartyError, type PartyIdentifierType, type PartyService, type RegisterPartyInput } from '@petvold/parties';
@@ -27,6 +27,7 @@ type PayerRow = { externalId: string; party: string; currency: string; plans?: {
 type HistoryRow = { externalId: string; policy: string; claimNo: string; treatmentFrom: string; diagnosisCode: string; currency: string; claimed: number; paid: number; outcome: 'approved' | 'partial' | 'rejected' | 'withdrawn'; decidedOn: string };
 type LimitRow = { externalId: string; policy: string; policyYearStart: string; currency: string; amount: number };
 type PeriodRow = { externalId: string; policy: string; openedBy: string; diagnosisGroup: string; validFrom: string; validTo: string; fixed?: number };
+type ClaimRow = Omit<ImportClaimInput, 'policyId' | 'source'> & { externalId: string; policy: string };
 type TermOf = { termNo: number; productVersion: string; endDate: string } | undefined;
 
 /** The term a day falls in: the one the old system invoices when it has invoiced to that day. */
@@ -47,6 +48,7 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
   /** History rows of this run: the policy they are on, so a period they opened is checked against it. */
   const newHistory = new Map<string, string>();
   const limitKeys = new Set<string>();
+  const claimNumbers = new Set<string>();
   const periodsInFiles: { policy: string; group: string; from: string; to: string }[] = [];
   /** The policy a row of a later part is on: Petvold's id when loaded before, or its facts from the files. */
   const claimPolicy = async (ref: string, refs: RefResolver, market: string): Promise<{ policyId: string; inFiles?: PolicyFacts } | string> => {
@@ -196,6 +198,22 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
         const { policy, openedBy, diagnosisGroup, validFrom, validTo, fixed } = row.data as PeriodRow;
         const input = { policyId: await refs.idOf('policies', policy), openedBy: await refs.idOf('claim-history', openedBy), diagnosisGroup, validFrom, validTo, ...(fixed !== undefined ? { fixed } : {}) };
         return (await d.claims.importPeriod(input)).id;
+      },
+    },
+    claims: {
+      async check(row, refs, market) {
+        const problems = schemaProblems('ImportClaimRow', row.data);
+        if (problems.length) return problems;
+        const { externalId, policy: ref, ...rest } = row.data as ClaimRow;
+        if (claimNumbers.has(rest.claimNo)) return [`The claim number ${rest.claimNo} is on another row of the file`];
+        claimNumbers.add(rest.claimNo);
+        const policy = await claimPolicy(ref, refs, market);
+        if (typeof policy === 'string') return [policy];
+        return d.claims.checkClaimImport({ ...rest, policyId: policy.policyId, source: `claims ${externalId}` }, policy.inFiles);
+      },
+      async load(row, refs, _market, by) {
+        const { externalId, policy, ...rest } = row.data as ClaimRow;
+        return (await d.claims.importClaim({ ...rest, policyId: await refs.idOf('policies', policy), source: `claims ${externalId}` }, by)).id;
       },
     },
     payers: {

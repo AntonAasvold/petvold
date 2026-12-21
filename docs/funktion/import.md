@@ -2,7 +2,7 @@
 
 Ett bolag som börjar använda Petvold flyttar sitt bestånd från sitt gamla system med filer, en per del (ADR 0049). Filerna prövas först utan att något sparas. En annan person läser sedan in dem. Varje rad behåller det gamla systemets id, och kopplingen till Petvolds id sparas med körningen.
 
-Steg I1 till I3 är byggda: parter, djur, policyer med sin historik, betalare med öppna fakturor, avslutade skador, förbrukat försäkringsbelopp och öppna självriskperioder. Öppna skador kommer i steg I4.
+Steg I1 till I4 är byggda: parter, djur, policyer med sin historik, betalare med öppna fakturor, avslutade skador, förbrukat försäkringsbelopp, öppna självriskperioder och öppna skador, med en ingående verifikation i bokföringen. Back office för körningen och exempelfiler kommer i steg I5.
 
 ## Filerna
 
@@ -28,6 +28,7 @@ En fil per del i formatet JSON Lines: ett JSON-objekt per rad. Första raden är
 | `claim-history` | `ImportClaimHistoryRow`: en avslutad skada som sammanfattning. Se [Skadehistorik](#skadehistorik). | `policies` |
 | `limits` | `ImportLimitRow`: vad som är utbetalt av försäkringsbeloppet ett försäkringsår. Se [Förbrukat belopp](#förbrukat-belopp). | `policies` |
 | `deductible-periods` | `ImportDeductiblePeriodRow`: en självriskperiod som är öppen. Se [Självriskperioder](#självriskperioder). | `policies`, `claim-history` |
+| `claims` | `ImportClaimRow`: en skada som inte är avslutad. Se [Öppna skador](#öppna-skador). | `policies` |
 
 - **`externalId`** är det gamla systemets id, högst 100 tecken, och unikt inom delen.
 - **Marknaden** gäller hela körningen och anges med filerna.
@@ -124,6 +125,44 @@ En självriskperiod som är öppen i det gamla systemet tas med, så att kunden 
 - **Perioden hör till policyns obrutna skydd** (ADR 0044), som en period som Petvold öppnat. En ny skada i samma grupp inom perioden får ingen ny fast självrisk.
 - Två perioder för samma djur och grupp får inte gälla samma dagar.
 
+## Öppna skador
+
+En skada som inte är avslutad i det gamla systemet blir en skada i Petvold som väntar på en handläggare:
+
+```json
+{"part":"claims","rows":1}
+{"externalId":"S-77","policy":"F-501","claimNo":"GS-2026-0077","currency":"SEK","treatmentFrom":"2026-11-02","treatmentTo":"2026-11-02","diagnosisCode":"ORA-OTIT","lines":[{"description":"Undersökning","category":"examination","amount":65000},{"description":"Öronspolning","category":"medication","amount":335000}],"receivedAt":"2026-11-03T08:00:00.000Z","basisCompleteAt":"2026-11-10T08:00:00.000Z","reserve":150000,"attachments":[{"kind":"invoice","mediaType":"application/pdf","size":52000,"sha256":"…","url":"urn:gamlaarkivet:S-77-1"}]}
+```
+
+- **Kanalen är `import`.** Skadan bedöms inte när den läses in, och inget skickas. Den hamnar i kön `awaiting-decision`, och det första beslutet tas alltid av en person.
+- **Skadenumret** är det gamla numret om det är ledigt, annars nästa i Petvolds serie. Det gamla numret sparas alltid i `imported.claimNo`, och `GET /v1/claims?claimNo=…` hittar skadan med båda.
+- **Fristen** för ersättning räknas från `basisCompleteAt`, när underlaget blev komplett i det gamla systemet. Om underlaget inte var komplett utelämnas fältet. Handläggaren begär då det som saknas i Petvold, och fram till dess räknas fristen från `receivedAt`.
+- **Reserven** (`reserve`) är den som det gamla systemet hade för skadan. Den bokförs i skadereskontran och släpps av det första beslutet, som för andra skador.
+- **Bilagorna** är referenser till bolagets arkiv, med typ, storlek, sha256 och adress, som när en bilaga läggs till. Petvold sparar aldrig filen.
+- **Djuret och valutan** är policyns. Policyn ska ha gällt den dag behandlingen började.
+
+En importerad skada visas med `imported`:
+
+```json
+{ "id": "clm_9", "claimNo": "GS-2026-0077", "channel": "import", "basisCompleteAt": "2026-11-10T08:00:00.000Z", "imported": { "source": "claims S-77", "claimNo": "GS-2026-0077", "basisCompleteAt": "2026-11-10T08:00:00.000Z" } }
+```
+
+Kanalen går inte att rätta bort, och en skada som anmäls i Petvold kan inte få kanalen `import`.
+
+## Bokföringen
+
+När en körning har lästs in, eller har stoppat efter en del rader, bokförs en ingående verifikation per valuta:
+- **Vad den tar med:** de öppna fakturorna på betalarkontona som körningen läste in, som premiefordran per betalarkonto, mot kontot `opening-balance`.
+- **När en betalning kommer in** på en sådan faktura minskar premiefordran som vanligt.
+- **Bara en gång.** Verifikationen bokförs en gång per körning och valuta, och en körning utan öppna fakturor bokför inget.
+- **Hitta den:** `GET /v1/verifications?objectId=<importens id>`.
+
+| Debet | Kredit |
+| --- | --- |
+| Premiefordran (betalaren), per betalarkonto | Ingående balans (`opening-balance`) |
+
+Reserverna för öppna skador finns i skadereskontran och kommer inte med i verifikationen. Petvolds bokföring bokför inga reserver, inte heller för skador som anmäls i Petvold. Inga premier eller utbetalningar bokförs på nytt.
+
 ## Pröva
 
 `POST /v1/imports` tar filerna som `multipart/form-data`, med marknaden i fältet `market` och en fil per del i ett fält med delens namn.
@@ -140,6 +179,7 @@ Varje rad prövas mot sitt schema i kontraktet och sedan av modulen som äger de
 - termer som inte följer på varandra, val som produktversionen inte har, och ett djur som har en annan policy samma tid, i Petvold eller i filen
 - en betalare som inte är försäkringstagaren, ett betalarkonto som redan finns, och en betalreferens som redan används
 - en skada, ett försäkringsår eller en självriskperiod som policyn inte gällde för, en diagnosgrupp som reglerna saknar, och en balans eller period som redan finns
+- en öppen skada med ett skadenummer som står på två rader, en tid som inte stämmer eller en bilaga utan giltig referens
 - ett huvud som säger ett annat antal rader än filen har
 
 Körningen sparas med filerna och blir `validated` om inget är fel, annars `invalid` med felen per rad:
@@ -167,7 +207,7 @@ Rad 1 är huvudet. Högst 500 fel visas, och `problemCount` säger hur många de
 `POST /v1/imports/{id}/loads` läser in en körning som är `validated`.
 - **Fyra ögon.** Den som prövade filerna kan inte läsa in dem, och får `403`.
 - **Prövas igen.** Filerna prövas mot det som finns i Petvold just då. Ett nytt fel gör körningen `invalid`, och inget läses in.
-- **Delarna läses in i ordning:** parter, djur, policyer, betalare, skadehistorik, förbrukat belopp och självriskperioder. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
+- **Delarna läses in i ordning:** parter, djur, policyer, betalare, skadehistorik, förbrukat belopp, självriskperioder och öppna skador. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
 - **Kopplingen sparas.** Varje rads koppling från `externalId` till Petvolds id sparas med körningen.
 - **Resultatet** blir `loaded`, med antalet inlästa rader per del (`parts[].loaded`). Det stäms av mot huvudet.
 - **Om en rad inte går att spara** blir körningen `failed`, med raden i `failure`. Raderna före den är inlästa, och en ny körning med samma filer hoppar över dem.

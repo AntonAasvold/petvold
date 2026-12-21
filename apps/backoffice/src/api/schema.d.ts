@@ -3422,12 +3422,13 @@ export interface paths {
          * Try import files from the old system and keep them for loading
          * @description Requires the permission `imports:run` (ADR 0049). One JSON Lines file
          *     per part, in the form part named by it: `parties`, `animals`,
-         *     `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`.
-         *     The first line of a file is its header, `{"part":"parties","rows":2}`;
-         *     each row after it is one object with the old system's id in
-         *     `externalId`, as the schemas `ImportPartyRow`, `ImportAnimalRow`,
-         *     `ImportPolicyRow`, `ImportPayerRow`, `ImportClaimHistoryRow`,
-         *     `ImportLimitRow` and `ImportDeductiblePeriodRow` describe. A row refers to a row
+         *     `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`,
+         *     `claims`. The first line of a file is its header,
+         *     `{"part":"parties","rows":2}`; each row after it is one object with the
+         *     old system's id in `externalId`, as the schemas `ImportPartyRow`,
+         *     `ImportAnimalRow`, `ImportPolicyRow`, `ImportPayerRow`,
+         *     `ImportClaimHistoryRow`, `ImportLimitRow`, `ImportDeductiblePeriodRow`
+         *     and `ImportClaimRow` describe. A row refers to a row
          *     of an earlier part by its externalId, in the same files or loaded
          *     before.
          *
@@ -3481,7 +3482,7 @@ export interface paths {
          *     files are tried again against what is stored now; a new problem makes
          *     the run `invalid` and nothing is loaded. Then the rows are stored part by
          *     part, in the order parties, animals, policies, payers, claim-history,
-         *     limits, deductible-periods, by the modules that own them, with
+         *     limits, deductible-periods, claims, by the modules that own them, with
          *     the one who loads as the one who did it. Each row's mapping from its
          *     externalId is kept with the run. The run becomes `loaded` with the
          *     counts per part, to reconcile against the header. If a row fails, the
@@ -4779,10 +4780,10 @@ export interface components {
             market: components["schemas"]["Market"];
             currency: components["schemas"]["Currency"];
             /**
-             * @description A claim from a caller bound to a customer always gets customer, whatever is sent (ADR 0048).
+             * @description A claim from a caller bound to a customer always gets customer, whatever is sent (ADR 0048). import: an open claim from the old system (ADR 0049); a client cannot send it.
              * @enum {string}
              */
-            channel: "clinic_direct" | "customer";
+            channel: "clinic_direct" | "customer" | "import";
             treatmentFrom: components["schemas"]["Date"];
             treatmentTo: components["schemas"]["Date"];
             /** @description The main diagnosis; for a life claim, the cause of death. */
@@ -4805,7 +4806,10 @@ export interface components {
             };
         };
         /** @description What the client sends. receivedAt is set by the server. */
-        ClaimInput: components["schemas"]["ClaimFields"];
+        ClaimInput: components["schemas"]["ClaimFields"] & {
+            /** @enum {string} */
+            channel?: "clinic_direct" | "customer";
+        };
         Claim: components["schemas"]["ClaimFields"] & {
             /** @description 1 as registered, one more for each correction (ADR 0036). Give it as expectedRevision when correcting. */
             revision: number;
@@ -4830,6 +4834,17 @@ export interface components {
             daysSinceBasisComplete?: number;
             /** @description The clinic that submitted the claim, taken from the caller's token. Never set by the client. */
             clinicId?: string;
+            /**
+             * @description An open claim from the old system (ADR 0049). claimNo is its number
+             *     there, which is the claim's number too unless it was taken; GET
+             *     /v1/claims?claimNo= finds the claim by either. basisCompleteAt is
+             *     when the basis was complete there, from which the time to pay counts.
+             */
+            imported?: {
+                source: string;
+                claimNo: string;
+                basisCompleteAt?: components["schemas"]["DateTime"];
+            };
         };
         RuleResult: {
             /** @enum {string} */
@@ -5127,8 +5142,11 @@ export interface components {
         };
         /** @description The new details. Fields left out keep their value. Policy, animal, market and currency cannot be corrected. */
         CorrectClaimRequest: {
-            /** @enum {string} */
-            channel?: "clinic_direct" | "customer";
+            /**
+             * @description import only on a claim from the old system, which keeps it (ADR 0049).
+             * @enum {string}
+             */
+            channel?: "clinic_direct" | "customer" | "import";
             treatmentFrom?: components["schemas"]["Date"];
             treatmentTo?: components["schemas"]["Date"];
             diagnosisCode?: string;
@@ -5153,7 +5171,7 @@ export interface components {
             revision: number;
             data: {
                 /** @enum {string} */
-                channel: "clinic_direct" | "customer";
+                channel: "clinic_direct" | "customer" | "import";
                 treatmentFrom: components["schemas"]["Date"];
                 treatmentTo: components["schemas"]["Date"];
                 diagnosisCode: string;
@@ -6520,7 +6538,7 @@ export interface components {
          * @description Petvold's own kinds of account. The chart of accounts maps them to the insurer's account numbers. premium-receivable is per payer account; a negative balance is the payer's credit.
          * @enum {string}
          */
-        AccountKind: "bank" | "premium-receivable" | "premium-income" | "premium-tax" | "installment-fees" | "unmatched-payments" | "customer-losses" | "claims-cost" | "claims-payable" | "refunds-payable" | "recoveries-receivable";
+        AccountKind: "bank" | "premium-receivable" | "premium-income" | "premium-tax" | "installment-fees" | "unmatched-payments" | "customer-losses" | "claims-cost" | "claims-payable" | "refunds-payable" | "recoveries-receivable" | "opening-balance";
         /** @description A verification in double entry (ADR 0040). Debit and credit balance. Never changes; a correction is a new verification. */
         Verification: {
             id: string;
@@ -6534,7 +6552,7 @@ export interface components {
                 eventId: string;
                 eventType: string;
                 /** @enum {string} */
-                objectType: "invoice" | "credit-note" | "payment" | "payout" | "refund" | "claim";
+                objectType: "invoice" | "credit-note" | "payment" | "payout" | "refund" | "claim" | "import";
                 objectId: string;
             };
             lines: {
@@ -6964,6 +6982,11 @@ export interface components {
              * @description JSON Lines: the header, then ImportDeductiblePeriodRow per line.
              */
             "deductible-periods"?: string;
+            /**
+             * Format: binary
+             * @description JSON Lines: the header, then ImportClaimRow per line.
+             */
+            claims?: string;
         };
         /** @description A person or organization from the old system, as RegisterPartyRequest without the market, which is the run's. */
         ImportPartyRow: {
@@ -7148,6 +7171,55 @@ export interface components {
             /** @description The fixed deductible it opened with */
             fixed?: number;
         };
+        /**
+         * @description A claim open in the old system (ADR 0049). It becomes a claim with the
+         *     channel import, waiting for a decision by a person: it is not assessed
+         *     when it is loaded, and nothing is sent. Its old number is its number
+         *     unless that is taken; either finds it. The time to pay counts from when
+         *     its basis was complete in the old system.
+         */
+        ImportClaimRow: {
+            /** @description The old system's id. */
+            externalId: string;
+            /** @description The externalId of the policy in the policies part. The animal is the policy's. */
+            policy: string;
+            /** @description The old system's claim number. */
+            claimNo: string;
+            currency: components["schemas"]["Currency"];
+            treatmentFrom: components["schemas"]["Date"];
+            treatmentTo: components["schemas"]["Date"];
+            diagnosisCode: string;
+            /** @description The invoice lines, as in ClaimLine without the id. None for a life claim. */
+            lines: {
+                description: string;
+                category: string;
+                diagnosisCode?: string;
+                amount: components["schemas"]["NonNegativeMoney"];
+                vat?: components["schemas"]["NonNegativeMoney"];
+            }[];
+            /** @enum {string} */
+            kind?: "life";
+            life?: {
+                /** @enum {string} */
+                cause: "illness" | "accident";
+                euthanized: boolean;
+                vetStatement: boolean;
+            };
+            receivedAt: components["schemas"]["DateTime"];
+            /** @description When the basis was complete in the old system. Omitted: it was not; ask for what is missing in Petvold. */
+            basisCompleteAt?: components["schemas"]["DateTime"];
+            /** @description The reserve the old system held for it, in minor units. The first decision releases it. */
+            reserve: number;
+            /** @description References into the insurer's archive, as when an attachment is added. Petvold never stores the file. */
+            attachments?: {
+                /** @enum {string} */
+                kind: "invoice" | "medical-record" | "referral" | "photo" | "other";
+                mediaType: string;
+                size: number;
+                sha256: string;
+                url: string;
+            }[];
+        };
         /** @description A claim settled in the old system, imported as history (ADR 0049). Not a decision of Petvold's. Never changes. */
         ClaimHistoryEntry: {
             id: string;
@@ -7180,7 +7252,7 @@ export interface components {
             status: "invalid" | "validated" | "loaded" | "failed";
             parts: {
                 /** @enum {string} */
-                part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods";
+                part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods" | "claims";
                 /** @description Rows in the file. */
                 rows: number;
                 /** @description Rows not loaded before. */
@@ -7201,7 +7273,7 @@ export interface components {
         };
         ImportProblem: {
             /** @enum {string} */
-            part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods";
+            part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods" | "claims";
             /** @description The line in the file. Line 1 is the header. */
             line: number;
             externalId?: string;
@@ -8252,7 +8324,7 @@ export interface components {
             market: components["schemas"]["Market"];
             currency: components["schemas"]["Currency"];
             /** @enum {string} */
-            channel: "clinic_direct" | "customer";
+            channel: "clinic_direct" | "customer" | "import";
             clinicId?: string;
             treatmentFrom: components["schemas"]["Date"];
             diagnosisCode: string;
@@ -8706,7 +8778,7 @@ export interface components {
             amount: components["schemas"]["Money"];
             currency: components["schemas"]["Currency"];
             /** @enum {string} */
-            channel: "clinic_direct" | "customer";
+            channel: "clinic_direct" | "customer" | "import";
             clinicId?: string;
         };
         /**
@@ -8993,6 +9065,8 @@ export interface operations {
                 market?: components["schemas"]["Market"];
                 policyId?: string;
                 animalId?: string;
+                /** @description The claim number, or an imported claim's number in the old system (ADR 0049). */
+                claimNo?: string;
                 /** @description Items per page, 1-200. Default 50. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The nextCursor from the previous page (ADR 0002). Opaque. */

@@ -18,6 +18,7 @@ export const ACCOUNT_KINDS = [
   'claims-cost',
   'claims-payable',
   'recoveries-receivable',
+  'opening-balance',
 ] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 

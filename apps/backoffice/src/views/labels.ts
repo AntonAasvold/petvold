@@ -68,6 +68,7 @@ export function ruleStatusLabel(s: string): string {
 }
 
 export function channelLabel(c: string): string {
+  if (c === 'import') return msg('Imported', { id: 'claims.channel.import' });
   return c === 'clinic_direct' ? msg('Clinic', { id: 'claims.channel.clinic_direct' }) : msg('Customer', { id: 'claims.channel.customer' });
 }
 

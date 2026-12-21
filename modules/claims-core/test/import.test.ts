@@ -1,7 +1,7 @@
 /** Claims history, limits and deductible periods from the old system (ADR 0049, I3). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ClaimsService, type ImportHistoryInput } from '@petvold/claims-core';
+import { ClaimsService, type ImportClaimInput, type ImportHistoryInput } from '@petvold/claims-core';
 import { InMemoryClaimsStore, InMemoryPolicyPort, SequentialIds, StaticRulesPort, fixtures } from '@petvold/claims-store-memory';
 
 const { bellaPolicy, otitisClaim, RULES_SE_DOG, PRODUCT } = fixtures;
@@ -72,4 +72,52 @@ test('an open deductible period from the old system spares the fixed deductible 
   const result = await service.registerClaim(claim);
   assert.equal(result.decision?.assessment.calculation?.deductibleFixed, 0, 'no new fixed deductible within the period');
   assert.equal(store.dump().periods.length, 1, 'the claim opens no period of its own');
+});
+
+const openClaim = (o: Partial<ImportClaimInput> = {}): ImportClaimInput => ({
+  policyId: 'pol_bella',
+  claimNo: 'GS-2026-0077',
+  currency: 'SEK',
+  treatmentFrom: '2026-06-10',
+  treatmentTo: '2026-06-10',
+  diagnosisCode: 'ORA-OTIT',
+  lines: [
+    { description: 'Examination', category: 'examination', amount: 65_000 },
+    { description: 'Ear flush and medication', category: 'medication', amount: 335_000 },
+  ],
+  receivedAt: '2026-06-11T08:00:00.000Z',
+  basisCompleteAt: '2026-06-20T08:00:00.000Z',
+  reserve: 40_000,
+  attachments: [{ kind: 'invoice', mediaType: 'application/pdf', size: 1200, sha256: 'a'.repeat(64), url: 'urn:oldarchive:doc-77' }],
+  source: 'claims S-77',
+  ...o,
+});
+
+test('an open claim from the old system waits for a person, keeps its number and reserve, and tells no one', async () => {
+  const { service, store } = setup();
+  const claim = await service.importClaim(openClaim(), 'migrator@example.test');
+  assert.deepEqual([claim.claimNo, claim.channel, claim.animalId, claim.imported?.claimNo], ['GS-2026-0077', 'import', 'ani_bella', 'GS-2026-0077']);
+  const view = await service.getClaim(claim.id);
+  assert.equal(view.basisCompleteAt, '2026-06-20T08:00:00.000Z', 'the time to pay counts from the old system');
+  assert.deepEqual((await service.listClaims({ claimNo: 'GS-2026-0077' })).map((c) => [c.id, c.state]), [[claim.id, 'awaiting-decision']]);
+  assert.equal((await service.getAttachments(claim.id))[0]?.url, 'urn:oldarchive:doc-77');
+  assert.equal(store.dump().decisions.length, 0, 'not decided');
+  assert.equal(store.dump().outbox.length, 0, 'no events');
+  assert.equal(await store.getBalance(`claim_reserve:SEK:${claim.id}`), -40_000);
+
+  // A taken number gives the next of the series, and the old one still finds it.
+  const second = await service.importClaim(openClaim({ source: 'claims S-78' }), 'migrator@example.test');
+  assert.notEqual(second.claimNo, 'GS-2026-0077');
+  assert.deepEqual((await service.listClaims({ claimNo: 'GS-2026-0077' })).map((c) => c.id).sort(), [claim.id, second.id].sort());
+
+  // The first decision is a person's, and releases the old reserve.
+  await service.decide(claim.id, { action: 'accept', decidedBy: 'handler@example.test' });
+  assert.equal(await store.getBalance(`claim_reserve:SEK:${claim.id}`), 0);
+
+  // A correction keeps the channel: an imported claim stays imported, and no other becomes one.
+  await assert.rejects(service.correctClaim(second.id, { channel: 'customer', reason: 'x', expectedRevision: 1 }, 'h'), /channel import/);
+  const corrected = await service.correctClaim(second.id, { channel: 'import', diagnosisCode: 'ORA-OTIT', treatmentTo: '2026-06-11', reason: 'One more day', expectedRevision: 1 }, 'h');
+  assert.equal(corrected.claim.channel, 'import');
+  assert.match((await service.checkClaimImport(openClaim({ basisCompleteAt: '2026-06-01T00:00:00.000Z' })))[0]!, /basisCompleteAt/);
+  assert.match((await service.checkClaimImport(openClaim({ attachments: [{ ...openClaim().attachments![0]!, url: 'ftp://x' }] })))[0]!, /attachment 1: url/);
 });

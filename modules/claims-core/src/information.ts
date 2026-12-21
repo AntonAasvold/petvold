@@ -48,6 +48,11 @@ export function basisCompleteAt(receivedAt: Timestamp, requests: readonly Inform
   return at;
 }
 
+/** When the basis is counted from: the claim's arrival, or when it was complete in the old system it was imported from (ADR 0049). */
+export function basisStart(claim: { receivedAt: Timestamp; imported?: { basisCompleteAt?: Timestamp } }): Timestamp {
+  return claim.imported?.basisCompleteAt ?? claim.receivedAt;
+}
+
 /** The latest request that was not cancelled expired without an answer: "the information never came in". */
 export function informationMissing(requests: readonly InformationRequest[]): boolean {
   const relevant = requests.filter((r) => r.status !== 'cancelled');
