@@ -1702,7 +1702,6 @@ export function createApp(d: AppDeps) {
     return send(c, p);
   });
 
-  // Accounting (ADR 0040, punkt 9): the verifications and the balances. Scope: the caller's markets.
   // Import of an existing book (ADR 0049): tried, then loaded by someone else.
   // Only for a caller that is not bound (a customer has policyIds too), in the run's market.
   const imports =
@@ -1747,6 +1746,7 @@ export function createApp(d: AppDeps) {
     return idempotent(c, r.body, async () => ({ status: 201, body: await imports.load(run.id, importParts({ parties, animals }), c.get('principal').subject) }));
   });
 
+  // Accounting (ADR 0040, punkt 9): the verifications and the balances. Scope: the caller's markets.
   const accounting =
     d.accounting ??
     new AccountingService({ store: new InMemoryAccountingStore(), sources: { invoice: async () => null, creditNote: async () => null }, clock: d.clock, ids: { next: (prefix) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}` } });
