@@ -17,7 +17,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Import av bestånd I1, PR #248 (ADR 0049): den nya modulen `imports` prövar filer från det gamla systemet och läser in dem med fyra ögon. Parter och djur, med koppling från det gamla id:t. Rollen `imports_service` behövs före migration 0092.
 - Import av bestånd I2, PR #249 (ADR 0049): policyer med första dag, termer, ändringar, undantag och uppsägning, och betalare med plan för resten av termen och öppna fakturor. Inget skickas, faktureras eller bokförs vid inläsningen.
 - Import av bestånd I3, PR #250 (ADR 0049): avslutade skador som historik (`GET /v1/claim-history`), förbrukat belopp som ingående balans som bedömningen räknar med, och öppna självriskperioder. Migration 0094.
-- Import av bestånd I4, PR #NNN (ADR 0049): öppna skador med kanalen `import`, gamla numret, reserv, bilagor och frist från det gamla systemet, och en ingående verifikation för de öppna fakturorna. Migration 0095.
+- Import av bestånd I4, PR #251 (ADR 0049): öppna skador med kanalen `import`, gamla numret, reserv, bilagor och frist från det gamla systemet, och en ingående verifikation för de öppna fakturorna. Migration 0095.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
