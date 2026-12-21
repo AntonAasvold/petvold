@@ -6,9 +6,10 @@
  * installation. No role grants everything.
  *
  * Scope decides which claims a caller may see at all. Every caller is limited
- * to its markets. A role can also bind the caller to its own clinic or to a
- * list of policies; the token must then carry that attribute. A claim outside
- * the scope answers 404, so its existence is not revealed.
+ * to its markets. A role can also bind the caller to its own clinic, to a list
+ * of policies, or to a customer (ADR 0048); the token must then carry that
+ * attribute. A claim outside the scope answers 404, so its existence is not
+ * revealed.
  */
 
 export const PERMISSIONS = [
@@ -154,14 +155,18 @@ export function isOperationPermission(value: unknown): value is Permission | typ
 }
 
 /** What a caller with the role is bound to, beyond its markets. */
-export type Binding = 'clinic' | 'policies';
+export type Binding = 'clinic' | 'policies' | 'customer';
+
+const BINDINGS: readonly Binding[] = ['clinic', 'policies', 'customer'];
 
 export interface RoleDefinition {
   permissions: readonly Permission[];
   /**
    * clinic: the caller sees only claims its own clinic submitted (token attribute clinicId).
    * policies: the caller sees only claims on the listed policies (token attribute policyIds),
-   * e.g. a customer portal acting for a signed-in customer.
+   * customer: the caller acts for one customer (token attribute partyId, ADR 0048). Petvold
+   * finds the customer's policies: the caller reads those the customer holds or has held,
+   * and writes only to those the customer holds now.
    */
   bindsTo?: Binding;
   /**
@@ -248,7 +253,7 @@ export const DEFAULT_ROLES: RoleDefinitions = {
   /** Watches and steers Petvold's runs and the relay (ADR 0037), e.g. the operations team. */
   operations: { permissions: ['jobs:read', 'jobs:operate', 'jobs:configure', 'webhooks:read'] },
   /** The insurer's customer portal or app, acting for a signed-in customer. */
-  'customer-channel': { permissions: ['claims:read', 'claims:request-review', 'catalog:read', 'policies:read', 'policies:quote', 'notices:read', 'documents:read', 'documents:share', 'billing:read', 'payments:checkout'], bindsTo: 'policies' },
+  'customer-channel': { permissions: ['claims:read', 'claims:request-review', 'catalog:read', 'policies:read', 'policies:quote', 'notices:read', 'documents:read', 'documents:share', 'billing:read', 'payments:checkout'], bindsTo: 'customer' },
   /** Follows the premiums: payer accounts, premium plans and later invoices and payments (ADR 0040), e.g. the finance team. */
   'billing-clerk': {
     permissions: ['billing:read', 'billing:write', 'billing:credit', 'payments:read', 'payments:payee-write', 'payments:mandates', 'payments:release', 'payments:agreements', 'payments:import', 'payments:export', 'payments:checkout', 'policies:read', 'parties:read', 'catalog:read'],
@@ -272,7 +277,7 @@ export function assertRoleDefinitions(roles: RoleDefinitions): void {
     for (const p of def.permissions) {
       if (!isPermission(p)) throw new Error(`Role '${role}' has an unknown permission '${String(p)}'`);
     }
-    if (def.bindsTo !== undefined && def.bindsTo !== 'clinic' && def.bindsTo !== 'policies') {
+    if (def.bindsTo !== undefined && !BINDINGS.includes(def.bindsTo)) {
       throw new Error(`Role '${role}' has an unknown binding '${String(def.bindsTo)}'`);
     }
     for (const field of ['decisionLimits', 'approvalLimits', 'creditLimits'] as const) {
@@ -317,14 +322,33 @@ export interface ScopeAttributes {
   markets?: readonly string[] | '*';
   clinicId?: string;
   policyIds?: readonly string[];
+  /** The customer the caller acts for: a party id (ADR 0048). */
+  partyId?: string;
+  /** How strongly the customer signed in: the OIDC claim acr (ADR 0048). */
+  acr?: string;
 }
 
 export interface Scope {
   markets: ReadonlySet<string> | '*';
   /** Set when a role binds the caller to its clinic. */
   clinicId?: string;
-  /** Set when a role binds the caller to its policies. */
+  /**
+   * Set when a role binds the caller to its policies, or to a customer: then the
+   * policies the customer holds or has held.
+   */
   policyIds?: ReadonlySet<string>;
+  /** Set when a role binds the caller to a customer (ADR 0048). */
+  partyId?: string;
+  /** With partyId: the policies the customer holds now, the only ones the caller may change. */
+  writablePolicyIds?: ReadonlySet<string>;
+}
+
+/** A customer's policies, for the customer binding (ADR 0048). */
+export interface CustomerPolicies {
+  /** Every policy the customer holds or has held. */
+  all: readonly string[];
+  /** The policies the customer holds now, or will hold from a day already decided. */
+  current: readonly string[];
 }
 
 /**
@@ -342,7 +366,25 @@ export function scopeOf(roleNames: readonly string[], attrs: ScopeAttributes, ro
     if (!attrs.policyIds) return { error: 'The token lacks the policy ids the role requires' };
     scope = { ...scope, policyIds: new Set(attrs.policyIds) };
   }
+  if (bindings.has('customer')) {
+    if (!attrs.partyId) return { error: 'The token lacks the party id the role requires' };
+    scope = { ...scope, partyId: attrs.partyId };
+  }
   return scope;
+}
+
+/**
+ * The customer scope with the customer's policies (ADR 0048). With a policies
+ * binding too, only policies in both count: the narrowest scope wins. Pure.
+ */
+export function withCustomerPolicies(scope: Scope, policies: CustomerPolicies): Scope {
+  const keep = (ids: readonly string[]) => new Set(ids.filter((id) => !scope.policyIds || scope.policyIds.has(id)));
+  return { ...scope, policyIds: keep(policies.all), writablePolicyIds: keep(policies.current) };
+}
+
+/** Whether the caller may change things on the policy: always, unless bound to a customer who does not hold it now. */
+export function maySeeAndWrite(scope: Scope, market: string, policyId: string): boolean {
+  return coversPolicy(scope, market, policyId) && (!scope.partyId || !!scope.writablePolicyIds?.has(policyId));
 }
 
 /** Whether the scope covers a market and policy, e.g. for a new claim or a limits lookup. */
@@ -361,19 +403,27 @@ export interface RoleSync {
   addedRoles: string[];
   /** Permissions added to roles the installation already had. */
   addedPermissions: { role: string; permissions: Permission[] }[];
+  /**
+   * Default permissions not added, because the installation's role has another
+   * binding than the default (ADR 0048): a permission meant for a customer must
+   * not reach a role bound otherwise. Change the binding first, then sync again.
+   */
+  skippedForBinding: { role: string; binding: Binding | 'none'; defaultBinding: Binding | 'none'; permissions: Permission[] }[];
 }
 
 /**
  * Brings an installation's roles up to date with the defaults in a new Petvold
  * version: adds missing default roles and the default permissions an existing
  * role of the same name lacks. Never removes anything, and keeps bindings and
- * limits as they are. Note: a default permission the installation removed on
+ * limits as they are. A role whose binding differs from the default gets no
+ * new permissions (skippedForBinding). Note: a default permission the installation removed on
  * purpose comes back, so review the result before applying it. Pure.
  */
 export function syncWithDefaults(current: RoleDefinitions, defaults: RoleDefinitions = DEFAULT_ROLES): RoleSync {
   const roles: RoleDefinitions = structuredClone(current);
   const addedRoles: string[] = [];
   const addedPermissions: RoleSync['addedPermissions'] = [];
+  const skippedForBinding: RoleSync['skippedForBinding'] = [];
   for (const [name, def] of Object.entries(defaults)) {
     const have = roles[name];
     if (!have) {
@@ -382,10 +432,14 @@ export function syncWithDefaults(current: RoleDefinitions, defaults: RoleDefinit
       continue;
     }
     const missing = def.permissions.filter((p) => !have.permissions.includes(p));
+    if (missing.length && (have.bindsTo ?? 'none') !== (def.bindsTo ?? 'none')) {
+      skippedForBinding.push({ role: name, binding: have.bindsTo ?? 'none', defaultBinding: def.bindsTo ?? 'none', permissions: missing });
+      continue;
+    }
     if (missing.length) {
       roles[name] = { ...have, permissions: [...have.permissions, ...missing] };
       addedPermissions.push({ role: name, permissions: missing });
     }
   }
-  return { roles, addedRoles, addedPermissions };
+  return { roles, addedRoles, addedPermissions, skippedForBinding };
 }

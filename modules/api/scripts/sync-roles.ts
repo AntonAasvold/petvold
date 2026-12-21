@@ -28,8 +28,11 @@ try {
       ...sync.addedRoles.map((r) => `  + role ${r}: ${DEFAULT_ROLES[r]!.permissions.join(', ')}`),
       ...sync.addedPermissions.map((a) => `  + ${a.role}: ${a.permissions.join(', ')}`),
     ];
+    for (const k of sync.skippedForBinding) {
+      console.log(`  ! ${k.role} is bound to ${k.binding}, the default to ${k.defaultBinding}: not added ${k.permissions.join(', ')}. Change the binding in the role settings first (ADR 0048).`);
+    }
     if (!lines.length) {
-      console.log(`OK – version ${current.version} already has every default role and permission`);
+      console.log(`OK – version ${current.version} already has every default role and permission${sync.skippedForBinding.length ? ' its binding allows' : ''}`);
     } else {
       console.log(`Changes to version ${current.version}:\n${lines.join('\n')}`);
       if (!apply) {

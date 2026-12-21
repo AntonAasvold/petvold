@@ -3185,6 +3185,20 @@ export class PolicyService implements PolicyPort {
     return { channel, ...(reference ? { reference } : {}), acceptedAt: new Date(at).toISOString(), receivedAt: now, ...(documents?.length ? { documents } : {}) };
   }
 
+  /**
+   * The customer's policies, for a caller bound to the customer (ADR 0048): every
+   * policy the party holds or has held, and those it holds now or from a day
+   * already decided. A cancelled version does not count as holding.
+   */
+  async customerPolicies(partyId: string, now: Timestamp): Promise<{ all: string[]; current: string[] }> {
+    const records = await this.findByPolicyholder(partyId);
+    const current = records.filter((p) => {
+      const today = marketDate(p.market, now);
+      return p.versions.some((v) => !v.sysTo && v.status === 'active' && v.policyholderPartyId === partyId && v.validTo > today);
+    });
+    return { all: records.map((p) => p.id), current: current.map((p) => p.id) };
+  }
+
   /** The periods the party held a policy, as known now: for retention, to find the party's claims (ADR 0028). */
   async holderPeriods(partyId: string): Promise<{ policyId: string; from: ISODate; to: ISODate }[]> {
     return (await this.findByPolicyholder(partyId)).flatMap((p) =>

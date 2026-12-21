@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { compose } from '../src/composition.ts';
 import { seedSampleData } from '../src/seed.ts';
 import { createApp, validatorFor, type Principal } from '../src/index.ts';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 async function setup() {
   let now = '2026-11-15T10:00:00.000Z';
@@ -16,11 +17,11 @@ async function setup() {
     docs: { subject: 'document-service', roles: ['document-service'], markets: ['SE'] },
     docsDe: { subject: 'document-service-de', roles: ['document-service'], markets: ['DE'] },
     handler: { subject: 'h@example.test', roles: ['handler'], markets: '*' },
-    portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: [confirmation.policyId!] },
+    portal: { subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: [confirmation.policyId!] },
     clinic: { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
     comms: { subject: 'comms@example.test', roles: ['communications-manager'], markets: ['SE'] },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let n = 0;
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await app.request(path, {

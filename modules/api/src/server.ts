@@ -39,7 +39,7 @@ import { autogiroFromEnv, claimNumberPrefixFromEnv, compose, fakeBankFromEnv, ne
 import { authenticatorFromEnv } from './auth.ts';
 import { demoAuthenticator } from './demo-tokens.ts';
 import { docsPage } from './docs.ts';
-import { corsOriginsFromEnv, createApp } from './index.ts';
+import { corsOriginsFromEnv, createApp, customerWriteAcrFromEnv } from './index.ts';
 
 const log = (line: string) => console.log(line);
 
@@ -100,7 +100,7 @@ inst.relay.start(1_000);
 inst.webhookWorker.start(1_000);
 inst.scheduler.start();
 
-const app = createApp({ ...inst.deps, auth, corsOrigins: corsOriginsFromEnv(process.env) });
+const app = createApp({ ...inst.deps, auth, corsOrigins: corsOriginsFromEnv(process.env), customerWriteAcr: customerWriteAcrFromEnv(process.env) });
 
 /** Liveness and readiness, outside the contract: databases answer, and dead letters in the relay. */
 async function health(): Promise<Response> {

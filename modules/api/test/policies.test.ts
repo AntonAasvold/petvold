@@ -14,6 +14,7 @@ import { DecisioningService, InMemoryRuleSetStore } from '@petvold/decisioning';
 import { PRICE_TERMS, TARIFF } from '@petvold/pricing-core/fixtures';
 import { factCatalog, priceTermsV2From, tariffV2From, type PriceTermsV2Content, type TariffV2Content } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 const tokens: Record<string, Principal> = {
   seller: { subject: 'seller@example.test', roles: ['policy-registrar'], markets: ['SE'] },
@@ -22,7 +23,7 @@ const tokens: Record<string, Principal> = {
   clinic: { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
   job: { subject: 'renewal-job', roles: ['renewal-job'], markets: '*' },
   underwriter: { subject: 'uw@example.test', roles: ['underwriter'], markets: ['SE'] },
-  portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_x'] },
+  portal: { subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: ['pol_x'] },
   catalog: { subject: 'catalog@example.test', roles: ['catalog-manager'], markets: '*' },
 };
 
@@ -119,7 +120,7 @@ async function setup() {
     ids,
   });
   const service = new ClaimsService({ policies: new InMemoryPolicyPort([]), rules: new StaticRulesPort({}, fixtures.RULES_SE_DOG), store: new InMemoryClaimsStore(), clock, ids: new SequentialIds() });
-  const app = createApp({ service, clock, decisioning, products, animals, parties, policies, idempotency: new InMemoryIdempotencyStore(), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ roles: POLICY_CHANNEL_ROLES, service, clock, decisioning, products, animals, parties, policies, idempotency: new InMemoryIdempotencyStore(), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await app.request(path, {
       method,

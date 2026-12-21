@@ -55,6 +55,7 @@ import {
   SIGNED_IN,
   permissionsOf,
   scopeOf,
+  withCustomerPolicies,
   type Permission,
   type RoleDefinitions,
   type Scope,
@@ -72,7 +73,13 @@ import { localizeDeep, localizeExplanation, pickLocale, renderRule, type Locale 
  * policyIds) limit which claims the caller may see (ADR 0016).
  */
 export interface Principal extends ScopeAttributes {
+  /**
+   * Who acts: the token's subject, or customer:<partyId> for a caller bound to
+   * a customer (ADR 0048). Stored as the one who did what was done.
+   */
   subject: string;
+  /** For a caller bound to a customer: the token's own subject, the portal or app the customer used. */
+  via?: string;
   /** Role names from the token. Mapped to permissions with the installation's `roles`. */
   roles: string[];
 }
@@ -158,6 +165,11 @@ export interface AppDeps {
    * ['https://portal.example.test']. Exact origins only; omitted or empty: none.
    */
   corsOrigins?: readonly string[];
+  /**
+   * The acr values a caller bound to a customer must have signed in with to
+   * change anything (ADR 0048), e.g. BankID's. Omitted or empty: no check.
+   */
+  customerWriteAcr?: readonly string[];
 }
 
 /**
@@ -165,6 +177,14 @@ export interface AppDeps {
  * an origin (scheme, host and optional port) and never '*': the API is called
  * with a bearer token, so every browser application is named.
  */
+/**
+ * The acr values a customer must have signed in with to write (ADR 0048), from
+ * PETVOLD_CUSTOMER_WRITE_ACR (comma-separated). Omitted or empty: no check.
+ */
+export function customerWriteAcrFromEnv(env: Record<string, string | undefined>): string[] {
+  return (env.PETVOLD_CUSTOMER_WRITE_ACR ?? '').split(',').map((v) => v.trim()).filter(Boolean);
+}
+
 export function corsOriginsFromEnv(env: Record<string, string | undefined>, fallback: readonly string[] = []): string[] {
   const raw = env.PETVOLD_CORS_ORIGINS;
   if (raw === undefined) return [...fallback];
@@ -185,6 +205,9 @@ export function corsOriginsFromEnv(env: Record<string, string | undefined>, fall
 type Env = { Variables: { principal: Principal; scope: Scope; roles: RoleDefinitions } };
 
 const PROBLEM = 'application/problem+json';
+
+/** The problem type when a customer must sign in more strongly to write (ADR 0048). */
+export const STEP_UP = 'https://errors.petvold.dev/step-up';
 
 function problem(c: Context, status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500, title: string, detail?: string, errors?: FieldError[]) {
   return c.body(
@@ -305,8 +328,22 @@ export function createApp(d: AppDeps) {
       if (!allowed) {
         return problem(c, 403, 'Not permitted', isPermission(permission) ? `Requires the permission ${permission}` : undefined);
       }
-      const scope = scopeOf(principal.roles, principal, roles);
+      let scope = scopeOf(principal.roles, principal, roles);
       if ('error' in scope) return problem(c, 403, 'Not permitted', scope.error);
+      if (scope.partyId) {
+        // Bound to a customer (ADR 0048): Petvold finds the customer's policies,
+        // and the customer, not the portal, is the one who acts.
+        scope = withCustomerPolicies(scope, await policies.customerPolicies(scope.partyId, d.clock.now()));
+        c.set('principal', { ...principal, subject: `customer:${scope.partyId}`, via: principal.subject });
+        const write = c.req.method !== 'GET' && c.req.method !== 'HEAD';
+        if (write && d.customerWriteAcr?.length && !(principal.acr && d.customerWriteAcr.includes(principal.acr))) {
+          return c.body(
+            JSON.stringify({ type: STEP_UP, title: 'Stronger sign-in required', status: 403, detail: 'Sign in again with a stronger method to change anything' }),
+            403,
+            { 'content-type': PROBLEM },
+          );
+        }
+      }
       c.set('scope', scope);
     }
     await next();
@@ -2173,7 +2210,9 @@ export function createApp(d: AppDeps) {
         markets: scope.markets === '*' ? '*' : [...scope.markets].sort(),
         ...(scope.clinicId ? { clinicId: scope.clinicId } : {}),
         ...(scope.policyIds ? { policyIds: [...scope.policyIds].sort() } : {}),
+        ...(scope.partyId ? { partyId: scope.partyId, writablePolicyIds: [...(scope.writablePolicyIds ?? [])].sort() } : {}),
       },
+      ...(p.via ? { via: p.via } : {}),
       ...(permissions.has('claims:decide') ? { decisionLimits: amountLimitsOf(p.roles, roles, 'decide') } : {}),
       ...(permissions.has('claims:approve') ? { approvalLimits: amountLimitsOf(p.roles, roles, 'approve') } : {}),
       ...(permissions.has('billing:credit') ? { creditLimits: amountLimitsOf(p.roles, roles, 'credit') } : {}),

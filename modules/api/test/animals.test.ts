@@ -5,6 +5,7 @@ import { ClaimsService } from '@petvold/claims-core';
 import { FixedClock, InMemoryClaimsStore, InMemoryPolicyPort, SequentialIds, StaticRulesPort, fixtures } from '@petvold/claims-store-memory';
 import { createApp, InMemoryIdempotencyStore, validatorFor, type Principal } from '@petvold/api';
 import { InMemoryPartyStore, PartyService } from '@petvold/parties';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 /** Owners as parties (ADR 0026): Anna and Bo in Sweden, Dag in Germany. */
 async function partiesWithOwners(clock: { now(): string }) {
@@ -23,7 +24,7 @@ const tokens: Record<string, Principal> = {
   catalog: { subject: 'catalog@example.test', roles: ['catalog-manager'] },
   clinic: { subject: 'klinik-001', roles: ['clinic'], markets: ['SE'], clinicId: 'clinic_001' },
   clinicDe: { subject: 'klinik-de', roles: ['clinic'], markets: ['DE'], clinicId: 'clinic_de' },
-  boundRegistrar: { subject: 'portal', roles: ['animal-registrar', 'customer-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
+  boundRegistrar: { subject: 'portal', roles: ['animal-registrar', 'policy-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
 };
 
 async function setup() {
@@ -36,6 +37,7 @@ async function setup() {
     ids: new SequentialIds(),
   });
   const app = createApp({
+    roles: POLICY_CHANNEL_ROLES,
     service,
     clock,
     parties: await partiesWithOwners(clock),

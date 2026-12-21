@@ -94,7 +94,7 @@ Händelserna är tunna (ADR 0033): id:n, belopp, datum och koder, men inga namn 
 | --- | --- |
 | `dev-integration` | Prenumerationen och listan över leveranser |
 | `dev-all` | Läsa policyer, skador, parter, meddelanden, fakturor, inbetalningar och utbetalningar. `dev-all` har rollerna `billing-clerk`, `billing-manager` och `accountant`. |
-| `dev-customer` | Kundens handlingar, om ett scenario behöver det |
+| `dev-customer` | Kundens handlingar, om ett scenario behöver det. Bunden till kunden `pty_owner001` (ADR 0048). |
 
 ## Händelserna
 

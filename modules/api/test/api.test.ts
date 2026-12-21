@@ -30,6 +30,7 @@ import { PRICE_TERMS, PRICE_TERMS_V2, TARIFF, TARIFF_V2 } from '@petvold/pricing
 import { tariffV2From } from '@petvold/pricing-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { docsPage, SCALAR_VERSION } from '../src/docs.ts';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 const { bellaPolicy, cruciateClaim, otitisClaim, eurPolicy, eurClaim, RULES_SE_DOG, RULES_EUR_EXAMPLE, PRODUCT, PRODUCT_EUR } = fixtures;
 
@@ -63,7 +64,7 @@ function setup(opts: { roles?: RoleDefinitions; corsOrigins?: string[]; life?: b
     system: { subject: 'batch', roles: ['system'], markets: '*' },
     job: { subject: 'reassessment-job', roles: ['reassessment-job'], markets: '*' },
     team: { subject: 'team@example.test', roles: ['claims-team'], markets: '*' },
-    customer: { subject: 'customer-portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
+    customer: { subject: 'customer-portal', roles: ['policy-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
     approver: { subject: 'attestant@example.test', roles: ['approver'], markets: ['SE', 'DE'] },
     admin: { subject: 'admin@example.test', roles: ['admin'] },
     admin2: { subject: 'admin-b@example.test', roles: ['admin'] },
@@ -73,7 +74,7 @@ function setup(opts: { roles?: RoleDefinitions; corsOrigins?: string[]; life?: b
   const app = createApp({
     service,
     clock,
-    ...(opts.roles ? { roles: opts.roles } : {}),
+    roles: opts.roles ?? POLICY_CHANNEL_ROLES,
     ...(opts.corsOrigins ? { corsOrigins: opts.corsOrigins } : {}),
     idempotency: new InMemoryIdempotencyStore(),
     auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) },
@@ -294,7 +295,7 @@ test('the customer channel sees only claims on the customer\'s policies, and lim
   const { call, as } = setup();
   await call('POST', '/v1/claims', { token: 'clinic', key: 'key-00000441', body: input(otitisClaim()) }); // pol_bella
   assert.equal((await call('GET', '/v1/claims/clm_021877', { token: 'customer' })).status, 200);
-  const other = as({ subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_other'] });
+  const other = as({ subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: ['pol_other'] });
   assert.equal((await other.call('GET', '/v1/claims/clm_021877')).status, 404);
   assert.equal((await other.call('POST', '/v1/claims/clm_021877/decisions/1/review-requests', { key: 'key-00000442', body: {} })).status, 404);
   assert.equal((await other.call('GET', '/v1/claims/clm_021877/decisions/1/explanation')).status, 404);

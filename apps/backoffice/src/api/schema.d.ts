@@ -5115,14 +5115,20 @@ export interface components {
         };
         RoleDefinition: {
             permissions: string[];
-            /** @enum {string} */
-            bindsTo?: "clinic" | "policies";
+            /**
+             * @description clinic: the token's clinicId. policies: the token's policyIds. customer: the token's partyId, and Petvold finds the customer's policies (ADR 0048).
+             * @enum {string}
+             */
+            bindsTo?: "clinic" | "policies" | "customer";
             decisionLimits?: components["schemas"]["AmountLimits"];
             approvalLimits?: components["schemas"]["AmountLimits"];
             creditLimits?: components["schemas"]["AmountLimits"];
         };
         Me: {
+            /** @description Who acts: the token's subject, or `customer:<partyId>` for a caller bound to a customer (ADR 0048). */
             subject: string;
+            /** @description For a caller bound to a customer */
+            via?: string;
             /** @description The caller's roles that the installation knows. */
             roles: string[];
             unknownRoles?: string[];
@@ -5133,8 +5139,12 @@ export interface components {
                 markets: "*" | components["schemas"]["Market"][];
                 /** @description Set when a role binds the caller to its clinic. */
                 clinicId?: string;
-                /** @description Set when a role binds the caller to its policies. */
+                /** @description Set when a role binds the caller to its policies, or to a customer: then every policy the customer holds or has held. */
                 policyIds?: string[];
+                /** @description Set when a role binds the caller to a customer (ADR 0048). */
+                partyId?: string;
+                /** @description With partyId: the policies the customer holds now, the only ones the caller may change. */
+                writablePolicyIds?: string[];
             };
             /**
              * @description Only with `claims:decide`. The highest payout per currency the caller

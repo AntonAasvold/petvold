@@ -27,7 +27,8 @@ En roll som inte finns i inställningarna ger inga rättigheter. Det finns ingen
 ```
 
 - **`roles`** är de roller i token som installationen känner till. Okända roller står i `unknownRoles` och ger inget.
-- **`scope`** visar marknaderna och, för bundna roller, kliniken (`clinicId`) eller försäkringarna (`policyIds`).
+- **`scope`** visar marknaderna och, för bundna roller, kliniken (`clinicId`) eller försäkringarna (`policyIds`). För en roll bunden till en kund visar det också kunden (`partyId`) och de försäkringar kunden har nu (`writablePolicyIds`).
+- **`subject`** är `customer:<partyId>` för en roll bunden till en kund, och `via` är tokenens eget subjekt, alltså kundportalen.
 - **`decisionLimits`, `approvalLimits` och `creditLimits`** finns bara med `claims:decide`, `claims:approve` respektive `billing:credit`. `null` betyder ingen gräns, och en valuta som saknas har gränsen 0.
 - Svaret följer rollinställningen som gäller, så en ändring syns vid nästa anrop.
 
@@ -122,7 +123,7 @@ Petvold levereras med de här rollerna som utgångspunkt:
 | `billing-clerk` | `billing:read`, `billing:write`, `billing:credit`, `payments:read`, `payments:payee-write`, `payments:mandates`, `payments:release`, `payments:agreements`, `payments:import`, `payments:export`, `payments:checkout`, `policies:read`, `parties:read`, `catalog:read` | – | Följer premierna, till exempel ekonomiavdelningen (ADR 0040). Krediterar och skriver av ensam upp till 1 000 kr eller 100 EUR (`creditLimits`). |
 | `accountant` | `accounting:read`, `accounting:configure`, `billing:read`, `payments:read` | – | Följer bokföringen som Petvold lämnar till bolagets ekonomisystem, till exempel redovisningen (ADR 0040) |
 | `billing-manager` | `billing:read`, `billing:credit`, `payments:read`, `policies:read`, `parties:read` | – | Attesterar större kreditnotor och avskrivningar, till exempel ekonomichefen. Upp till 50 000 kr eller 5 000 EUR. |
-| `customer-channel` | `claims:read`, `claims:request-review`, `catalog:read`, `policies:read`, `policies:quote`, `notices:read`, `documents:read`, `documents:share`, `billing:read`, `payments:checkout` | försäkringar | Försäkringsbolagets kundportal eller app, som loggar in kunden själv och anropar Petvold för kundens räkning |
+| `customer-channel` | `claims:read`, `claims:request-review`, `catalog:read`, `policies:read`, `policies:quote`, `notices:read`, `documents:read`, `documents:share`, `billing:read`, `payments:checkout` | kund | Försäkringsbolagets kundportal eller app, som loggar in kunden själv och anropar Petvold för kundens räkning |
 
 ## Omfång
 
@@ -132,14 +133,29 @@ Rättigheten säger *vad* anroparen får göra. Omfånget säger *vilka data* de
 | --- | --- | --- |
 | `markets` | Marknaderna anroparen arbetar i, till exempel `["SE"]`, eller `"*"` för alla marknader i installationen | Alla. Utan `markets` ser anroparen ingenting. |
 | `clinicId` | Klinikens id | Roller bundna till klinik |
-| `policyIds` | Försäkringarna anroparen får se, till exempel den inloggade kundens | Roller bundna till försäkringar |
+| `policyIds` | Försäkringarna anroparen får se | Roller bundna till försäkringar |
+| `partyId` | Kunden som anroparen agerar för, som id på en part (ADR 0048) | Roller bundna till en kund |
+| `acr` | Hur starkt kunden loggade in, enligt OpenID Connect | Att skriva, om installationen kräver en nivå |
 
 Reglerna:
 - **Marknad.** Alla ser bara data i sina marknader.
 - **Klinik.** En roll bunden till klinik ser bara skador som kliniken själv har skickat in, och inga policyer, ansökningar eller meddelanden. När en klinik anmäler en skada sparas klinikens id från tokenen på ärendet. Det går inte att ange id:t i anropet.
-- **Försäkringar.** En roll bunden till försäkringar ser bara skador, policyer och meddelanden på de försäkringar som står i tokenen, och inga ansökningar. Kundportalen slår upp kundens försäkringar och lägger dem i tokenen.
+- **Försäkringar.** En roll bunden till försäkringar ser bara skador, policyer och meddelanden på de försäkringar som står i tokenen, och inga ansökningar.
+- **Kund (ADR 0048).** En roll bunden till en kund får kundens part i tokenen. Petvold slår själv upp de försäkringar där kunden är eller har varit försäkringstagare, vid varje anrop, så att en ny policy syns direkt. Anroparen ser dem som en roll bunden till försäkringar. Ändra får den bara det som hör till försäkringar som kunden har nu. Det som anroparen gör sparas med kunden som den som gjorde det (`customer:<partyId>`).
 - **Den snävaste bindningen gäller.** Har anroparen flera roller och någon av dem är bunden, gäller bindningen.
 - **Saknat attribut stoppas.** Kräver rollen ett attribut som tokenen saknar, svarar Petvold `403`. Anroparen får aldrig ett bredare omfång för att något fattas.
+
+### Starkare inloggning för att skriva
+
+En installation kan kräva en viss inloggningsnivå av en kund för att ändra något, med `PETVOLD_CUSTOMER_WRITE_ACR` (till exempel nivån för BankID hos bolagets identitetstjänst). Ett anrop som skriver med en lägre nivå får `403` med typen `https://errors.petvold.dev/step-up`, så att portalen kan be kunden logga in igen. Läsningar påverkas inte. Utan inställningen görs ingen kontroll.
+
+```json
+{ "type": "https://errors.petvold.dev/step-up", "title": "Stronger sign-in required", "status": 403, "detail": "Sign in again with a stronger method to change anything" }
+```
+
+### Byta bindning i en installation
+
+Standardrollen `customer-channel` är bunden till en kund från ADR 0048. En installation som redan har rollen behåller sin bindning, och `npm run roles:sync` lägger inte till nya rättigheter i en roll vars bindning skiljer sig från standardrollens. Byt bindning i rollinställningen och se till att identitetstjänsten lägger kundens part-id i tokenen (`petvold_party_id`), och kör sedan `roles:sync` igen.
 
 Hur Petvold svarar utanför omfånget:
 
@@ -260,4 +276,4 @@ Dev-servern har de här tokens:
 | `dev-renewal-job` | förnyelsekörning | alla |
 | `dev-clinic` | klinik | SE, klinik `clinic_001` |
 | `dev-job` | omprövningsjobb | alla marknader |
-| `dev-customer` | kundkanal | SE, försäkringen `pol_bella` |
+| `dev-customer` | kundkanal | SE, kunden `pty_owner001` som har `pol_bella`, inloggad med `acr` `bankid` |

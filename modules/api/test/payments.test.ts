@@ -5,6 +5,7 @@ import { signNotification, FAKE_NOTIFICATION_SCHEMA } from '@petvold/payments';
 import { compose } from '../src/composition.ts';
 import { createApp, validatorFor, type Principal } from '../src/index.ts';
 import { eventValidator } from '../src/events-contract.ts';
+import { POLICY_CHANNEL_ROLES, withPolicyChannel } from './support/policy-channel.ts';
 
 const SECRET = `whsec_${Buffer.alloc(32, 'api-test-fake-bank').toString('base64')}`;
 const NOW = '2026-12-01T10:00:00.000Z';
@@ -22,10 +23,10 @@ async function setup() {
   const tokens: Record<string, Principal> = {
     clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] },
     clerkDe: { subject: 'finance-de@example.test', roles: ['billing-clerk'], markets: ['DE'] },
-    portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_x'] },
+    portal: { subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: ['pol_x'] },
     integration: { subject: 'integration@example.test', roles: ['integration-admin'], markets: '*' },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   const call = async (path: string, token: string) => {
     const res = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
     return { status: res.status, body: (await res.json()) as any };
@@ -154,9 +155,9 @@ test('a decided claim is paid out to the policyholder once the payee has details
     clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] },
     clerk2: { subject: 'finance-2@example.test', roles: ['billing-clerk'], markets: ['SE'] },
     integration: { subject: 'integration@example.test', roles: ['integration-admin'], markets: '*' },
-    portal: { subject: 'portal', roles: ['customer-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
+    portal: { subject: 'portal', roles: ['policy-channel'], markets: ['SE'], policyIds: ['pol_bella'] },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let k = 0;
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await app.request(path, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json', 'idempotency-key': `key-payout-${String(++k).padStart(4, '0')}` }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -207,7 +208,7 @@ test('direct settlement: a clinic with an agreement is paid the claims it report
     clerk: { subject: 'finance@example.test', roles: ['billing-clerk'], markets: ['SE'] },
     handler: { subject: 'h@example.test', roles: ['handler'], markets: ['SE'] },
   };
-  const app = createApp({ ...inst.deps, auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
+  const app = createApp({ ...withPolicyChannel(inst.deps), auth: { authenticate: async (t) => (t ? (tokens[t] ?? null) : null) } });
   let k = 0;
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await app.request(path, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json', 'idempotency-key': `key-clinic-${String(++k).padStart(4, '0')}` }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
