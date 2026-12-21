@@ -70,6 +70,8 @@ tags:
     description: Payer accounts and premium plans, made from the policies' events (ADR 0040).
   - name: accounting
     description: "Verifications in double entry for every event that moves money, for the insurer's accounts (ADR 0040)."
+  - name: imports
+    description: "The insurer's existing book from its old system, tried first and loaded by someone else (ADR 0049)."
   - name: payments
     description: Payments into the insurer's account, reported by the payment services' adapters (ADR 0017, 0040).
   - name: webhooks
@@ -4924,6 +4926,128 @@ paths:
             application/xml:
               schema: { type: string }
 
+  /v1/imports:
+    post:
+      tags: [imports]
+      operationId: tryImport
+      x-permission: imports:run
+      summary: Try import files from the old system and keep them for loading
+      description: |
+        Requires the permission `imports:run` (ADR 0049). One JSON Lines file
+        per part, in the form part named by it: `parties`, `animals`. The first
+        line of a file is its header, `{"part":"parties","rows":2}`; each row
+        after it is one object with the old system's id in `externalId`, as
+        `ImportPartyRow` and `ImportAnimalRow` describe. A row refers to a row
+        of an earlier part by its externalId, in the same files or loaded
+        before.
+
+        Every row is checked as the module that owns it would check it, and
+        nothing is stored there. The run is kept with its files: `validated`
+        when nothing is wrong, else `invalid` with the problems per line. A row
+        loaded before with the same content is counted as unchanged and skipped;
+        with other content it is a problem. A caller bound to a clinic, to
+        policies or to a customer cannot import.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/ImportUpload' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '201':
+          description: Tried and kept, validated or invalid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportRun' }
+    get:
+      tags: [imports]
+      operationId: listImports
+      x-permission: imports:read
+      summary: The import runs, newest first
+      description: Requires the permission `imports:read`. Only runs in the caller's markets.
+      parameters:
+        - { name: market, in: query, schema: { $ref: '#/components/schemas/Market' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '200':
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ImportRun' }
+                  nextCursor: { type: string, description: 'Give it as cursor for the next page. Omitted on the last page.' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /v1/imports/{importId}:
+    get:
+      tags: [imports]
+      operationId: getImport
+      x-permission: imports:read
+      summary: An import run with its counts and problems
+      description: Requires the permission `imports:read`.
+      parameters:
+        - { name: importId, in: path, required: true, schema: { type: string, pattern: '^imp_[A-Za-z0-9]+$' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: The run
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportRun' }
+
+  /v1/imports/{importId}/loads:
+    post:
+      tags: [imports]
+      operationId: loadImport
+      x-permission: imports:run
+      summary: Load a tried run into the modules
+      description: |
+        Requires the permission `imports:run` (ADR 0049, punkt 4). Only a
+        `validated` run, and not by the one who tried it (four eyes, 403). The
+        files are tried again against what is stored now; a new problem makes
+        the run `invalid` and nothing is loaded. Then the rows are stored part by
+        part, in the order parties, animals, by the modules that own them, with
+        the one who loads as the one who did it. Each row's mapping from its
+        externalId is kept with the run. The run becomes `loaded` with the
+        counts per part, to reconcile against the header. If a row fails, the
+        run becomes `failed` with the row; the rows before it stay loaded, and
+        a new run of the same files skips them.
+      parameters:
+        - { name: importId, in: path, required: true, schema: { type: string, pattern: '^imp_[A-Za-z0-9]+$' } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Empty' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '201':
+          description: Loaded, failed part way, or invalid after trying again
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportRun' }
+
   /v1/payment-files:
     post:
       tags: [payments]
@@ -9615,6 +9739,105 @@ components:
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
         erased: { type: boolean, description: The file's content is erased with a payee in it; the record stays. }
+
+    ImportUpload:
+      type: object
+      required: [market]
+      properties:
+        market: { $ref: '#/components/schemas/Market' }
+        parties: { type: string, format: binary, description: 'JSON Lines: the header, then ImportPartyRow per line.' }
+        animals: { type: string, format: binary, description: 'JSON Lines: the header, then ImportAnimalRow per line.' }
+
+    ImportPartyRow:
+      type: object
+      additionalProperties: false
+      description: A person or organization from the old system, as RegisterPartyRequest without the market, which is the run's.
+      required: [externalId, kind]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 100, description: The old system's id. }
+        kind: { type: string, enum: [person, organization] }
+        givenName: { type: string, maxLength: 100 }
+        familyName: { type: string, maxLength: 100 }
+        birthDate: { $ref: '#/components/schemas/Date' }
+        name: { type: string, maxLength: 200 }
+        email: { type: string, maxLength: 254 }
+        phone: { type: string, maxLength: 20 }
+        address: { $ref: '#/components/schemas/Address' }
+        language: { type: string, pattern: '^[a-z]{2}$' }
+        identifiers:
+          type: array
+          items: { $ref: '#/components/schemas/PartyIdentifierInput' }
+
+    ImportAnimalRow:
+      type: object
+      additionalProperties: false
+      description: An animal from the old system, as RegisterAnimalRequest without the market, with the owner as a party's externalId.
+      required: [externalId, species, sex, name, birthDate, owner]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 100, description: The old system's id. }
+        species: { type: string }
+        breed: { type: string }
+        sex: { type: string }
+        neutered: { type: boolean, default: false }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        birthDate: { $ref: '#/components/schemas/Date' }
+        allowLookup: { type: boolean, default: false }
+        fields: { $ref: '#/components/schemas/PriceFieldValues' }
+        identifiers:
+          type: array
+          items: { $ref: '#/components/schemas/IdentifierInput' }
+        owner:
+          type: object
+          additionalProperties: false
+          required: [party, from]
+          properties:
+            party: { type: string, minLength: 1, maxLength: 100, description: The externalId of the owner in the parties part, in these files or loaded before. }
+            from: { $ref: '#/components/schemas/Date' }
+
+    ImportRun:
+      type: object
+      additionalProperties: false
+      required: [id, market, status, parts, problems, problemCount, createdBy, createdAt]
+      description: Files from the old system, tried and perhaps loaded (ADR 0049). The files are kept with it.
+      properties:
+        id: { type: string }
+        market: { $ref: '#/components/schemas/Market' }
+        status:
+          type: string
+          enum: [invalid, validated, loaded, failed]
+          description: 'invalid: problems in the files. validated: ready to load. loaded: stored. failed: a row could not be stored; see failure.'
+        parts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [part, rows, new, unchanged]
+            properties:
+              part: { type: string, enum: [parties, animals] }
+              rows: { type: integer, minimum: 0, description: Rows in the file. }
+              new: { type: integer, minimum: 0, description: Rows not loaded before. }
+              unchanged: { type: integer, minimum: 0, description: Rows loaded before with the same content, skipped. }
+              loaded: { type: integer, minimum: 0, description: Rows loaded by this run. Set once it is loaded or failed. }
+        problems:
+          type: array
+          description: At most 500, in file order.
+          items: { $ref: '#/components/schemas/ImportProblem' }
+        problemCount: { type: integer, minimum: 0 }
+        createdBy: { type: string }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        loadedBy: { type: string }
+        loadedAt: { $ref: '#/components/schemas/DateTime' }
+        failure: { $ref: '#/components/schemas/ImportProblem' }
+
+    ImportProblem:
+      type: object
+      additionalProperties: false
+      required: [part, line, message]
+      properties:
+        part: { type: string, enum: [parties, animals] }
+        line: { type: integer, minimum: 1, description: The line in the file. Line 1 is the header. }
+        externalId: { type: string }
+        message: { type: string }
 
     PaymentFileUpload:
       type: object

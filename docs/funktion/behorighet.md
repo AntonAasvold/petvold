@@ -84,6 +84,8 @@ En roll som inte finns i inställningarna ger inga rättigheter. Det finns ingen
 | `payments:agreements` | Göra och avsluta avtal om direktreglering med kliniker (ADR 0040) | `POST /v1/clinic-agreements`, `.../{id}/endings` |
 | `payments:import` | Läsa in bankens filer, `camt.054` (ADR 0040, punkt 12). Det sparas vem som läste in varje fil. | `POST /v1/payment-files` |
 | `payments:checkout` | Skapa en betalsida där kunden betalar en faktura, till exempel med kort eller Swish via Stripe | `POST /v1/invoices/{id}/checkout-sessions` |
+| `imports:read` | Se importens körningar och deras fel (ADR 0049) | `GET /v1/imports`, `GET /v1/imports/{id}` |
+| `imports:run` | Pröva filer från det gamla systemet, och läsa in en körning som någon annan prövat | `POST /v1/imports`, `POST /v1/imports/{id}/loads` |
 | `payments:export` | Göra och hämta utbetalningsfiler till banken, `pain.001`, som innehåller mottagarnas namn och kontonummer | `POST /v1/payout-files`, `GET /v1/payout-files/{id}/file` |
 | `payments:release` | Släppa en utbetalning som spärrats för att betaluppgifterna är nya, men inte den man själv gav uppgifterna till | `POST /v1/payouts/{id}/releases` |
 | `accounting:read` | Läsa verifikationerna, saldot per konto, de stängda dagarna med filen och kontoplanen (ADR 0040) | `GET /v1/verifications`, `.../{id}`, `GET /v1/account-balances`, `GET /v1/day-closes`, `.../{market}/{day}/file`, `GET /v1/settings/chart-of-accounts` |
