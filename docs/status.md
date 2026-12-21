@@ -15,7 +15,7 @@ Läses i början och uppdateras i slutet av varje arbetspass. Här står bara de
 - Kundkanalen bunden till kunden, PR #246 (ADR 0048, steg 1): tokenen bär kundens part, Petvold slår upp policyerna, kunden står som den som gjorde något, och `PETVOLD_CUSTOMER_WRITE_ACR` kräver starkare inloggning för att skriva.
 - Kundens skadeanmälan, PR #247 (ADR 0048, steg 2): kundportalen anmäler skador på kundens policyer med bilagor, svarar på komplettering till kunden, tar tillbaka före beslut och lämnar egna betaluppgifter. Rättelse ligger kvar hos handläggaren.
 - Import av bestånd I1, PR #248 (ADR 0049): den nya modulen `imports` prövar filer från det gamla systemet och läser in dem med fyra ögon. Parter och djur, med koppling från det gamla id:t. Rollen `imports_service` behövs före migration 0092.
-- Import av bestånd I2, PR #NNN (ADR 0049): policyer med första dag, termer, ändringar, undantag och uppsägning, och betalare med plan för resten av termen och öppna fakturor. Inget skickas, faktureras eller bokförs vid inläsningen.
+- Import av bestånd I2, PR #249 (ADR 0049): policyer med första dag, termer, ändringar, undantag och uppsägning, och betalare med plan för resten av termen och öppna fakturor. Inget skickas, faktureras eller bokförs vid inläsningen.
 
 **Nästa steg**
 1. Besluta ADR 0046 (#217).
