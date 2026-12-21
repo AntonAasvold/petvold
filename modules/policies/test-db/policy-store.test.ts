@@ -94,4 +94,6 @@ test('an imported policy with a later term, a change and a cancellation is store
   ]);
   assert.deepEqual(p.terms[1]!.changes?.map((c) => [c.from, c.deductibleOption]), [['2026-06-01', 'high']]);
   assert.deepEqual((await service.history(p.id)).transactions.map((t) => t.type), ['issue', 'renew', 'change', 'cancel']);
+  // CI rolls the migrations back after the tests; a later term left behind would stop that.
+  await clean();
 });
