@@ -1,0 +1,4 @@
+{"part":"payers","rows":3,"totals":{"openInvoices":{"SEK":147500}}}
+{"externalId":"B-5001","party":"K-2001","currency":"SEK","plans":[{"policy":"F-4001","invoicedTo":"2027-01-01","premium":175000,"interval":"year"}],"openInvoices":[{"number":"GS-2026-12001","reference":{"type":"ocr","value":"400177192"},"issueDate":"2026-12-01","dueDate":"2026-12-31","amount":35000}]}
+{"externalId":"B-5002","party":"K-2002","currency":"SEK","plans":[{"policy":"F-4002","invoicedTo":"2027-01-01","premium":65000,"interval":"year"}]}
+{"externalId":"B-5003","party":"K-2003","currency":"SEK","plans":[{"policy":"F-4003","invoicedTo":"2027-03-01","premium":225000,"interval":"year"}],"openInvoices":[{"number":"GS-2026-12003","reference":{"type":"ocr","value":"400377297"},"issueDate":"2026-11-20","dueDate":"2026-12-20","amount":112500}]}

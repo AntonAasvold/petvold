@@ -4970,7 +4970,14 @@ paths:
         per part, in the form part named by it: `parties`, `animals`,
         `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`,
         `claims`. The first line of a file is its header,
-        `{"part":"parties","rows":2}`; each row after it is one object with the
+        `{"part":"parties","rows":2}`, with control totals for a part with
+        amounts, measure -> currency -> minor units:
+        `{"part":"policies","rows":2,"totals":{"premium":{"SEK":905000}}}`.
+        The measures are `premium` for policies (each policy's last term at its
+        last change), `openInvoices` for payers, `paid` for claim-history,
+        `consumed` for limits and `reserve` for claims. A total given must match
+        the rows, else the run is invalid (ADR 0049, punkt 3). Each row after
+        the header is one object with the
         old system's id in `externalId`, as the schemas `ImportPartyRow`,
         `ImportAnimalRow`, `ImportPolicyRow`, `ImportPayerRow`,
         `ImportClaimHistoryRow`, `ImportLimitRow`, `ImportDeductiblePeriodRow`
@@ -10101,7 +10108,7 @@ components:
     ImportRun:
       type: object
       additionalProperties: false
-      required: [id, market, status, parts, problems, problemCount, createdBy, createdAt]
+      required: [id, market, status, parts, problems, problemCount, reconciliation, createdBy, createdAt]
       description: Files from the old system, tried and perhaps loaded (ADR 0049). The files are kept with it.
       properties:
         id: { type: string }
@@ -10127,11 +10134,30 @@ components:
           description: At most 500, in file order.
           items: { $ref: '#/components/schemas/ImportProblem' }
         problemCount: { type: integer, minimum: 0 }
+        reconciliation:
+          type: array
+          description: 'The control totals per part, measure and currency (ADR 0049, punkt 7). Runs from before ADR 0049 I5 have none.'
+          items: { $ref: '#/components/schemas/ImportReconciliationLine' }
         createdBy: { type: string }
         createdAt: { $ref: '#/components/schemas/DateTime' }
         loadedBy: { type: string }
         loadedAt: { $ref: '#/components/schemas/DateTime' }
         failure: { $ref: '#/components/schemas/ImportProblem' }
+
+    ImportReconciliationLine:
+      type: object
+      additionalProperties: false
+      required: [part, measure, currency, inFile]
+      properties:
+        part: { type: string, enum: [parties, animals, policies, payers, claim-history, limits, deductible-periods, claims] }
+        measure: { type: string, enum: [premium, openInvoices, paid, consumed, reserve] }
+        currency: { $ref: '#/components/schemas/Currency' }
+        declared: { type: integer, minimum: 0, description: 'The header''s total. Omitted: the header has none for the measure.' }
+        inFile: { type: integer, minimum: 0, description: What the file's rows add up to. }
+        stored:
+          type: integer
+          minimum: 0
+          description: 'Set once loaded or failed: what Petvold holds for the rows of the file that are loaded, by this run or before, read back from the modules. The open reserve is what is left after decisions; an open invoice counts at its imported total.'
 
     ImportProblem:
       type: object
@@ -10815,7 +10841,10 @@ components:
         premium: { $ref: '#/components/schemas/NonNegativeMoney' }
         riders: { type: array, items: { $ref: '#/components/schemas/Rider' } }
         transactionId: { type: string }
-        pricing: { $ref: '#/components/schemas/TermPricing' }
+        pricing:
+          oneOf:
+            - { $ref: '#/components/schemas/TermPricing' }
+            - { $ref: '#/components/schemas/ImportedPricing' }
         life: { $ref: '#/components/schemas/LifeTerms' }
         fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields about the policy (ADR 0045). Omitted: none.' }
         changes:
@@ -10831,7 +10860,10 @@ components:
               deductibleOption: { type: string }
               premium: { $ref: '#/components/schemas/NonNegativeMoney' }
               transactionId: { type: string }
-              pricing: { $ref: '#/components/schemas/TermPricing' }
+              pricing:
+                oneOf:
+                  - { $ref: '#/components/schemas/TermPricing' }
+                  - { $ref: '#/components/schemas/ImportedPricing' }
               life: { $ref: '#/components/schemas/LifeTerms', description: 'The life cover from the change on (ADR 0043).' }
               lifeRemoved: { type: boolean, description: 'The life cover ends from the change. Without it and life: as before.' }
               fields: { allOf: [{ $ref: '#/components/schemas/PriceFieldValues' }], description: 'The price fields from the change on, all of them (ADR 0045). Omitted: none.' }
@@ -11452,6 +11484,15 @@ components:
       description: Why the premium differs from the tariff's (ADR 0030). The computed premium is kept next to it.
       properties:
         reason: { type: string, minLength: 1, maxLength: 2000 }
+
+    ImportedPricing:
+      type: object
+      additionalProperties: false
+      required: [source, from]
+      description: 'The premium was taken over from the old system (ADR 0049, punkt 2). No tariff priced it, so it is not recomputed or simulated; the first renewal prices with the tariff.'
+      properties:
+        source: { type: string, enum: [import] }
+        from: { type: string, description: 'The import part and the old system''s id.' }
 
     TermPricing:
       type: object

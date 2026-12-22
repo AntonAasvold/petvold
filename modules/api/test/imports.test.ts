@@ -1,6 +1,7 @@
 /** Import of an existing book through the API (ADR 0049, I1): parties and animals. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { Principal } from '@petvold/api';
 import { compose } from '../src/composition.ts';
 import { seedSampleData } from '../src/seed.ts';
@@ -273,4 +274,66 @@ test('an open claim waits for a handler with its old number, and the open invoic
   // A client cannot register a claim as imported.
   const own = await send('POST', '/v1/claims', 'handler', JSON.stringify({ policyId: 'pol_x', animalId: 'ani_x', market: 'SE', currency: 'SEK', channel: 'import', treatmentFrom: '2026-11-02', treatmentTo: '2026-11-02', diagnosisCode: 'ORA-OTIT', lines: [] }), true);
   assert.equal(own.status, 422);
+});
+
+test('the control totals in the headers are checked, and the reconciliation reads back what the modules hold', async () => {
+  const { inst, send, upload, load } = await setup();
+  const withTotals = (part: string, rows: object[], totals: object) => [JSON.stringify({ part, rows: rows.length, totals }), ...rows.map((r) => JSON.stringify(r))].join('\n') + '\n';
+  const files = {
+    parties: jsonl('parties', PARTIES),
+    animals: jsonl('animals', ANIMALS),
+    // The premium the policy ends with: its last term at the last change.
+    policies: withTotals('policies', POLICIES, { premium: { SEK: 420_000 } }),
+    payers: withTotals('payers', PAYERS, { openInvoices: { SEK: 35_000 } }),
+    'claim-history': withTotals('claim-history', HISTORY, { paid: { SEK: 150_000 } }),
+    limits: withTotals('limits', LIMITS, { consumed: { SEK: 1_500_000 } }),
+    claims: withTotals('claims', CLAIMS, { reserve: { SEK: 150_000 } }),
+  };
+  const wrong = await upload('first', 'SE', { ...files, claims: withTotals('claims', CLAIMS, { reserve: { SEK: 100_000 } }) });
+  assert.equal(wrong.body.status, 'invalid');
+  assert.deepEqual(wrong.body.problems.map((p: any) => [p.part, p.line, p.message]), [['claims', 1, 'The header says reserve SEK 100000, the rows add up to 150000']]);
+
+  const tried = await upload('first', 'SE', files);
+  assert.equal(tried.body.status, 'validated', JSON.stringify(tried.body.problems));
+  const loaded = await load('second', tried.body.id);
+  assert.equal(loaded.body.status, 'loaded', JSON.stringify(loaded.body));
+  assert.equal(validatorFor('ImportRun')(loaded.body), true, JSON.stringify(validatorFor('ImportRun').errors));
+  assert.deepEqual(
+    loaded.body.reconciliation.map((l: any) => [l.part, l.measure, l.currency, l.declared, l.inFile, l.stored]),
+    [
+      ['policies', 'premium', 'SEK', 420_000, 420_000, 420_000],
+      ['payers', 'openInvoices', 'SEK', 35_000, 35_000, 35_000],
+      ['claim-history', 'paid', 'SEK', 150_000, 150_000, 150_000],
+      ['limits', 'consumed', 'SEK', 1_500_000, 1_500_000, 1_500_000],
+      ['claims', 'reserve', 'SEK', 150_000, 150_000, 150_000],
+    ],
+  );
+
+  // The premium is the old system's, marked so in the policy (ADR 0049, punkt 2).
+  const policyId = (await inst.deps.imports!.mappings(tried.body.id)).find((m) => m.part === 'policies')!.id;
+  const policy = await send('GET', `/v1/policies/${policyId}`, 'handler');
+  assert.equal(validatorFor('PolicyTerm')(policy.body.terms[0]), true, JSON.stringify(validatorFor('PolicyTerm').errors));
+  assert.deepEqual([policy.body.terms[0].pricing, policy.body.terms[0].changes[0].pricing], [{ source: 'import', from: 'policies F-501' }, { source: 'import', from: 'policies F-501' }]);
+});
+
+test('the example files for the demo are tried and loaded in an installation with the sample data, and reconcile', async () => {
+  const { upload, load, send } = await setup();
+  const dir = new URL('../seed/import-example/', import.meta.url);
+  const files = Object.fromEntries(['parties', 'animals', 'policies', 'payers', 'claim-history', 'limits', 'deductible-periods', 'claims'].map((p) => [p, readFileSync(new URL(`${p}.jsonl`, dir), 'utf8')]));
+  const tried = await upload('first', 'SE', files);
+  assert.equal(tried.body.status, 'validated', JSON.stringify(tried.body.problems, null, 2));
+  const loaded = await load('second', tried.body.id);
+  assert.equal(loaded.body.status, 'loaded', JSON.stringify(loaded.body.failure));
+  assert.deepEqual(loaded.body.parts.map((p: any) => [p.part, p.loaded]), [['parties', 3], ['animals', 3], ['policies', 3], ['payers', 3], ['claim-history', 2], ['limits', 1], ['deductible-periods', 1], ['claims', 2]]);
+  assert.ok(loaded.body.reconciliation.every((l: any) => l.declared === l.inFile && l.stored === l.inFile), JSON.stringify(loaded.body.reconciliation));
+  // The open claims wait for a handler, one with its basis complete in the old system.
+  const waiting = await send('GET', '/v1/claims?claimNo=GS-2026-1204', 'handler');
+  assert.deepEqual([waiting.body.items[0].status, waiting.body.items[0].channel], ['awaiting-decision', 'import']);
+});
+
+test('the sample data adds the role migration through four eyes, as an insurer would for its move', async () => {
+  const { inst } = await setup();
+  const roles = await inst.deps.access!.current();
+  assert.deepEqual(roles.roles.migration, { permissions: ['imports:read', 'imports:run'] });
+  assert.deepEqual([roles.changedBy, roles.approvedBy], ['admin@example.test', 'admin-b@example.test']);
 });

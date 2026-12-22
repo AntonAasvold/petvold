@@ -33,7 +33,20 @@ Adressen frågar efter lösenordet en gång, på `/login`, och sätter då en ka
 
 - **Lösenordet frågas bara efter på `/login`.** Basic-inloggning på varje anrop hade krockat med back office, som skickar sin token i samma rubrik (`Authorization`).
 - **Utan kakan** fungerar bara det som redan är signerat: dokumentlänkarna (`/d/`), låtsasbankens aviseringar (`/provider-notifications/`) och `/health`.
-- **Ett nytt lösenord:** ta bort `.env` och kör `setup.sh` igen. Det ger också nya hemligheter, så kör `reset.sh` efteråt.
+- **Ett nytt lösenord, med datan kvar:** byt bara hashen i `.env` och starta om Caddy. Kontrollera att hashen är 60 tecken innan den skrivs, annars blir den tom och Caddy startar inte:
+
+  ```
+  cd ~/petvold/deploy/demo
+  read -rs -p 'Nytt lösenord: ' pw; echo
+  hash=$(docker run --rm caddy:2.11.7-alpine caddy hash-password --plaintext "$pw"); unset pw
+  echo ${#hash}    # 60, annars stopp
+  sed -i "s|^DEMO_PASSWORD_HASH=.*|DEMO_PASSWORD_HASH='$hash'|" .env
+  docker compose up -d caddy
+  ```
+
+  Kör inte `hash-password` med `-it`: då hamnar frågorna om lösenordet i `$hash`. `read -s` håller lösenordet borta från skärmen och historiken.
+- **Pröva lösenordet på servern:** `. ./.env; curl -sS -o /dev/null -w '%{http_code}\n' --resolve "$DEMO_DOMAIN:443:127.0.0.1" -u demo "https://$DEMO_DOMAIN/login"`. Svaret `302` betyder rätt lösenord, och `401` fel. Servern når ofta inte sin egen publika adress, så `--resolve` går direkt till Caddy.
+- **Nya hemligheter också:** ta bort `.env` och kör `setup.sh` igen, och kör `reset.sh` efteråt.
 
 ### På en annan port, med certifikat från DuckDNS
 
@@ -75,7 +88,7 @@ docker compose --profile seed run --rm seed node --import tsx modules/api/script
 
 Kommandot ändrar aldrig något som finns, och produkterna går genom granskningen. Det kan köras medan Petvold är igång.
 
-`git pull` behövs när `deploy/demo` har ändrats. Med datan kvar körs först tjänsten `roles`, som skapar de modulroller som saknas, och sedan `migrate`. En ny modul med en egen roll fungerar alltså utan att datan rensas. Rollerna skapas av samma skript som när databasen skapas (`initdb/01-roles.sh`), så listan finns på ett ställe.
+`git pull` behövs när `deploy/demo` har ändrats, och skadar aldrig. Skriptet för rollerna läses från den utcheckade koden, men migreringarna kommer med avbildningen. Utan `git pull` kan alltså `migrate` stoppa på en roll som saknas, till exempel `role "imports_service" does not exist`. Då står API:t still tills `git pull` och `docker compose up -d` körs. Med datan kvar körs först tjänsten `roles`, som skapar de modulroller som saknas, och sedan `migrate`. En ny modul med en egen roll fungerar alltså utan att datan rensas. Rollerna skapas av samma skript som när databasen skapas (`initdb/01-roles.sh`), så listan finns på ett ställe.
 
 ### Demotjänsten
 
@@ -147,6 +160,14 @@ Alla uppgifter är påhittade (ADR 0009):
 | I minnet | Några sekunder |
 | Postgres | Omkring en halv minut |
 | Postgres och Gotenberg | Omkring två minuter, med en PDF för varje försäkringsbrev, faktura och skadebesked |
+
+### Importera exempelfilerna
+
+[Exempelfilerna](../funktion/import.md#exempelfilerna) i `modules/api/seed/import-example/` går att läsa in under *Drift › Importer*:
+1. Logga in som `dev-all`, välj marknaden `SE` och en fil per del, och pröva.
+2. Logga in som `dev-all-2` i en ny flik, öppna körningen och läs in.
+
+Testdatan lägger till rollen `migration` med `imports:read` och `imports:run`. `dev-admin` föreslår den och `dev-admin-2` godkänner, och `dev-all` har rollen. I en demo som fylldes innan rollen kom med lägger man till den under *Inställningar › Roller* på samma sätt.
 
 ## Inloggning
 

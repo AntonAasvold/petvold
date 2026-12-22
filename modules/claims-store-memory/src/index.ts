@@ -199,6 +199,11 @@ export class InMemoryClaimsStore implements ClaimsStore, ClaimsOutbox {
     this.openings.push(structuredClone(opening));
   }
 
+  async limitOpening(id: string) {
+    const o = this.openings.find((x) => x.id === id);
+    return o ? structuredClone(o) : null;
+  }
+
   async importDeductiblePeriod(period: DeductiblePeriod) {
     const clash = this.periods.find(
       (p) =>

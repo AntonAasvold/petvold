@@ -108,6 +108,7 @@ export interface ClaimsStore {
   claimHistory(filter: { animalId?: string; policyId?: string }): Promise<ClaimHistoryEntry[]>;
   /** Stores an opening balance of a limit (ADR 0049). Throws StoreConflictError('opening_exists') if the limit has one. */
   addLimitOpening(opening: LimitOpening): Promise<void>;
+  limitOpening(id: string): Promise<LimitOpening | null>;
   /**
    * Stores a deductible period from the old system (ADR 0049), opened by an
    * entry of the claim history. Throws StoreConflictError('period_overlaps')

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { compose, DATABASES, databasesFromEnv } from '../src/composition.ts';
 import { seedSampleData } from '../src/seed.ts';
 import { createApp } from '../src/index.ts';
+import { tariffOf } from '@petvold/policies';
 
 test('the modules are connected, and the relay drives the policy module from the animal register', async () => {
   const clock = { now: () => '2026-11-15T10:00:00.000Z' };
@@ -72,8 +73,8 @@ test('the sample data fills every work queue and prices the households with the 
   for (const p of [doris, max, ludde]) assert.ok(p!.terms[0]!.pricing, `${p!.id} is priced by the tariff`);
   assert.equal((await policies.findByAnimal('ani_smilla')).length, 0);
   // Ludde joins Max in the household group and gets the group discount.
-  assert.ok(ludde!.terms[0]!.pricing!.result.facts.discountBp > 0);
-  assert.equal(doris!.terms[0]!.pricing!.result.facts.discountBp, 0);
+  assert.ok(tariffOf(ludde!.terms[0]!.pricing)!.result.facts.discountBp > 0);
+  assert.equal(tariffOf(doris!.terms[0]!.pricing)!.result.facts.discountBp, 0);
   // Applications for the product with health questions: one in each outcome (ADR 0031).
   const applications = await policies.listApplications({ policyholderPartyId: 'pty_owner004' });
   assert.deepEqual(

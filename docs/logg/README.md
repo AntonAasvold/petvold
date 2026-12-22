@@ -43,6 +43,7 @@ Senaste först.
 
 | Datum | Post | PR |
 | --- | --- | --- |
+| 2026-12-22 | [Import av bestånd, I5: back office, avstämning och exempelfiler](2026-12-22-import-i5.md) | #NNN |
 | 2026-12-21 | [Import av bestånd, I4: öppna skador och ingående verifikation](2026-12-21-import-i4.md) | #251 |
 | 2026-12-21 | [Import av bestånd, I3: skadehistorik, förbrukat belopp och självriskperioder](2026-12-21-import-i3.md) | #250 |
 | 2026-12-21 | [Import av bestånd, I2: policyer och betalare](2026-12-21-import-i2.md) | #249 |

@@ -55,7 +55,7 @@ test('sections follow the permissions from /v1/me; the documentation is there fo
 
 test('the menu has the daily work first, then the queues, finance, product, operations and the documentation last', async () => {
   const { SECTIONS } = await import('../src/permissions.ts');
-  assert.deepEqual(SECTIONS.map((s) => s.path), ['/', '/claims', '/policies', '/offers', '/parties', '/animals', '/applications', '/proposals', '/notices', '/erasures', '/money', '/accounting', '/products', '/rule-sets', '/reference-data', '/jobs', '/webhooks', '/settings', '/docs']);
+  assert.deepEqual(SECTIONS.map((s) => s.path), ['/', '/claims', '/policies', '/offers', '/parties', '/animals', '/applications', '/proposals', '/notices', '/erasures', '/money', '/accounting', '/products', '/rule-sets', '/reference-data', '/jobs', '/imports', '/webhooks', '/settings', '/docs']);
   assert.deepEqual([...new Set(SECTIONS.map((s) => s.group).filter(Boolean))], ['work', 'queues', 'finance', 'product', 'operations']);
 });
 

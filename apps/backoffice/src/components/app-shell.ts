@@ -35,6 +35,8 @@ import '../views/litter-detail.ts';
 import '../views/party-register.ts';
 import '../views/party-detail.ts';
 import '../views/job-detail.ts';
+import '../views/imports-view.ts';
+import '../views/import-detail.ts';
 import '../views/policies-search.ts';
 import '../views/policy-detail.ts';
 import '../views/applications-queue.ts';
@@ -305,6 +307,8 @@ export class AppShell extends LitElement {
       { pattern: /^\/parties\/(?<id>[^/]+)$/, render: (p) => html`<pv-party-detail .api=${this.api} .me=${this.me} party-id=${p.id!}></pv-party-detail>` },
       { pattern: /^\/jobs$/, render: () => html`<pv-jobs .api=${this.api} .me=${this.me}></pv-jobs>` },
       { pattern: /^\/jobs\/(?<id>[^/]+)$/, render: (p) => html`<pv-job-detail .api=${this.api} .me=${this.me} job=${p.id!}></pv-job-detail>` },
+      { pattern: /^\/imports$/, render: () => html`<pv-imports .api=${this.api} .me=${this.me}></pv-imports>` },
+      { pattern: /^\/imports\/(?<id>[^/]+)$/, render: (p) => html`<pv-import-detail .api=${this.api} .me=${this.me} import-id=${p.id!}></pv-import-detail>` },
       { pattern: /^\/payer-accounts\/(?<id>[^/]+)$/, render: (p) => html`<pv-payer-account .api=${this.api} .me=${this.me} account-id=${p.id!}></pv-payer-account>` },
       { pattern: /^\/$/, render: () => html`<pv-overview .api=${this.api} .me=${this.me}></pv-overview>` },
       { pattern: /^\/reference-data$/, render: () => html`<pv-reference-data .api=${this.api} .me=${this.me}></pv-reference-data>` },
@@ -430,6 +434,8 @@ export class AppShell extends LitElement {
         return msg('Customers', { id: 'nav.parties' });
       case 'nav.jobs':
         return msg('Jobs', { id: 'nav.jobs' });
+      case 'nav.imports':
+        return msg('Imports', { id: 'nav.imports' });
       case 'nav.products':
         return msg('Products', { id: 'nav.products' });
       case 'nav.ruleSets':
