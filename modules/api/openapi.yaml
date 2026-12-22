@@ -3540,11 +3540,23 @@ paths:
       tags: [policies]
       operationId: findPolicies
       x-permission: policies:read
-      summary: Policies for an animal or a policyholder
-      description: Requires the permission `policies:read`. Give exactly one filter. Only policies in the caller's scope are returned.
+      summary: Policies for an animal or a policyholder, or the ones taken out, newest first
+      description: |
+        Requires the permission `policies:read`. Only policies in the caller's
+        scope are returned; a caller bound to a clinic sees none.
+
+        With `animalId` or `policyholderPartyId`, one of them, the policies of
+        that animal or policyholder. Without them, the policies taken out in
+        Petvold, newest first: by when they were issued (`createdAt`), on the
+        market's days from `createdFrom` to `createdTo`, both inclusive, and
+        in `market` if given. An imported policy counts from when it was
+        loaded (ADR 0049). The two ways cannot be combined.
       parameters:
         - { name: animalId, in: query, schema: { type: string } }
         - { name: policyholderPartyId, in: query, schema: { type: string } }
+        - { name: market, in: query, schema: { $ref: '#/components/schemas/Market' } }
+        - { name: createdFrom, in: query, schema: { $ref: '#/components/schemas/Date' }, description: 'Taken out on or after this day, in the market''s time.' }
+        - { name: createdTo, in: query, schema: { $ref: '#/components/schemas/Date' }, description: 'Taken out on or before this day, in the market''s time.' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:

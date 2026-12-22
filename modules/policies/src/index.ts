@@ -156,6 +156,13 @@ export interface Policy {
   createdAt: Timestamp;
 }
 
+/** A policy in the list of those taken out: enough to filter and order it before it is read. */
+export interface IssuedPolicy {
+  id: string;
+  market: string;
+  createdAt: Timestamp;
+}
+
 export interface Term {
   policyId: string;
   /** 1, 2, 3 … */
@@ -772,6 +779,12 @@ export interface PolicyStore {
    * or a change of a term that starts then. For simulating prices (ADR 0018).
    */
   startingBetween(from: ISODate, to: ISODate): Promise<string[]>;
+  /**
+   * The policies taken out in Petvold, newest first, with when and in which
+   * market. `from` and `to` are UTC days, both inclusive, a day wider than
+   * asked: the service keeps those in the market's days.
+   */
+  listIssued(filter: { markets?: string[]; from?: ISODate; to?: ISODate }): Promise<IssuedPolicy[]>;
   /** Events not yet published, oldest first. */
   pendingEvents(limit: number): Promise<PolicyEvent[]>;
   markPublished(ids: string[], at: Timestamp): Promise<void>;
@@ -1269,6 +1282,24 @@ export class PolicyService implements PolicyPort {
 
   async findByPolicyholder(partyId: string): Promise<PolicyRecord[]> {
     return Promise.all((await this.d.store.findByPolicyholder(partyId)).map((id) => this.get(id)));
+  }
+
+  /**
+   * The policies taken out, newest first: when they were issued in Petvold
+   * (`createdAt`), on the market's days from `from` to `to`, both inclusive.
+   * An imported policy counts from when it was loaded. Only ids, market and
+   * time, so a page can be read after the caller's scope is applied.
+   */
+  async listIssued(filter: { markets?: string[]; from?: ISODate; to?: ISODate } = {}): Promise<IssuedPolicy[]> {
+    const { from, to } = filter;
+    if ((from !== undefined && !validDate(from)) || (to !== undefined && !validDate(to))) throw new PolicyError('validation', 'from and to are dates, YYYY-MM-DD');
+    if (from && to && to < from) throw new PolicyError('validation', 'to is on or after from');
+    if (filter.markets && !filter.markets.length) return [];
+    const wider = { ...(filter.markets ? { markets: filter.markets } : {}), ...(from ? { from: addDays(from, -1) } : {}), ...(to ? { to: addDays(to, 1) } : {}) };
+    return (await this.d.store.listIssued(wider)).filter((p) => {
+      const day = marketDate(p.market, p.createdAt);
+      return (!from || day >= from) && (!to || day <= to);
+    });
   }
 
   /** The claims engine's PolicyPort: the policy on the date, as known at `knownAt`. */
@@ -3664,6 +3695,14 @@ export class InMemoryPolicyStore implements PolicyStore {
 
   async findByPolicyholder(partyId: string) {
     return [...new Set(this.versions.filter((v) => !v.sysTo && v.policyholderPartyId === partyId).map((v) => v.policyId))].sort();
+  }
+
+  async listIssued(filter: { markets?: string[]; from?: ISODate; to?: ISODate }) {
+    const day = (t: Timestamp) => t.slice(0, 10);
+    return this.policies
+      .filter((p) => (!filter.markets || filter.markets.includes(p.market)) && (!filter.from || day(p.createdAt) >= filter.from) && (!filter.to || day(p.createdAt) <= filter.to))
+      .map((p) => ({ id: p.id, market: p.market, createdAt: p.createdAt }))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
   }
 
   async startingBetween(from: ISODate, to: ISODate) {

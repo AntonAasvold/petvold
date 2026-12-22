@@ -2073,11 +2073,27 @@ export function createApp(d: AppDeps) {
   });
 
   app.get('/v1/policies', async (c) => {
-    const animalId = c.req.query('animalId');
-    const partyId = c.req.query('policyholderPartyId');
-    if ((animalId === undefined) === (partyId === undefined)) return problem(c, 422, 'Give exactly one of animalId or policyholderPartyId');
-    const found = animalId !== undefined ? await policies.findByAnimal(animalId) : await policies.findByPolicyholder(partyId!);
-    return sendPage(c, found.filter((p) => seesPolicy(c.get('scope'), p)));
+    const q = (k: string) => c.req.query(k);
+    const animalId = q('animalId');
+    const partyId = q('policyholderPartyId');
+    const listed = ['market', 'createdFrom', 'createdTo'].some((k) => q(k) !== undefined);
+    if (animalId !== undefined || partyId !== undefined) {
+      if (animalId !== undefined && partyId !== undefined) return problem(c, 422, 'Give one of animalId or policyholderPartyId');
+      if (listed) return problem(c, 422, 'market, createdFrom and createdTo list the policies taken out; they do not go with animalId or policyholderPartyId');
+      const found = animalId !== undefined ? await policies.findByAnimal(animalId) : await policies.findByPolicyholder(partyId!);
+      return sendPage(c, found.filter((p) => seesPolicy(c.get('scope'), p)));
+    }
+    // The policies taken out, newest first. The scope is applied to the list, and only the page is read.
+    const scope = c.get('scope');
+    if (scope.clinicId) return sendPage(c, []);
+    const market = q('market');
+    const markets = scope.markets === '*' ? (market ? [market] : undefined) : [...scope.markets].filter((m) => !market || m === market);
+    const issued = (await policies.listIssued({ ...(markets ? { markets } : {}), ...(q('createdFrom') ? { from: q('createdFrom') } : {}), ...(q('createdTo') ? { to: q('createdTo') } : {}) })).filter((p) =>
+      coversPolicy(scope, p.market, p.id),
+    );
+    const page = pageOf(c, issued);
+    if ('error' in page) return problem(c, 422, page.error);
+    return send(c, { items: await Promise.all(page.items.map((p) => policies.get(p.id))), ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) });
   });
 
   app.get('/v1/policies/:policyId', async (c) => send(c, await visiblePolicy(c)));

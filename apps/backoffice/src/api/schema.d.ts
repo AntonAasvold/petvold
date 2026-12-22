@@ -2363,8 +2363,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Policies for an animal or a policyholder
-         * @description Requires the permission `policies:read`. Give exactly one filter. Only policies in the caller's scope are returned.
+         * Policies for an animal or a policyholder, or the ones taken out, newest first
+         * @description Requires the permission `policies:read`. Only policies in the caller's
+         *     scope are returned; a caller bound to a clinic sees none.
+         *
+         *     With `animalId` or `policyholderPartyId`, one of them, the policies of
+         *     that animal or policyholder. Without them, the policies taken out in
+         *     Petvold, newest first: by when they were issued (`createdAt`), on the
+         *     market's days from `createdFrom` to `createdTo`, both inclusive, and
+         *     in `market` if given. An imported policy counts from when it was
+         *     loaded (ADR 0049). The two ways cannot be combined.
          */
         get: operations["findPolicies"];
         put?: never;
@@ -12733,6 +12741,11 @@ export interface operations {
             query?: {
                 animalId?: string;
                 policyholderPartyId?: string;
+                market?: components["schemas"]["Market"];
+                /** @description Taken out on or after this day, in the market's time. */
+                createdFrom?: components["schemas"]["Date"];
+                /** @description Taken out on or before this day, in the market's time. */
+                createdTo?: components["schemas"]["Date"];
                 /** @description Items per page, 1-200. Default 50. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The nextCursor from the previous page (ADR 0002). Opaque. */

@@ -209,6 +209,7 @@ I dag finns förnyelse, gallring och utgång av ansökningar och förslag bara s
   - [x] I3: skadehistorik, förbrukat belopp och öppna självriskperioder
   - [x] I4: öppna skador med reserv och bilagor, och ingående verifikation i bokföringen
   - [x] I5: back office för körningen och felen, och exempelfiler som går att läsa in i demon
+- [x] Policyer efter när de tecknades: de senaste först och i ett datumintervall, i API:t och i back office (önskat 2026-12-22)
 - [ ] Sanktionskontroll före utbetalning (ny ADR): mottagaren kontrolleras mot EU:s sanktionslistor genom en port mot en extern tjänst, och en träff stoppar utbetalningen tills en person avgjort den
 - [ ] Åtkomstlogg (ADR 0025, 0038): vem som läst personuppgifter och djur, och när. I dag sparas inte vem som slagit upp ett djur.
 - [ ] Klagomålsregister, kopplat till ADR:en om ärenden och interaktionslogg (M6): klagomål registreras, besvaras och följs upp, och kan tas ut som rapport

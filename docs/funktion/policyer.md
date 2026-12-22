@@ -228,6 +228,31 @@ Svaret har gruppen och policyerna i kullens ordning.
 
 **Exempel:** Rex dör 1 mars 2027, och Anna hör av sig 20 mars. Kundservice skickar `{ "reason": "need-ceased", "effectiveDate": "2027-03-01", "note": "Djuret har dött" }`. Policyn upphör från 1 mars, och premien för 1 mars till 1 december betalas tillbaka. En skada på Rex efter 1 mars avslås, eftersom policyn är avslutad.
 
+## Hitta tecknade policyer
+
+Utan `animalId` och `policyholderPartyId` ger `GET /v1/policies` de policyer som tecknats i Petvold, de senaste först. Ordningen bygger på när policyn utfärdades (`createdAt`), inte på när den börjar gälla.
+
+- `createdFrom` och `createdTo` är dagar, och båda räknas med. En dag räknas i marknadens tid: en policy som tecknas 00:30 svensk tid den 1 december hör till den 1 december, fast klockan är 23:30 den 30 november i UTC.
+- `market` begränsar till en marknad. Den som har flera marknader ser annars alla sina.
+- Det går inte att blanda de nya parametrarna med `animalId` eller `policyholderPartyId`, och en sista dag före den första ger 422.
+- En importerad policy räknas från när den lästes in (ADR 0049). Den börjar ofta gälla långt tidigare.
+- Svaret sidindelas som andra listor, med `limit` och `cursor`.
+
+```http
+GET /v1/policies?createdFrom=2026-12-01&createdTo=2026-12-31&market=SE&limit=50
+```
+
+```json
+{
+  "items": [
+    { "id": "pol_d91…", "market": "SE", "animalId": "ani_4f0…", "inceptionDate": "2026-12-15", "createdAt": "2026-12-22T09:57:51.500Z", "terms": ["…"], "versions": ["…"] }
+  ],
+  "nextCursor": "50"
+}
+```
+
+I back office visar sidan Policyer de senast tecknade direkt, med fälten Tecknad från och Tecknad till.
+
 ## Anrop
 
 | Anrop | Rättighet | Gör |
@@ -254,6 +279,7 @@ Svaret har gruppen och policyerna i kullens ordning.
 | `POST /v1/policy-proposal-expiry-runs` | `policies:renew` | Avslutar policyer vars överlåtelse inte godkändes i tid |
 | `POST /v1/policies/{id}/reinstatements` | `policies:write` | Återkallar det senaste avslutet |
 | `GET /v1/policies?animalId=…` | `policies:read` | Policyer för ett djur. Det går också att använda `policyholderPartyId`. |
+| `GET /v1/policies?createdFrom=…&createdTo=…&market=…` | `policies:read` | De tecknade policyerna, de senaste först. Alla tre är valfria, se [Hitta tecknade policyer](#hitta-tecknade-policyer). |
 | `GET /v1/policies/{id}` | `policies:read` | Policyn med termer och gällande versioner |
 | `GET /v1/policies/{id}/history` | `policies:read` | Alla versioner, även ersatta, och alla transaktioner |
 | `GET /v1/policies/{id}/snapshot?date=…&knownAt=…` | `policies:read` | Policyn som skademotorn ser den en viss dag, enligt vad som var känt vid `knownAt` |
