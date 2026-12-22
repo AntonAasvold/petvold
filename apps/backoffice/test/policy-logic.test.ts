@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applicationDecisionProblems, mayAnswerProposal, mayUnderwrite, mayWithdraw, parseSearch, versionOn } from '../src/policy-logic.ts';
+import { applicationDecisionProblems, issuedQuery, mayAnswerProposal, mayUnderwrite, mayWithdraw, parseSearch, versionOn } from '../src/policy-logic.ts';
 
 test('a search is recognized by its form', () => {
   assert.deepEqual(parseSearch(' pol_bella '), { kind: 'policy', id: 'pol_bella' });
@@ -54,4 +54,12 @@ test('a party is named by given and family name, or the organisation name', asyn
   assert.equal(partyName({ givenName: 'Eva', familyName: 'Lind' }), 'Eva Lind');
   assert.equal(partyName({ name: 'Stall Norr AB' }), 'Stall Norr AB');
   assert.equal(partyName(null), '');
+});
+
+test('the policies taken out are asked for between two days, either one left open', () => {
+  assert.deepEqual(issuedQuery('', ''), {});
+  assert.deepEqual(issuedQuery('2026-12-01', ''), { createdFrom: '2026-12-01' });
+  assert.deepEqual(issuedQuery('', '2026-12-31'), { createdTo: '2026-12-31' });
+  assert.deepEqual(issuedQuery('2026-12-01', '2026-12-01'), { createdFrom: '2026-12-01', createdTo: '2026-12-01' });
+  assert.equal(issuedQuery('2026-12-02', '2026-12-01'), null);
 });

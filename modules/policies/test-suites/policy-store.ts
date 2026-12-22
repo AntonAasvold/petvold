@@ -120,6 +120,23 @@ export function policyStoreSuite(name: string, factory: PolicyStoreFactory): voi
         }
       });
 
+    it('the policies taken out are listed newest first, by market and by UTC day', async (store) => {
+      const made = [
+        { n: 1, market: 'SE', createdAt: '2026-11-30T23:30:00.000Z' },
+        { n: 2, market: 'NO', createdAt: '2026-12-02T08:00:00.000Z' },
+        { n: 3, market: 'SE', createdAt: '2026-12-02T08:00:00.000Z' },
+      ];
+      for (const m of made) {
+        const t = issued(m.n, { animalId: `ani_l${m.n}` });
+        await store.issue({ ...t.policy, market: m.market, createdAt: m.createdAt }, t.term, t.version, t.transaction, []);
+      }
+      // The same time: the larger id first, so the order is the same every time.
+      assert.deepEqual((await store.listIssued({})).map((p) => p.id), ['pol_t3', 'pol_t2', 'pol_t1']);
+      assert.deepEqual(await store.listIssued({ markets: ['SE'], from: '2026-12-01' }), [{ id: 'pol_t3', market: 'SE', createdAt: '2026-12-02T08:00:00.000Z' }]);
+      assert.deepEqual((await store.listIssued({ to: '2026-11-30' })).map((p) => p.id), ['pol_t1']);
+      assert.deepEqual(await store.listIssued({ markets: ['DK'] }), []);
+    });
+
     it('a policy is read back with its term, version and transaction', async (store) => {
       const t = issued();
       t.term.pricing = {

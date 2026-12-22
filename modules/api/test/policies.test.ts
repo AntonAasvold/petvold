@@ -193,7 +193,7 @@ test('scope, permissions and refusals', async () => {
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, startDate: '2026-11-01' })).status, 422);
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, productVersion: 'SE-HUND@9' })).status, 422);
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, vetCare: { annualLimit: 1 } })).status, 422);
-  assert.equal((await call('GET', '/v1/policies', 'handler')).status, 422);
+  assert.equal((await call('GET', '/v1/policies?animalId=ani_rex&createdTo=2026-11-01', 'handler')).status, 422);
   assert.equal((await call('GET', `/v1/policies/${p.id}/snapshot`, 'handler')).status, 422);
   assert.equal((await call('GET', '/v1/policies/pol_none', 'handler')).status, 404);
 });
@@ -794,4 +794,25 @@ test('a policy is taken out from an offer at its price, and an offer is tied to 
   assert.deepEqual((await call('GET', '/v1/offers?partyId=pty_bo', 'seller')).body.items.map((o: any) => o.id), [o2.id]);
   assert.equal((await call('POST', '/v1/policies', 'seller', { ...issueBody, animalId: 'ani_lo', offerId: o2.id })).status, 422);
   assert.equal((await call('POST', `/v1/offers/${o2.id}/party-links`, 'sellerDe', { partyId: 'pty_bo', reason: 'x' })).status, 404);
+});
+
+test('without a filter, the policies taken out are listed newest first, by market, market days and scope', async () => {
+  const call = await setup();
+  const p = (await call('POST', '/v1/policies', 'seller', issueBody)).body;
+  const ids = async (q: string, who = 'handler') => (await call('GET', `/v1/policies${q}`, who)).body.items.map((x: any) => x.id);
+  const all = await call('GET', '/v1/policies', 'handler');
+  assert.equal(all.status, 200);
+  assert.ok(validatorFor('PolicyRecord')(structuredClone(all.body.items[0])), JSON.stringify(validatorFor('PolicyRecord').errors));
+  assert.deepEqual(all.body.items.map((x: any) => x.id), [p.id]);
+  assert.deepEqual(await ids('?createdFrom=2026-11-15&createdTo=2026-11-15'), [p.id]);
+  assert.deepEqual(await ids('?createdFrom=2026-11-16'), []);
+  assert.deepEqual(await ids('?market=DE'), []);
+  assert.deepEqual(await ids('', 'seller'), [p.id]);
+  assert.deepEqual(await ids('', 'sellerDe'), [], 'another market');
+  assert.equal((await call('GET', '/v1/policies', 'clinic')).status, 403, 'a clinic reads no policies');
+  assert.deepEqual(await ids('', 'portal'), [], 'only its own policies');
+
+  assert.equal((await call('GET', '/v1/policies?createdFrom=2026-11-20&createdTo=2026-11-01', 'handler')).status, 422);
+  assert.equal((await call('GET', '/v1/policies?animalId=ani_rex&createdFrom=2026-11-01', 'handler')).status, 422);
+  assert.equal((await call('GET', '/v1/policies?animalId=ani_rex&policyholderPartyId=pty_anna', 'handler')).status, 422);
 });

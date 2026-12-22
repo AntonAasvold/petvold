@@ -17,6 +17,7 @@ import {
   type ApplicationDecision,
   type ApplicationFilter,
   type IssueExtra,
+  type IssuedPolicy,
   type Offer,
   type OfferEnd,
   type OfferFilter,
@@ -154,6 +155,16 @@ export class PostgresPolicyStore implements PolicyStore {
       [from, to],
     );
     return rows.map((r) => r.policy_id);
+  }
+
+  async listIssued(filter: { markets?: string[]; from?: ISODate; to?: ISODate }): Promise<IssuedPolicy[]> {
+    const { rows } = await this.pool.query(
+      `select policy_id, market, created_at from policies.policy
+        where ($1::text[] is null or market = any($1)) and ($2::date is null or (created_at at time zone 'UTC')::date >= $2) and ($3::date is null or (created_at at time zone 'UTC')::date <= $3)
+        order by created_at desc, policy_id desc`,
+      [filter.markets ?? null, filter.from ?? null, filter.to ?? null],
+    );
+    return rows.map((r) => ({ id: r.policy_id, market: r.market, createdAt: new Date(r.created_at).toISOString() }));
   }
 
   async startingBetween(from: ISODate, to: ISODate): Promise<string[]> {

@@ -86,3 +86,12 @@ export function partyName(p: { givenName?: string; familyName?: string; name?: s
   if (!p) return '';
   return [p.givenName, p.familyName].filter(Boolean).join(' ') || p.name || '';
 }
+
+/**
+ * The query for the policies taken out between two days, both optional and
+ * inclusive; null when the range runs backwards.
+ */
+export function issuedQuery(from: string, to: string): { createdFrom?: string; createdTo?: string } | null {
+  if (from && to && to < from) return null;
+  return { ...(from ? { createdFrom: from } : {}), ...(to ? { createdTo: to } : {}) };
+}

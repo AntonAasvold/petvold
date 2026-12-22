@@ -4,6 +4,7 @@ import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, tariffOf, e
 import { underwrite } from '@petvold/underwriting-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { TARIFF } from '@petvold/pricing-core/fixtures';
+import { issued } from '../test-suites/policy-store.ts';
 
 const vetCare = { code: 'vet_care' as const, annualLimit: 6_000_000, deductible: { fixed: 200_000, fixedPer: 'period' as const, periodDays: 125, variableBp: 2500 }, waitingPeriodDays: 30 };
 const offer = (o: Partial<ProductOffer> = {}): ProductOffer => ({
@@ -1357,4 +1358,27 @@ test('an imported policy may be cancelled, and is refused when its terms do not 
   assert.match((await s.checkImport(imported({ animalId: 'ani_rex' })))[0]!, /already has the policy/);
   assert.match((await s.checkImport(imported({ animalId: 'ani_dead', terms: [{ ...imported().terms[0]!, productVersion: 'SE-NONE@1' }] })))[0]!, /does not exist/);
   assert.match((await s.checkImport(imported({ animalId: 'ani_dead', cancellation: { effectiveDate: '2026-08-01', reason: 'need-ceased' } })))[0]!, /before a change/);
+});
+
+test('the policies taken out are listed newest first on the market\'s days, and a range must hold together', async () => {
+  const store = new InMemoryPolicyStore();
+  const s = new PolicyService({
+    store,
+    products: { offer: async () => null, versionOnSale: async () => 'SE-HUND@1' },
+    animals: { get: async () => null },
+    parties: { marketOf: async () => null },
+    clock: { now: () => '2026-12-22T10:00:00.000Z' },
+    ids: { next: (p) => `${p}_1` },
+  });
+  // 23:30 UTC on 30 November is 00:30 on 1 December in Sweden.
+  for (const [n, createdAt] of [[1, '2026-11-30T23:30:00.000Z'], [2, '2026-11-30T22:30:00.000Z'], [3, '2026-12-05T12:00:00.000Z']] as const) {
+    const t = issued(n, { animalId: `ani_${n}` });
+    await store.issue({ ...t.policy, createdAt }, t.term, t.version, t.transaction, []);
+  }
+  assert.deepEqual((await s.listIssued()).map((p) => p.id), ['pol_t3', 'pol_t1', 'pol_t2']);
+  assert.deepEqual((await s.listIssued({ from: '2026-12-01', to: '2026-12-01' })).map((p) => p.id), ['pol_t1']);
+  assert.deepEqual((await s.listIssued({ to: '2026-11-30' })).map((p) => p.id), ['pol_t2']);
+  assert.deepEqual(await s.listIssued({ markets: [] }), []);
+  await rejects(s.listIssued({ from: '2026-12-05', to: '2026-12-01' }), 'validation', /on or after/);
+  await rejects(s.listIssued({ from: '1 dec' }), 'validation');
 });
