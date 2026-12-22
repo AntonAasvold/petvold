@@ -7,7 +7,7 @@
 import { AnimalError, type AnimalService, type IdentifierType } from '@petvold/animals';
 import { DomainError, type ClaimsService, type ImportClaimInput, type PolicyFacts } from '@petvold/claims-core';
 import { BillingError, type BillingService, type ImportPayerInput } from '@petvold/billing';
-import type { PartHandlers, RefResolver } from '@petvold/imports';
+import type { ControlAmount, PartHandlers, RefResolver } from '@petvold/imports';
 import { PartyError, type PartyIdentifierType, type PartyService, type RegisterPartyInput } from '@petvold/parties';
 import { PolicyError, type ImportPolicyInput, type PolicyService } from '@petvold/policies';
 import { formatErrors, validatorFor } from './contract.ts';
@@ -29,6 +29,16 @@ type LimitRow = { externalId: string; policy: string; policyYearStart: string; c
 type PeriodRow = { externalId: string; policy: string; openedBy: string; diagnosisGroup: string; validFrom: string; validTo: string; fixed?: number };
 type ClaimRow = Omit<ImportClaimInput, 'policyId' | 'source'> & { externalId: string; policy: string };
 type TermOf = { termNo: number; productVersion: string; endDate: string } | undefined;
+
+/** An amount of a row for a control total, when the row has it right; a row with problems may give none. */
+const amountOf = (measure: string, currency: unknown, amount: unknown): ControlAmount[] =>
+  typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) && Number.isSafeInteger(amount) && (amount as number) >= 0 ? [{ measure, currency, amount: amount as number }] : [];
+
+/** The premium a policy ends with: its last term's, at the last change within it. */
+const lastPremium = (terms: { premium: number; changes?: { premium: number }[] }[] | undefined) => {
+  const last = Array.isArray(terms) ? terms.at(-1) : undefined;
+  return last ? (last.changes?.at(-1)?.premium ?? last.premium) : undefined;
+};
 
 /** The term a day falls in: the one the old system invoices when it has invoiced to that day. */
 const termOn = (terms: { startDate: string; endDate: string; productVersion: string }[], day: string): TermOf => {
@@ -145,6 +155,16 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
       async load(row, refs, market, by) {
         return (await d.policies.importPolicy(await policyInput(row.data as PolicyRow, refs, market), by)).id;
       },
+      measures: ['premium'],
+      async totals(row) {
+        const last = (row.data as PolicyRow).terms?.at?.(-1);
+        if (!last || typeof last.productVersion !== 'string' || typeof last.startDate !== 'string') return [];
+        return amountOf('premium', await d.policies.productCurrency(last.productVersion, last.startDate), lastPremium((row.data as PolicyRow).terms));
+      },
+      async stored(id) {
+        const p = await d.policies.get(id);
+        return amountOf('premium', p.terms.at(-1)?.currency, lastPremium(p.terms));
+      },
     },
     'claim-history': {
       async check(row, refs, market) {
@@ -159,6 +179,12 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
       async load(row, refs, _market, by) {
         const { externalId, policy, ...rest } = row.data as HistoryRow;
         return (await d.claims.importHistory({ ...rest, policyId: await refs.idOf('policies', policy), source: `claim-history ${externalId}` }, by)).id;
+      },
+      measures: ['paid'],
+      totals: async (row) => amountOf('paid', row.data.currency, row.data.paid),
+      async stored(id) {
+        const e = await d.claims.historyEntry(id);
+        return e ? amountOf('paid', e.currency, e.paid) : [];
       },
     },
     limits: {
@@ -176,6 +202,12 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
       async load(row, refs, _market, by) {
         const { externalId, policy, ...rest } = row.data as LimitRow;
         return (await d.claims.importLimit({ ...rest, policyId: await refs.idOf('policies', policy), source: `limits ${externalId}` }, by)).id;
+      },
+      measures: ['consumed'],
+      totals: async (row) => amountOf('consumed', row.data.currency, row.data.amount),
+      async stored(id) {
+        const o = await d.claims.limitOpening(id);
+        return o ? amountOf('consumed', o.limit.currency, o.amount) : [];
       },
     },
     'deductible-periods': {
@@ -215,6 +247,12 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
         const { externalId, policy, ...rest } = row.data as ClaimRow;
         return (await d.claims.importClaim({ ...rest, policyId: await refs.idOf('policies', policy), source: `claims ${externalId}` }, by)).id;
       },
+      measures: ['reserve'],
+      totals: async (row) => amountOf('reserve', row.data.currency, row.data.reserve),
+      async stored(id) {
+        const r = await d.claims.openReserve(id);
+        return r ? amountOf('reserve', r.currency, r.amount) : [];
+      },
     },
     payers: {
       async check(row, refs, market) {
@@ -253,6 +291,14 @@ export function importParts(d: { parties: PartyService; animals: AnimalService; 
         }
         const partyId = await refs.idOf('parties', data.party);
         return (await d.billing.importPayer({ market, partyId, currency: data.currency, plans, openInvoices: data.openInvoices ?? [], source: `payers ${row.externalId}` }, by)).account.id;
+      },
+      measures: ['openInvoices'],
+      async totals(row) {
+        const invoices = (row.data as PayerRow).openInvoices;
+        return Array.isArray(invoices) ? invoices.flatMap((i) => amountOf('openInvoices', row.data.currency, i?.amount)) : [];
+      },
+      async stored(id) {
+        return (await d.billing.invoices({ accountId: id })).flatMap((i) => (i.imported ? amountOf('openInvoices', i.currency, i.total) : []));
       },
     },
   };

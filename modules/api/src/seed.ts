@@ -25,11 +25,33 @@ import type { Installation } from './composition.ts';
 
 export const SAMPLE_RULE_SERIES = 'SE-HUND-VV';
 
+/**
+ * The role that may import a book (ADR 0049, punkt 8). It is not a default
+ * role: an insurer adds it for its move and takes it away after. The sample
+ * insurer adds it as any would, proposed by one administrator and approved by
+ * the other, so the example files can be tried in the demo.
+ */
+async function addMigrationRole(inst: Installation): Promise<void> {
+  const access = inst.deps.access!;
+  const now = await access.current();
+  if (now.roles.migration) return;
+  const change = await access.propose({
+    roles: { ...now.roles, migration: { permissions: ['imports:read', 'imports:run'] } },
+    basedOnVersion: now.version,
+    proposedBy: 'admin@example.test',
+    callerRoles: ['admin'],
+    reason: 'Import of the book from the old system (ADR 0049); removed after the move',
+  });
+  await access.approve({ id: change.id, approvedBy: 'admin-b@example.test', callerRoles: ['admin'] });
+}
+
 export async function seedSampleData(inst: Installation, clock: { now(): string }): Promise<void> {
   await seedInstallation(inst, clock);
   const { stores } = inst;
   const now = clock.now();
   const by = 'petvold-seed';
+
+  await addMigrationRole(inst);
 
   // Bella's owner, without a personal number.
   if (!(await stores.parties.get('pty_owner001'))) {

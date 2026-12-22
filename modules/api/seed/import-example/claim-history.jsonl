@@ -1,0 +1,3 @@
+{"part":"claim-history","rows":2,"totals":{"paid":{"SEK":150000}}}
+{"externalId":"S-6001","policy":"F-4001","claimNo":"GS-2026-0811","treatmentFrom":"2026-10-01","diagnosisCode":"ORA-OTIT","currency":"SEK","claimed":400000,"paid":150000,"outcome":"partial","decidedOn":"2026-10-12"}
+{"externalId":"S-6002","policy":"F-4003","claimNo":"GS-2026-0902","treatmentFrom":"2026-09-20","diagnosisCode":"ORT-KORSBAND-H","currency":"SEK","claimed":1200000,"paid":0,"outcome":"rejected","decidedOn":"2026-10-02"}

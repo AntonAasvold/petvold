@@ -519,6 +519,25 @@ export class PostgresClaimsStore implements ClaimsStore, ClaimsOutbox {
     }
   }
 
+  async limitOpening(id: string): Promise<LimitOpening | null> {
+    const { rows } = await this.pool.query(
+      `select id, animal_id, coverage, policy_year_start::text as policy_year_start, currency, policy_id, amount, source, imported_by, imported_at
+         from claims.limit_opening where id = $1`,
+      [id],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      limit: { animalId: r.animal_id, coverage: r.coverage, policyYearStart: r.policy_year_start, currency: r.currency },
+      policyId: r.policy_id,
+      amount: Number(r.amount),
+      source: r.source,
+      importedBy: r.imported_by,
+      importedAt: new Date(r.imported_at).toISOString(),
+    };
+  }
+
   async importDeductiblePeriod(p: DeductiblePeriod): Promise<void> {
     try {
       await this.pool.query(

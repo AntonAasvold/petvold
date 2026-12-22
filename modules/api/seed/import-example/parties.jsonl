@@ -1,0 +1,4 @@
+{"part":"parties","rows":3}
+{"externalId":"K-2001","kind":"person","givenName":"Karin","familyName":"Lindqvist","email":"karin.lindqvist@example.test","phone":"+46701234501","address":{"street":"Hagvägen 4","postalCode":"75320","city":"Uppsala","country":"SE"},"language":"sv"}
+{"externalId":"K-2002","kind":"person","givenName":"Johan","familyName":"Berg","email":"johan.berg@example.test","address":{"street":"Sjögatan 11","postalCode":"41301","city":"Göteborg","country":"SE"},"language":"sv"}
+{"externalId":"K-2003","kind":"person","givenName":"Sofia","familyName":"Holm","email":"sofia.holm@example.test","address":{"street":"Linvägen 2","postalCode":"21445","city":"Malmö","country":"SE"},"language":"sv"}

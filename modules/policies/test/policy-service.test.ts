@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, effectiveTerms, lifeTermsFor, offerPartyOf, type AcceptedDocument, type ApplicationInput, type ImportPolicyInput, type IssueInput, type OfferInput, type ProductOffer } from '../src/index.ts';
+import { InMemoryPolicyStore, PolicyError, PolicyService, addMonths, tariffOf, effectiveTerms, lifeTermsFor, offerPartyOf, type AcceptedDocument, type ApplicationInput, type ImportPolicyInput, type IssueInput, type OfferInput, type ProductOffer } from '../src/index.ts';
 import { underwrite } from '@petvold/underwriting-core';
 import { UNDERWRITING } from '@petvold/underwriting-core/fixtures';
 import { TARIFF } from '@petvold/pricing-core/fixtures';
@@ -677,17 +677,17 @@ test('a product with a tariff is priced at issue, change and renewal; a manual p
   // Issue: Bella's price, 4 934 kr, with the campaign 20 % off: 3 947 kr.
   const p = await s.issue({ ...base, campaignCode: 'PUPPY2026' }, by);
   const t1 = p.terms[0]!;
-  assert.deepEqual([t1.premium, t1.pricing?.result.basePremium, t1.pricing?.input.zone, t1.pricing?.result.tariff?.series], [394_700, 493_400, 'city', 'SE-HUND-TARIFF']);
-  assert.equal((t1.pricing?.input as Record<string, unknown>).postalCode, undefined);
+  assert.deepEqual([t1.premium, tariffOf(t1.pricing)?.result.basePremium, tariffOf(t1.pricing)?.input.zone, tariffOf(t1.pricing)?.result.tariff?.series], [394_700, 493_400, 'city', 'SE-HUND-TARIFF']);
+  assert.equal((tariffOf(t1.pricing)?.input as Record<string, unknown>).postalCode, undefined);
   assert.match((await s.transactions(p.id))[0]!.steps[1]!.note!, /Priced by SE-HUND-TARIFF@1/);
 
   // A manual premium needs the right, and a reason; the computed premium is kept.
   await rejects(s.issue({ ...base, animalId: 'ani_2', premium: { amount: 300_000, currency: 'SEK' } }, by), 'forbidden', /price-override/);
   await rejects(s.issue({ ...base, animalId: 'ani_2', premium: { amount: 300_000, currency: 'SEK' } }, by, { mayOverridePrice: true }), 'validation', /reason/);
   const manual = await s.issue({ ...base, animalId: 'ani_2', premium: { amount: 300_000, currency: 'SEK' }, priceOverride: { reason: 'Loyal customer' } }, by, { mayOverridePrice: true });
-  assert.deepEqual([manual.terms[0]!.premium, manual.terms[0]!.pricing?.override], [300_000, { computedPremium: 493_400, reason: 'Loyal customer', by }]);
+  assert.deepEqual([manual.terms[0]!.premium, tariffOf(manual.terms[0]!.pricing)?.override], [300_000, { computedPremium: 493_400, reason: 'Loyal customer', by }]);
   // The same premium as the tariff's needs no override.
-  assert.equal((await s.issue({ ...base, animalId: 'ani_3', premium: { amount: 493_400, currency: 'SEK' } }, by)).terms[0]!.pricing?.override, undefined);
+  assert.equal(tariffOf((await s.issue({ ...base, animalId: 'ani_3', premium: { amount: 493_400, currency: 'SEK' } }, by)).terms[0]!.pricing)?.override, undefined);
 
   // Change from 1 June to the lower annual limit: priced for the whole term at the new choices.
   now = '2026-06-01T10:00:00.000Z';
@@ -701,7 +701,7 @@ test('a product with a tariff is priced at issue, change and renewal; a manual p
   const renewed = run.renewed.find((r) => r.policyId === p.id)!;
   assert.equal(renewed.premium, 394_700); // 3 000 000 limit kept: 3 947 kr without campaign
   const t2 = (await s.get(p.id)).terms[1]!;
-  assert.deepEqual([t2.pricing?.input.newPolicy, t2.pricing?.result.facts.ageYears], [false, 8]);
+  assert.deepEqual([tariffOf(t2.pricing)?.input.newPolicy, tariffOf(t2.pricing)?.result.facts.ageYears], [false, 8]);
 });
 
 test('a renewal into an older age band gets the higher price, and the event carries it (ADR 0030)', async () => {
@@ -722,14 +722,14 @@ test('a renewal into an older age band gets the higher price, and the event carr
   });
   const p = await s.issue({ market: 'SE', animalId: 'ani_rex', policyholderPartyId: 'pty_anna', productVersion: 'SE-HUND@1', startDate: '2026-04-01', acceptance: { channel: 'web', acceptedAt: now } }, by);
   // 3 000 × 1.3 (7–9 years) × 1.1 (group B) × 1.15 (city) = 4 933.50 -> 4 934 kr.
-  assert.deepEqual([p.terms[0]!.premium, p.terms[0]!.pricing?.result.facts.ageYears], [493_400, 9]);
+  assert.deepEqual([p.terms[0]!.premium, tariffOf(p.terms[0]!.pricing)?.result.facts.ageYears], [493_400, 9]);
 
   now = '2027-02-20T03:00:00.000Z';
   const run = await s.renewalRun({ dryRun: false, markets: '*' }, 'job');
   // 3 000 × 1.6 (10 years and older) × 1.1 × 1.15 = 6 072 kr.
   assert.equal(run.renewed.find((r) => r.policyId === p.id)?.premium, 607_200);
   const t2 = (await s.get(p.id)).terms[1]!;
-  assert.deepEqual([t2.startDate, t2.premium, t2.pricing?.result.facts.ageYears, t2.pricing?.input.newPolicy], ['2027-04-01', 607_200, 10, false]);
+  assert.deepEqual([t2.startDate, t2.premium, tariffOf(t2.pricing)?.result.facts.ageYears, tariffOf(t2.pricing)?.input.newPolicy], ['2027-04-01', 607_200, 10, false]);
   const renewed = (await store.pendingEvents(100)).find((e) => e.type === 'policy.renewed');
   assert.deepEqual(renewed?.data.premium, { amount: 607_200, currency: 'SEK' });
   assert.match((await s.transactions(p.id)).at(-1)!.steps[1]!.note!, /Priced by SE-HUND-TARIFF@1/);
@@ -1027,7 +1027,7 @@ test('life cover is chosen at issue, priced with the tariff and carried in the e
   const t = p.terms[0]!;
   assert.deepEqual(t.life, { sum: 2_000_000, coverFrom: '2026-04-01', coverTo: '2027-04-01', endsAtAgeYears: 10, waitingPeriodDays: 30, valueByAge: LIFE.valueByAge });
   assert.equal(t.premium - without.terms[0]!.premium, 60_000);
-  assert.deepEqual(t.pricing?.result.facts.life, { sum: 2_000_000, rateBp: 300, days: 365, annual: 60_000 });
+  assert.deepEqual(tariffOf(t.pricing)?.result.facts.life, { sum: 2_000_000, rateBp: 300, days: 365, annual: 60_000 });
   const issued = (await store.pendingEvents(100)).filter((e) => e.type === 'policy.issued').at(-1)!;
   assert.deepEqual(issued.data.life, { sum: { amount: 2_000_000, currency: 'SEK' }, coverFrom: '2026-04-01', coverTo: '2027-04-01' });
   assert.equal((await s.quote({ market: 'SE', productVersion: 'SE-HUND@1', startDate: '2026-04-01', animalId: 'ani_b', policyholderPartyId: 'pty_anna', life: { sum: 2_000_000 } })).price.termPremium, t.premium);
@@ -1209,8 +1209,8 @@ test("a policy or application taken out from an offer gets the offer's price whe
   const term = p.terms[0]!;
   assert.equal(p.offerId, o1.id);
   assert.equal(term.premium, o1.premium.amount);
-  assert.ok(term.pricing!.override!.computedPremium > o1.premium.amount, 'the tariff gives more at seven years');
-  assert.equal(term.pricing!.override!.reason, `The offer's price (${o1.id})`);
+  assert.ok(tariffOf(term.pricing)!.override!.computedPremium > o1.premium.amount, 'the tariff gives more at seven years');
+  assert.equal(tariffOf(term.pricing)!.override!.reason, `The offer's price (${o1.id})`);
   assert.deepEqual((await s.transactions(p.id))[0]!.issue!.offer, { offerId: o1.id, priceHeld: true });
   const accepted = await s.getOffer(o1.id);
   assert.deepEqual([accepted.status, accepted.end?.partyId, accepted.end?.acceptedAs], ['accepted', 'pty_anna', { policyId: p.id }]);
@@ -1226,7 +1226,7 @@ test("a policy or application taken out from an offer gets the offer's price whe
   const o2 = await make();
   const elsewhere = await s.issue(taking(o2.id, { policyholderPartyId: 'pty_bo', animalId: 'ani_twin', startDate: '2026-04-01' }), 'cs');
   assert.deepEqual((await s.transactions(elsewhere.id))[0]!.issue!.offer, { offerId: o2.id, priceHeld: false, differences: ['zone'] });
-  assert.equal(elsewhere.terms[0]!.pricing!.override, undefined);
+  assert.equal(tariffOf(elsewhere.terms[0]!.pricing)!.override, undefined);
   assert.notEqual(elsewhere.terms[0]!.premium, o2.premium.amount);
   await rejects(s.issue({ ...taking('ofr_none'), premium: { amount: 1, currency: 'SEK' } }, 'cs'), 'validation', /offerId or premium/);
   await rejects(s.issue(taking('ofr_none'), 'cs'), 'validation', /does not exist/);
@@ -1330,6 +1330,9 @@ test('a policy from the old system keeps its first day, terms, changes and exclu
   assert.deepEqual(p.terms.map((t) => [t.termNo, t.startDate, t.premium, t.deductibleOption]), [[1, '2025-06-01', 420_000, 'standard'], [2, '2026-06-01', 450_000, 'high']]);
   assert.deepEqual(p.terms[1]!.riders.map((r) => [r.description, r.diagnosisCodes, r.source]), [['Left knee', ['M23'], 'manual']]);
   assert.deepEqual(p.terms[1]!.changes?.map((c) => [c.changeNo, c.from, c.premium, c.deductibleOption]), [[1, '2026-09-01', 480_000, 'standard']]);
+  // The premiums are the old system's: marked as such, and never taken for a tariff's in a simulation.
+  assert.deepEqual([...p.terms.map((t) => t.pricing), p.terms[1]!.changes![0]!.pricing], Array(3).fill({ source: 'import', from: 'imp_1 POL-77' }));
+  assert.deepEqual(await s.pricesForSimulation('2025-01-01', '2028-01-01'), []);
   assert.deepEqual(p.versions.map((v) => [v.validFrom, v.validTo, v.termNo, v.changeNo ?? null]), [
     ['2025-06-01', '2026-06-01', 1, null],
     ['2026-06-01', '2026-09-01', 2, null],

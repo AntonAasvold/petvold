@@ -446,6 +446,8 @@ export function claimsStoreSuite(name: string, factory: StoreFactory): void {
       assert.equal(await store.getConsumed(limit(), 'clm_a'), 700_000);
       assert.equal(await store.getConsumed(limit('ani_suite', '2025-04-01')), 0);
       await assert.rejects(store.addLimitOpening({ ...opening, id: 'lop_2' }), (e: unknown) => e instanceof StoreConflictError && e.reason === 'opening_exists');
+      assert.deepEqual(await store.limitOpening('lop_1'), opening);
+      assert.equal(await store.limitOpening('lop_2'), null);
     });
 
     it('a claim from the old system is kept as history, and may open an imported deductible period (ADR 0049)', async (store) => {

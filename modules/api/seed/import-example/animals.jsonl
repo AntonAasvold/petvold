@@ -1,0 +1,4 @@
+{"part":"animals","rows":3}
+{"externalId":"D-3001","species":"dog","breed":"dog-labrador-retriever","sex":"male","neutered":true,"name":"Ludde","birthDate":"2020-05-10","identifiers":[{"type":"microchip","value":"752098100999001"}],"owner":{"party":"K-2001","from":"2020-07-15"}}
+{"externalId":"D-3002","species":"dog","breed":"dog-golden-retriever","sex":"female","neutered":false,"name":"Sigge","birthDate":"2025-09-01","identifiers":[{"type":"microchip","value":"752098100999002"}],"owner":{"party":"K-2002","from":"2025-11-01"}}
+{"externalId":"D-3003","species":"dog","breed":"dog-mixed","sex":"female","neutered":true,"name":"Nala","birthDate":"2018-03-22","identifiers":[{"type":"microchip","value":"752098100999003"}],"owner":{"party":"K-2003","from":"2018-06-01"}}

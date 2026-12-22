@@ -21,6 +21,31 @@ export const isImportPart = (v: unknown): v is ImportPart => typeof v === 'strin
 export interface ImportHeader {
   part: ImportPart;
   rows: number;
+  /** Control totals, measure -> currency -> amount in minor units, e.g. {"premium":{"SEK":1250000}}. Omitted: only the rows are counted. */
+  totals?: Record<string, Record<string, number>>;
+}
+
+/** An amount of a row or of what Petvold holds for it, counted into a control total. */
+export interface ControlAmount {
+  measure: string;
+  currency: string;
+  amount: number;
+}
+
+/**
+ * One line of the reconciliation (ADR 0049, punkt 7): per part, measure and
+ * currency, what the header declares, what the file's rows add up to, and,
+ * once loaded, what Petvold holds for the rows of the file that are loaded.
+ */
+export interface ReconciliationLine {
+  part: ImportPart;
+  measure: string;
+  currency: string;
+  /** From the header. Omitted: the header has no total for the measure. */
+  declared?: number;
+  inFile: number;
+  /** Read back from the modules after loading, for the rows loaded by this run or before. */
+  stored?: number;
 }
 
 /** A row as read from a file: its line number and the object, with the old system's id. */
@@ -60,6 +85,8 @@ export interface ImportRun {
   /** At most MAX_PROBLEMS, in file order; problemCount says how many there were. */
   problems: RowProblem[];
   problemCount: number;
+  /** The control totals: declared, in the files and, once loaded, stored. */
+  reconciliation: ReconciliationLine[];
   createdBy: string;
   createdAt: Timestamp;
   loadedBy?: string;
@@ -91,7 +118,7 @@ export interface ImportsStore {
   runs(filter?: { market?: string }): Promise<ImportRun[]>;
   files(id: string): Promise<{ part: ImportPart; text: string }[]>;
   /** Moves a run from `from` to its new state. ImportConflictError if it is not in `from` any more. */
-  finishRun(id: string, from: ImportStatus, patch: Pick<ImportRun, 'status' | 'parts'> & Partial<Pick<ImportRun, 'loadedBy' | 'loadedAt' | 'failure' | 'problems' | 'problemCount'>>): Promise<void>;
+  finishRun(id: string, from: ImportStatus, patch: Pick<ImportRun, 'status' | 'parts' | 'reconciliation'> & Partial<Pick<ImportRun, 'loadedBy' | 'loadedAt' | 'failure' | 'problems' | 'problemCount'>>): Promise<void>;
   /** ImportConflictError if the externalId of the part is mapped already. */
   addMapping(m: ImportMapping): Promise<void>;
   mapping(part: ImportPart, externalId: string): Promise<ImportMapping | null>;
@@ -121,6 +148,12 @@ export interface PartHandler {
   check(row: ImportRow, refs: RefResolver, market: string): Promise<string[]>;
   /** Stores the row in the module that owns it and returns Petvold's id. */
   load(row: ImportRow, refs: RefResolver, market: string, by: string): Promise<string>;
+  /** The measures of the part's control totals. None: the part is reconciled by its rows only. */
+  measures?: readonly string[];
+  /** The row's amounts for the control totals, as the file has them. Only amounts it can read: a row with problems may give none. */
+  totals?(row: ImportRow, market: string): Promise<ControlAmount[]>;
+  /** What Petvold holds for a loaded row, in the same measures, read back from the module that owns it. */
+  stored?(id: string, market: string): Promise<ControlAmount[]>;
 }
 
 export type PartHandlers = Partial<Record<ImportPart, PartHandler>>;
@@ -131,8 +164,9 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
  * Reads the files: the header, then one JSON object per line with a unique
  * externalId. Pure. Problems are returned, never thrown.
  */
-export function parseFiles(files: { part: string; text: string }[]): { rows: Map<ImportPart, ImportRow[]>; problems: RowProblem[] } {
+export function parseFiles(files: { part: string; text: string }[]): { rows: Map<ImportPart, ImportRow[]>; headers: Map<ImportPart, ImportHeader>; problems: RowProblem[] } {
   const rows = new Map<ImportPart, ImportRow[]>();
+  const headers = new Map<ImportPart, ImportHeader>();
   const problems: RowProblem[] = [];
   const seenParts = new Set<string>();
   for (const f of files) {
@@ -143,9 +177,10 @@ export function parseFiles(files: { part: string; text: string }[]): { rows: Map
     const lines = f.text.split(/\r?\n/);
     while (lines.length && lines.at(-1)!.trim() === '') lines.pop();
     let header: ImportHeader | null = null;
+    let h: Record<string, unknown> | null = null;
     try {
-      const h = JSON.parse(lines[0] ?? '');
-      if (h && h.part === part && Number.isSafeInteger(h.rows) && h.rows >= 0) header = { part, rows: h.rows };
+      h = JSON.parse(lines[0] ?? '');
+      if (h && h.part === part && Number.isSafeInteger(h.rows) && (h.rows as number) >= 0) header = { part, rows: h.rows as number };
     } catch {
       // reported below
     }
@@ -154,6 +189,12 @@ export function parseFiles(files: { part: string; text: string }[]): { rows: Map
       rows.set(part, []);
       continue;
     }
+    if (h!.totals !== undefined) {
+      const totals = readTotals(h!.totals);
+      if (totals) header.totals = totals;
+      else problems.push({ part, line: 1, message: 'totals in the header is an object of measure -> currency -> whole amount in minor units, e.g. {"premium":{"SEK":1250000}}' });
+    }
+    headers.set(part, header);
     if (lines.length - 1 > MAX_ROWS) throw new ImportError('validation', `${part} has more than ${MAX_ROWS} rows: split it into several runs`);
     const out: ImportRow[] = [];
     const ids = new Set<string>();
@@ -186,7 +227,33 @@ export function parseFiles(files: { part: string; text: string }[]): { rows: Map
     if (lines.length - 1 !== header.rows) problems.push({ part, line: 1, message: `The header says ${header.rows} rows, the file has ${lines.length - 1}` });
     rows.set(part, out);
   }
-  return { rows, problems };
+  return { rows, headers, problems };
+}
+
+const CURRENCY = /^[A-Z]{3}$/;
+
+/** The header's totals, or null when they are not measure -> currency -> whole amount. */
+function readTotals(v: unknown): Record<string, Record<string, number>> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: Record<string, Record<string, number>> = {};
+  for (const [measure, byCurrency] of Object.entries(v)) {
+    if (!byCurrency || typeof byCurrency !== 'object' || Array.isArray(byCurrency)) return null;
+    out[measure] = {};
+    for (const [currency, amount] of Object.entries(byCurrency)) {
+      if (!CURRENCY.test(currency) || !Number.isSafeInteger(amount) || (amount as number) < 0) return null;
+      out[measure]![currency] = amount as number;
+    }
+  }
+  return out;
+}
+
+/** Adds amounts into measure -> currency -> sum. */
+function addInto(sums: Map<string, Map<string, number>>, amounts: ControlAmount[]) {
+  for (const a of amounts) {
+    const m = sums.get(a.measure) ?? new Map<string, number>();
+    m.set(a.currency, (m.get(a.currency) ?? 0) + a.amount);
+    sums.set(a.measure, m);
+  }
 }
 
 export interface ImportsDeps {
@@ -213,6 +280,7 @@ export class ImportsService {
       parts: checked.parts,
       problems: checked.problems.slice(0, MAX_PROBLEMS),
       problemCount: checked.problems.length,
+      reconciliation: checked.reconciliation,
       createdBy: by,
       createdAt: this.d.clock.now(),
     };
@@ -235,7 +303,7 @@ export class ImportsService {
     const files = await this.d.store.files(id);
     const checked = await this.check(run.market, files, handlers);
     if (checked.problems.length) {
-      await this.d.store.finishRun(id, 'validated', { status: 'invalid', parts: checked.parts, problems: checked.problems.slice(0, MAX_PROBLEMS), problemCount: checked.problems.length });
+      await this.d.store.finishRun(id, 'validated', { status: 'invalid', parts: checked.parts, reconciliation: checked.reconciliation, problems: checked.problems.slice(0, MAX_PROBLEMS), problemCount: checked.problems.length });
       return this.run(id);
     }
     const ids = new Map<string, string>();
@@ -252,7 +320,8 @@ export class ImportsService {
           petvoldId = await handler!.load(row, refs, run.market, by);
         } catch (err) {
           const failure: RowProblem = { part, line: row.line, externalId: row.externalId, message: err instanceof Error ? err.message : String(err) };
-          await this.d.store.finishRun(id, 'validated', { status: 'failed', parts, loadedBy: by, loadedAt: at, failure });
+          const reconciliation = await this.readBack(run.market, checked.rows, checked.reconciliation, handlers);
+          await this.d.store.finishRun(id, 'validated', { status: 'failed', parts, reconciliation, loadedBy: by, loadedAt: at, failure });
           return this.run(id);
         }
         await this.d.store.addMapping({ part, externalId: row.externalId, id: petvoldId, importId: id, hash: row.hash, at: this.d.clock.now() });
@@ -260,7 +329,8 @@ export class ImportsService {
         count!.loaded = (count!.loaded ?? 0) + 1;
       }
     }
-    await this.d.store.finishRun(id, 'validated', { status: 'loaded', parts, loadedBy: by, loadedAt: at });
+    const reconciliation = await this.readBack(run.market, checked.rows, checked.reconciliation, handlers);
+    await this.d.store.finishRun(id, 'validated', { status: 'loaded', parts, reconciliation, loadedBy: by, loadedAt: at });
     return this.run(id);
   }
 
@@ -279,7 +349,7 @@ export class ImportsService {
   }
 
   private async check(market: string, files: { part: string; text: string }[], handlers: PartHandlers) {
-    const { rows, problems } = parseFiles(files);
+    const { rows, headers, problems } = parseFiles(files);
     for (const part of rows.keys()) if (!handlers[part]) throw new ImportError('validation', `${part} cannot be imported yet`);
     // Rows loaded before: the same content is skipped, other content is a problem (rerun, not a change: ADR 0049).
     const mapped = new Map<string, ImportMapping>();
@@ -303,8 +373,63 @@ export class ImportsService {
       const unchanged = list.filter((r) => mapped.has(`${part}:${r.externalId}`)).length;
       parts.push({ part, rows: list.length, new: list.length - unchanged, unchanged });
     }
+    const reconciliation: ReconciliationLine[] = [];
+    for (const part of IMPORT_PARTS) {
+      const list = rows.get(part);
+      const header = headers.get(part);
+      if (!list || !header) continue;
+      const handler = handlers[part]!;
+      const measures = handler.measures ?? [];
+      const declared = header.totals ?? {};
+      for (const m of Object.keys(declared)) {
+        if (!measures.includes(m)) problems.push({ part, line: 1, message: measures.length ? `The header has a total for ${m}; ${part} has totals for ${measures.join(', ')}` : `The header has a total for ${m}; ${part} has no totals but the rows` });
+      }
+      const sums = new Map<string, Map<string, number>>();
+      for (const row of list) addInto(sums, (await handler.totals?.(row, market)) ?? []);
+      for (const measure of measures) {
+        const inFile = sums.get(measure) ?? new Map<string, number>();
+        const given = declared[measure];
+        const currencies = [...new Set([...inFile.keys(), ...Object.keys(given ?? {})])].sort();
+        for (const currency of currencies) {
+          const counted = inFile.get(currency) ?? 0;
+          const line: ReconciliationLine = { part, measure, currency, inFile: counted };
+          if (given) {
+            line.declared = given[currency] ?? 0;
+            if (line.declared !== counted) problems.push({ part, line: 1, message: `The header says ${measure} ${currency} ${line.declared}, the rows add up to ${counted}` });
+          }
+          reconciliation.push(line);
+        }
+      }
+    }
     problems.sort((a, b) => IMPORT_PARTS.indexOf(a.part) - IMPORT_PARTS.indexOf(b.part) || a.line - b.line);
-    return { rows, mapped, problems, parts };
+    return { rows, mapped, problems, parts, reconciliation };
+  }
+
+  /**
+   * The reconciliation after loading (ADR 0049, punkt 7): what Petvold holds
+   * for the file's rows that are loaded, by this run or before, read back from
+   * the modules and set beside the header and the file.
+   */
+  private async readBack(market: string, rows: Map<ImportPart, ImportRow[]>, lines: ReconciliationLine[], handlers: PartHandlers): Promise<ReconciliationLine[]> {
+    const out = lines.map((l) => ({ ...l }));
+    for (const [part, list] of rows) {
+      const handler = handlers[part];
+      if (!handler?.stored || !handler.measures?.length) continue;
+      const sums = new Map<string, Map<string, number>>();
+      for (const row of list) {
+        const m = await this.d.store.mapping(part, row.externalId);
+        if (m) addInto(sums, await handler.stored(m.id, market));
+      }
+      for (const measure of handler.measures) {
+        const byCurrency = sums.get(measure) ?? new Map<string, number>();
+        for (const l of out.filter((x) => x.part === part && x.measure === measure)) l.stored = byCurrency.get(l.currency) ?? 0;
+        // Petvold holds a currency the file does not have: shown, so it is not missed.
+        for (const [currency, amount] of byCurrency) {
+          if (!out.some((x) => x.part === part && x.measure === measure && x.currency === currency)) out.push({ part, measure, currency, inFile: 0, stored: amount });
+        }
+      }
+    }
+    return out;
   }
 
   /** Finds rows of earlier parts: in these files, loaded in this run, or mapped in an earlier import. */

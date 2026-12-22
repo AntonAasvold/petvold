@@ -99,3 +99,51 @@ test('a row the module refuses while loading stops the run, and a new run of the
   await service.load(rerun.id, handlers, 'b@example.test');
   assert.deepEqual(stored, ['party K1', 'party K2', 'party K3']);
 });
+
+test('control totals in the header must match the rows, and after loading the modules are read back beside them', async () => {
+  const { service, handlers } = setup();
+  const held = new Map<string, number>();
+  handlers.parties = {
+    ...handlers.parties!,
+    measures: ['fee'],
+    totals: async (row) => (typeof row.data.fee === 'number' ? [{ measure: 'fee', currency: String(row.data.currency), amount: row.data.fee }] : []),
+    load: async (row) => {
+      // The module keeps a little less for K2, so the reconciliation shows a difference.
+      held.set(`pty_${row.externalId}`, Number(row.data.fee) - (row.externalId === 'K2' ? 1 : 0));
+      return `pty_${row.externalId}`;
+    },
+    stored: async (id) => [{ measure: 'fee', currency: 'SEK', amount: held.get(id)! }],
+  };
+  const rows = [
+    { externalId: 'K1', name: 'Anna', fee: 100, currency: 'SEK' },
+    { externalId: 'K2', name: 'Bo', fee: 50, currency: 'SEK' },
+    { externalId: 'K3', name: 'Cia', fee: 7, currency: 'NOK' },
+  ];
+  const withTotals = (totals: unknown) => ({ part: 'parties', text: [JSON.stringify({ part: 'parties', rows: 3, totals }), ...rows.map((r) => JSON.stringify(r))].join('\n') });
+
+  const wrong = await service.validate('SE', [withTotals({ fee: { SEK: 140, NOK: 7, DKK: 1 }, premium: { SEK: 1 } })], handlers, 'a@example.test');
+  assert.equal(wrong.status, 'invalid');
+  assert.deepEqual(wrong.problems.map((p) => [p.line, p.message]), [
+    [1, 'The header has a total for premium; parties has totals for fee'],
+    [1, 'The header says fee DKK 1, the rows add up to 0'],
+    [1, 'The header says fee SEK 140, the rows add up to 150'],
+  ]);
+  assert.match((await service.validate('SE', [withTotals({ fee: { SEK: -1 } })], handlers, 'a@example.test')).problems[0]!.message, /totals in the header is an object/);
+
+  const right = await service.validate('SE', [withTotals({ fee: { SEK: 150, NOK: 7 } })], handlers, 'a@example.test');
+  assert.equal(right.status, 'validated', JSON.stringify(right.problems));
+  assert.deepEqual(right.reconciliation, [
+    { part: 'parties', measure: 'fee', currency: 'NOK', declared: 7, inFile: 7 },
+    { part: 'parties', measure: 'fee', currency: 'SEK', declared: 150, inFile: 150 },
+  ]);
+  const loaded = await service.load(right.id, handlers, 'b@example.test');
+  // Read back as the module holds it: K3 is held in SEK by this module, so NOK holds nothing and SEK holds all three.
+  assert.deepEqual(loaded.reconciliation, [
+    { part: 'parties', measure: 'fee', currency: 'NOK', declared: 7, inFile: 7, stored: 0 },
+    { part: 'parties', measure: 'fee', currency: 'SEK', declared: 150, inFile: 150, stored: 156 },
+  ]);
+
+  // Without totals in the header the rows are still added up, and nothing is compared.
+  const plain = await service.validate('SE', [file('parties', [{ externalId: 'K9', name: 'Dan', fee: 5, currency: 'SEK' }])], handlers, 'a@example.test');
+  assert.deepEqual(plain.reconciliation, [{ part: 'parties', measure: 'fee', currency: 'SEK', inFile: 5 }]);
+});

@@ -55,6 +55,7 @@ export const SECTIONS: Section[] = [
   { group: 'product', path: '/reference-data', label: 'nav.reference', icon: 'tags', anyOf: ['catalog:read'] },
   // Integration and operations.
   { group: 'operations', path: '/jobs', label: 'nav.jobs', icon: 'clock', anyOf: ['jobs:read'], count: { path: '/v1/relay-dead-letters', query: {} } },
+  { group: 'operations', path: '/imports', label: 'nav.imports', icon: 'file-import', anyOf: ['imports:read'] },
   { group: 'operations', path: '/webhooks', label: 'nav.webhooks', icon: 'plug', anyOf: ['webhooks:read'], count: { path: '/v1/webhook-deliveries', query: { status: 'dead' } } },
   { group: 'operations', path: '/settings', label: 'nav.settings', icon: 'gear', anyOf: ['access:read', 'parties:privacy', 'notices:read'] },
   { path: '/docs', label: 'nav.docs', icon: 'book', anyOf: [] },

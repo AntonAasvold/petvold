@@ -1,5 +1,5 @@
 /**
- * ImportsStore against the schema `imports` (migration 0092). Connect with the
+ * ImportsStore against the schema `imports` (migrations 0092 to 0096). Connect with the
  * service role `imports_service`: it may insert and read, and only finish a
  * run, so a file or a mapping never changes.
  */
@@ -17,6 +17,7 @@ function run(r: Record<string, any>): ImportRun {
     parts: r.parts,
     problems: r.problems,
     problemCount: r.problem_count,
+    reconciliation: r.reconciliation,
     createdBy: r.created_by,
     createdAt: iso(r.created_at),
     ...(r.loaded_by ? { loadedBy: r.loaded_by, loadedAt: iso(r.loaded_at) } : {}),
@@ -36,8 +37,8 @@ export class PostgresImportsStore implements ImportsStore {
     try {
       await client.query('begin');
       await client.query(
-        `insert into imports.run (import_id, market, status, parts, problems, problem_count, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [r.id, r.market, r.status, JSON.stringify(r.parts), JSON.stringify(r.problems), r.problemCount, r.createdBy, r.createdAt],
+        `insert into imports.run (import_id, market, status, parts, problems, problem_count, reconciliation, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [r.id, r.market, r.status, JSON.stringify(r.parts), JSON.stringify(r.problems), r.problemCount, JSON.stringify(r.reconciliation), r.createdBy, r.createdAt],
       );
       for (const f of files) await client.query(`insert into imports.file (import_id, part, content) values ($1, $2, $3)`, [r.id, f.part, f.text]);
       await client.query('commit');
@@ -66,7 +67,7 @@ export class PostgresImportsStore implements ImportsStore {
 
   async finishRun(id: string, from: ImportStatus, patch: Parameters<ImportsStore['finishRun']>[2]) {
     const { rowCount } = await this.pool.query(
-      `update imports.run set status = $3, parts = $4,
+      `update imports.run set status = $3, parts = $4, reconciliation = $10,
          problems = coalesce($5, problems), problem_count = coalesce($6, problem_count),
          loaded_by = coalesce($7, loaded_by), loaded_at = coalesce($8, loaded_at), failure = coalesce($9, failure)
        where import_id = $1 and status = $2`,
@@ -80,6 +81,7 @@ export class PostgresImportsStore implements ImportsStore {
         patch.loadedBy ?? null,
         patch.loadedAt ?? null,
         patch.failure ? JSON.stringify(patch.failure) : null,
+        JSON.stringify(patch.reconciliation),
       ],
     );
     if (rowCount !== 1) throw new ImportConflictError(`Import ${id} is not ${from}`);

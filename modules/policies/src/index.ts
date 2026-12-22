@@ -175,8 +175,8 @@ export interface Term {
   transactionId: string;
   /** Changes of the choices during the term, oldest first (ADR 0029). Each never changes. */
   changes?: TermChange[];
-  /** How the premium was priced by the tariff, if the product has one (ADR 0030). */
-  pricing?: TermPricing;
+  /** How the premium was priced: by the tariff, if the product has one (ADR 0030), or taken from the old system (ADR 0049). */
+  pricing?: TermPricing | ImportedPricing;
   /** Life cover in the term (ADR 0043). Omitted: none. */
   life?: LifeTerms;
   /** The insurer's price fields about the policy (ADR 0045), field -> value. Omitted: none. */
@@ -218,6 +218,23 @@ export interface TermPricing {
   override?: { computedPremium: number; reason: string; by: string };
 }
 
+/**
+ * A premium taken over from the insurer's old system (ADR 0049, punkt 2): no
+ * tariff priced it, so there is nothing to recompute or simulate. The first
+ * renewal in Petvold prices with the tariff.
+ */
+export interface ImportedPricing {
+  source: 'import';
+  /** The import part and the old system's id. */
+  from: string;
+}
+
+/** Whether a term's pricing is the tariff's evidence, not a premium from an import. */
+export const isTariffPricing = (p: TermPricing | ImportedPricing | undefined): p is TermPricing => !!p && !('source' in p && p.source === 'import');
+
+/** The tariff's evidence for a term or change, or undefined when it has none or its premium came from an import. */
+export const tariffOf = (p: TermPricing | ImportedPricing | undefined): TermPricing | undefined => (isTariffPricing(p) ? p : undefined);
+
 /** New choices from a day during a term. The versions from that day carry its changeNo. */
 export interface TermChange {
   /** 1, 2, 3 … within the term. */
@@ -228,7 +245,7 @@ export interface TermChange {
   /** The premium for a whole term at the new choices; the days from `from` are charged at this rate. */
   premium: number;
   transactionId: string;
-  pricing?: TermPricing;
+  pricing?: TermPricing | ImportedPricing;
   /** New life cover from `from` (ADR 0043). Omitted with lifeRemoved unset: the life cover is as before. */
   life?: LifeTerms;
   /** The life cover ends from `from`. */
@@ -1220,8 +1237,8 @@ export class PolicyService implements PolicyPort {
     const out: (StoredPrice & { market: string })[] = [];
     for (const id of await this.d.store.startingBetween(from, to)) {
       const p = await this.get(id);
-      const add = (termNo: number, day: ISODate, pricing: TermPricing | undefined, changeNo?: number) => {
-        if (!pricing || day < from || day >= to) return;
+      const add = (termNo: number, day: ISODate, pricing: TermPricing | ImportedPricing | undefined, changeNo?: number) => {
+        if (!isTariffPricing(pricing) || day < from || day >= to) return;
         out.push({
           market: p.market,
           policyId: p.id,
@@ -1950,7 +1967,7 @@ export class PolicyService implements PolicyPort {
     const rebased: { changeNo: number; from: ISODate; as: number }[] = [];
     if (later.length) {
       if (!pricing) throw new PolicyError('conflict', `Policy ${policyId} has later changes from ${later.map((c) => c.from).join(', ')}; without a tariff their premium cannot be worked out again. Change from ${later.at(-1)!.from} or later, or cancel and register them again`);
-      if (later.some((c) => c.pricing?.override)) throw new PolicyError('conflict', `A later change has a manual price; register this change from ${later.at(-1)!.from} or later`);
+      if (later.some((c) => isTariffPricing(c.pricing) && c.pricing.override)) throw new PolicyError('conflict', `A later change has a manual price; register this change from ${later.at(-1)!.from} or later`);
       // The new change states its life cover outright, so the versions after it never take it from a change before it in number.
       change.life = lifeAfter;
       if (!lifeAfter) {
@@ -2455,7 +2472,8 @@ export class PolicyService implements PolicyPort {
   }
 
   /** The note on the transaction's priced step. */
-  private pricedNote(p: TermPricing | undefined): string {
+  private pricedNote(p: TermPricing | ImportedPricing | undefined): string {
+    if (p && !isTariffPricing(p)) return 'Premium from the old system, kept as it was (ADR 0049)';
     if (!p) return 'Premium given by the caller (the product has no tariff)';
     const ref = p.result.tariff ? `${p.result.tariff.series}@${p.result.tariff.version}` : 'the tariff';
     return p.override ? `Manual premium (${p.override.reason}); the tariff ${ref} gave ${p.override.computedPremium}` : `Priced by ${ref}`;
@@ -3202,6 +3220,11 @@ export class PolicyService implements PolicyPort {
     return this.get(policyId);
   }
 
+  /** The currency of a product version on a day, or null when it does not exist then: for an import's control totals (ADR 0049). */
+  async productCurrency(productVersion: string, on: ISODate): Promise<string | null> {
+    return (await this.d.products.offer(productVersion, on))?.currency ?? null;
+  }
+
   /**
    * Checks a policy from the insurer's old system as importPolicy would, without
    * storing it (ADR 0049). Returns the problems, or an empty list. `inFiles`:
@@ -3286,7 +3309,8 @@ export class PolicyService implements PolicyPort {
       });
       const txId = this.d.ids.next('ptx');
       const note = `Imported from the old system: ${input.source}`;
-      terms.push({ policyId, termNo: i + 1, startDate: t.startDate, endDate: t.endDate, productVersion: t.productVersion, currency: offer!.currency, vetCare: termsOf, deductibleOption, premium: t.premium, riders, transactionId: txId });
+      const imported: ImportedPricing = { source: 'import', from: input.source };
+      terms.push({ policyId, termNo: i + 1, startDate: t.startDate, endDate: t.endDate, productVersion: t.productVersion, currency: offer!.currency, vetCare: termsOf, deductibleOption, premium: t.premium, riders, transactionId: txId, pricing: imported });
       // Each change cuts the term's versions at its day, as a change made in Petvold does.
       const cuts = [t.startDate, ...(t.changes ?? []).map((c) => c.from), t.endDate];
       for (const [n, c] of (t.changes ?? []).entries()) {
@@ -3301,7 +3325,7 @@ export class PolicyService implements PolicyPort {
         const { deductibleOption: option, ...vet } = changed;
         const changeTx = this.d.ids.next('ptx');
         changes.push({
-          change: { policyId, termNo: i + 1, changeNo: n + 1, from: c.from, vetCare: vet, deductibleOption: option, premium: c.premium, transactionId: changeTx },
+          change: { policyId, termNo: i + 1, changeNo: n + 1, from: c.from, vetCare: vet, deductibleOption: option, premium: c.premium, transactionId: changeTx, pricing: imported },
           tx: {
             id: changeTx,
             policyId,

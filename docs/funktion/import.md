@@ -2,7 +2,7 @@
 
 Ett bolag som börjar använda Petvold flyttar sitt bestånd från sitt gamla system med filer, en per del (ADR 0049). Filerna prövas först utan att något sparas. En annan person läser sedan in dem. Varje rad behåller det gamla systemets id, och kopplingen till Petvolds id sparas med körningen.
 
-Steg I1 till I4 är byggda: parter, djur, policyer med sin historik, betalare med öppna fakturor, avslutade skador, förbrukat försäkringsbelopp, öppna självriskperioder och öppna skador, med en ingående verifikation i bokföringen. Back office för körningen och exempelfiler kommer i steg I5.
+Alla steg, I1 till I5, är byggda: parter, djur, policyer med sin historik, betalare med öppna fakturor, avslutade skador, förbrukat försäkringsbelopp, öppna självriskperioder och öppna skador, med en ingående verifikation i bokföringen. Filerna har kontrollsummor, och körningen ger en avstämning. Back office har en vy för importer, och demon har [exempelfiler](#exempelfilerna).
 
 ## Filerna
 
@@ -31,6 +31,7 @@ En fil per del i formatet JSON Lines: ett JSON-objekt per rad. Första raden är
 | `claims` | `ImportClaimRow`: en skada som inte är avslutad. Se [Öppna skador](#öppna-skador). | `policies` |
 
 - **`externalId`** är det gamla systemets id, högst 100 tecken, och unikt inom delen.
+- **Kontrollsummor** kan stå i huvudet för de delar som har belopp. Se [Kontrollsummor](#kontrollsummor).
 - **Marknaden** gäller hela körningen och anges med filerna.
 - **En hänvisning** till en annan del görs med dess `externalId`. Raden kan finnas i samma körning eller ha lästs in i en tidigare körning.
 - **Ägarens datum** behålls, så att ägarskapet börjar samma dag som i det gamla systemet. Bara den nuvarande ägaren tas med.
@@ -46,7 +47,7 @@ En policy tas med sin historik, så att väntetiden och det obrutna skyddet räk
 
 - **`inceptionDate`** är första dagen för den allra första termen. Den kan ligga före den första termen i filen, om äldre termer inte tas med.
 - **`terms`** är termerna i ordning. Varje term börjar den dag den förra slutar (`endDate` räknas inte med). Det gamla systemets produkt anges som den produktversion i Petvold den motsvarar. Valen (`vetCare`) prövas mot produktversionen.
-- **`premium`** är termens premie i det gamla systemet, i minsta enhet och utan skatt. Ingen tariff räknar om den.
+- **`premium`** är termens premie i det gamla systemet, i minsta enhet och utan skatt. Ingen tariff räknar om den. Termen och ändringarna får `pricing: {"source": "import", "from": "policies F-501"}` i stället för tariffens underlag. Därför kommer de inte med när en tariff simuleras mot sparade priser.
 - **`changes`** är ändringar av valen inom termen. Varje ändring gäller från sin dag till nästa ändring eller till termens slut, och `premium` är premien för en hel term med de nya valen. Skaderegleringen ser ändringen från dess dag.
 - **`riders`** är undantagen för djuret, med diagnoskoder och datum.
 - **`cancellation`** anger att policyn är uppsagd, med första dagen den inte gäller och orsaken. En återbetalning gjordes i det gamla systemet, och ingen räknas här.
@@ -163,6 +164,46 @@ När en körning har lästs in, eller har stoppat efter en del rader, bokförs e
 
 Reserverna för öppna skador finns i skadereskontran och kommer inte med i verifikationen. Petvolds bokföring bokför inga reserver, inte heller för skador som anmäls i Petvold. Inga premier eller utbetalningar bokförs på nytt.
 
+## Kontrollsummor
+
+Huvudet kan ha kontrollsummor för en del med belopp: mått, valuta och summan i minsta enhet. Det gamla systemet räknar dem när filen tas ut:
+
+```json
+{"part":"policies","rows":3,"totals":{"premium":{"SEK":1260000}}}
+```
+
+| Del | Mått | Vad som summeras |
+| --- | --- | --- |
+| `policies` | `premium` | Premien som policyn slutar med: sista termens premie, efter den sista ändringen inom termen |
+| `payers` | `openInvoices` | De öppna fakturornas belopp |
+| `claim-history` | `paid` | Det utbetalda |
+| `limits` | `consumed` | Det förbrukade beloppet |
+| `claims` | `reserve` | Reserven |
+
+- **Stämmer en kontrollsumma inte** med raderna blir körningen `invalid`, med felet på rad 1. Den kan då inte läsas in.
+- **Ett mått som delen inte har** är också ett fel.
+- **Utan kontrollsummor** räknas bara raderna. Summorna i filen visas ändå i avstämningen.
+
+## Avstämning
+
+Körningen har en avstämning (`reconciliation`), en rad per del, mått och valuta:
+
+```json
+{ "part": "claims", "measure": "reserve", "currency": "SEK", "declared": 255000, "inFile": 255000, "stored": 255000 }
+```
+
+- **`declared`** är kontrollsumman i huvudet. Den saknas om huvudet inte har någon.
+- **`inFile`** är vad raderna summerar till.
+- **`stored`** finns när körningen är `loaded` eller `failed`. Det är vad Petvold har sparat för filens rader, de som lästes in nu och de som lästes in förut. Varje modul läser tillbaka det från sitt eget lager:
+  - premien från policyn
+  - fakturornas belopp från betalarkontot
+  - det utbetalda från historiken
+  - balansen från skadereskontran
+  - den reserv skadan har kvar
+
+  Om en skada redan har fått ett beslut är reserven släppt. Då skiljer sig `stored` från filen, och det är rätt.
+- **Avstämningen sparas** med körningen. I back office kan den hämtas som en CSV-fil.
+
 ## Pröva
 
 `POST /v1/imports` tar filerna som `multipart/form-data`, med marknaden i fältet `market` och en fil per del i ett fält med delens namn.
@@ -180,7 +221,7 @@ Varje rad prövas mot sitt schema i kontraktet och sedan av modulen som äger de
 - en betalare som inte är försäkringstagaren, ett betalarkonto som redan finns, och en betalreferens som redan används
 - en skada, ett försäkringsår eller en självriskperiod som policyn inte gällde för, en diagnosgrupp som reglerna saknar, och en balans eller period som redan finns
 - en öppen skada med ett skadenummer som står på två rader, en tid som inte stämmer eller en bilaga utan giltig referens
-- ett huvud som säger ett annat antal rader än filen har
+- ett huvud som säger ett annat antal rader än filen har, eller en kontrollsumma som inte stämmer
 
 Körningen sparas med filerna och blir `validated` om inget är fel, annars `invalid` med felen per rad:
 
@@ -209,7 +250,7 @@ Rad 1 är huvudet. Högst 500 fel visas, och `problemCount` säger hur många de
 - **Prövas igen.** Filerna prövas mot det som finns i Petvold just då. Ett nytt fel gör körningen `invalid`, och inget läses in.
 - **Delarna läses in i ordning:** parter, djur, policyer, betalare, skadehistorik, förbrukat belopp, självriskperioder och öppna skador. Varje rad sparas av modulen som äger den, med den som läser in som den som gjorde det.
 - **Kopplingen sparas.** Varje rads koppling från `externalId` till Petvolds id sparas med körningen.
-- **Resultatet** blir `loaded`, med antalet inlästa rader per del (`parts[].loaded`). Det stäms av mot huvudet.
+- **Resultatet** blir `loaded`, med antalet inlästa rader per del (`parts[].loaded`) och avstämningen läst tillbaka från modulerna (`reconciliation[].stored`).
 - **Om en rad inte går att spara** blir körningen `failed`, med raden i `failure`. Raderna före den är inlästa, och en ny körning med samma filer hoppar över dem.
 
 ## Köra igen
@@ -232,6 +273,23 @@ Ingen standardroll har rättigheterna. Bolaget lägger till en roll för flytten
 ```
 
 En roll bunden till en klinik, försäkringar eller en kund kan inte importera. Anroparen ser bara körningar i sina marknader.
+
+## I back office
+
+Under *Drift › Importer* finns körningarna, nyast först, för den som har `imports:read`.
+- **Pröva filer:** den som har `imports:run` väljer marknaden och en fil per del och prövar dem. Körningen öppnas sedan.
+- **Körningen** visar:
+  - delarna med rader, nya, inlästa förut och inlästa nu
+  - avstämningen med huvudet, raderna och det Petvold har sparat, och om de stämmer
+  - felen per rad
+- **Läs in** visas när körningen är `validated`, men inte för den som prövade den: fyra ögon.
+- **Hämta avstämningen** ger en CSV-fil med belopp i minsta enhet, en rad per del, mått och valuta.
+
+## Exempelfilerna
+
+`modules/api/seed/import-example/` har en fil per del: tre kunder med var sin hund, policyer med historik, betalare med öppna fakturor, skadehistorik, ett förbrukat belopp, en självriskperiod och två öppna skador. Alla huvuden har kontrollsummor. Filerna går att läsa in i dev-servern och i [demon](../teknik/demo.md#importera-exempelfilerna), med `dev-all` som prövar och `dev-all-2` som läser in. Exempeldatan där har rollen `migration`.
+
+Termerna löper till hösten 2027. Efter det behöver datumen i filerna flyttas fram.
 
 ## Gränser
 

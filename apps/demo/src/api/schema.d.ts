@@ -3424,7 +3424,14 @@ export interface paths {
          *     per part, in the form part named by it: `parties`, `animals`,
          *     `policies`, `payers`, `claim-history`, `limits`, `deductible-periods`,
          *     `claims`. The first line of a file is its header,
-         *     `{"part":"parties","rows":2}`; each row after it is one object with the
+         *     `{"part":"parties","rows":2}`, with control totals for a part with
+         *     amounts, measure -> currency -> minor units:
+         *     `{"part":"policies","rows":2,"totals":{"premium":{"SEK":905000}}}`.
+         *     The measures are `premium` for policies (each policy's last term at its
+         *     last change), `openInvoices` for payers, `paid` for claim-history,
+         *     `consumed` for limits and `reserve` for claims. A total given must match
+         *     the rows, else the run is invalid (ADR 0049, punkt 3). Each row after
+         *     the header is one object with the
          *     old system's id in `externalId`, as the schemas `ImportPartyRow`,
          *     `ImportAnimalRow`, `ImportPolicyRow`, `ImportPayerRow`,
          *     `ImportClaimHistoryRow`, `ImportLimitRow`, `ImportDeductiblePeriodRow`
@@ -7265,11 +7272,26 @@ export interface components {
             /** @description At most 500, in file order. */
             problems: components["schemas"]["ImportProblem"][];
             problemCount: number;
+            /** @description The control totals per part, measure and currency (ADR 0049, punkt 7). Runs from before ADR 0049 I5 have none. */
+            reconciliation: components["schemas"]["ImportReconciliationLine"][];
             createdBy: string;
             createdAt: components["schemas"]["DateTime"];
             loadedBy?: string;
             loadedAt?: components["schemas"]["DateTime"];
             failure?: components["schemas"]["ImportProblem"];
+        };
+        ImportReconciliationLine: {
+            /** @enum {string} */
+            part: "parties" | "animals" | "policies" | "payers" | "claim-history" | "limits" | "deductible-periods" | "claims";
+            /** @enum {string} */
+            measure: "premium" | "openInvoices" | "paid" | "consumed" | "reserve";
+            currency: components["schemas"]["Currency"];
+            /** @description The header's total. Omitted: the header has none for the measure. */
+            declared?: number;
+            /** @description What the file's rows add up to. */
+            inFile: number;
+            /** @description Set once loaded or failed: what Petvold holds for the rows of the file that are loaded, by this run or before, read back from the modules. The open reserve is what is left after decisions; an open invoice counts at its imported total. */
+            stored?: number;
         };
         ImportProblem: {
             /** @enum {string} */
@@ -7904,7 +7926,7 @@ export interface components {
             premium: components["schemas"]["NonNegativeMoney"];
             riders: components["schemas"]["Rider"][];
             transactionId: string;
-            pricing?: components["schemas"]["TermPricing"];
+            pricing?: components["schemas"]["TermPricing"] | components["schemas"]["ImportedPricing"];
             life?: components["schemas"]["LifeTerms"];
             /** @description The price fields about the policy (ADR 0045). Omitted: none. */
             fields?: components["schemas"]["PriceFieldValues"];
@@ -7916,7 +7938,7 @@ export interface components {
                 deductibleOption: string;
                 premium: components["schemas"]["NonNegativeMoney"];
                 transactionId: string;
-                pricing?: components["schemas"]["TermPricing"];
+                pricing?: components["schemas"]["TermPricing"] | components["schemas"]["ImportedPricing"];
                 /** @description The life cover from the change on (ADR 0043). */
                 life?: components["schemas"]["LifeTerms"];
                 /** @description The life cover ends from the change. Without it and life: as before. */
@@ -8417,6 +8439,13 @@ export interface components {
         /** @description Why the premium differs from the tariff's (ADR 0030). The computed premium is kept next to it. */
         PriceOverride: {
             reason: string;
+        };
+        /** @description The premium was taken over from the old system (ADR 0049, punkt 2). No tariff priced it, so it is not recomputed or simulated; the first renewal prices with the tariff. */
+        ImportedPricing: {
+            /** @enum {string} */
+            source: "import";
+            /** @description The import part and the old system's id. */
+            from: string;
         };
         /** @description How the premium was priced (ADR 0030), so it can be explained and recomputed. The zone, never the postal code. */
         TermPricing: {

@@ -11,6 +11,7 @@ export function runOf(n: number, o: Partial<ImportRun> = {}): ImportRun {
     parts: [{ part: 'parties', rows: 2, new: 2, unchanged: 0 }],
     problems: [],
     problemCount: 0,
+    reconciliation: [],
     createdBy: 'a@example.test',
     createdAt: `2026-12-20T10:00:0${n}.000Z`,
     ...o,
@@ -31,10 +32,12 @@ export function importsStoreSuite(name: string, make: () => Promise<{ store: Imp
       assert.deepEqual((await store.run('imp_2'))?.problems, [{ part: 'parties', line: 2, message: 'Not valid JSON' }]);
 
       const parts = [{ part: 'parties' as const, rows: 2, new: 2, unchanged: 0, loaded: 2 }];
-      await store.finishRun('imp_1', 'validated', { status: 'loaded', parts, loadedBy: 'b@example.test', loadedAt: '2026-12-20T11:00:00.000Z' });
+      const reconciliation = [{ part: 'policies' as const, measure: 'premium', currency: 'SEK', declared: 420_000, inFile: 420_000, stored: 420_000 }];
+      await store.finishRun('imp_1', 'validated', { status: 'loaded', parts, reconciliation, loadedBy: 'b@example.test', loadedAt: '2026-12-20T11:00:00.000Z' });
       const loaded = await store.run('imp_1');
-      assert.deepEqual([loaded?.status, loaded?.loadedBy, loaded?.loadedAt, loaded?.parts], ['loaded', 'b@example.test', '2026-12-20T11:00:00.000Z', parts]);
-      await assert.rejects(store.finishRun('imp_1', 'validated', { status: 'loaded', parts }), ImportConflictError);
+      assert.deepEqual([loaded?.status, loaded?.loadedBy, loaded?.loadedAt, loaded?.parts, loaded?.reconciliation], ['loaded', 'b@example.test', '2026-12-20T11:00:00.000Z', parts, reconciliation]);
+      assert.deepEqual((await store.run('imp_2'))?.reconciliation, []);
+      await assert.rejects(store.finishRun('imp_1', 'validated', { status: 'loaded', parts, reconciliation }), ImportConflictError);
       assert.equal(await store.run('imp_9'), null);
     });
 

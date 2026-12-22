@@ -616,6 +616,23 @@ export class ClaimsService {
     return this.d.store.claimHistory(filter);
   }
 
+  /** An entry of the imported claim history (ADR 0049), or null. */
+  historyEntry(id: string): Promise<ClaimHistoryEntry | null> {
+    return this.d.store.historyEntry(id);
+  }
+
+  /** An imported opening balance of a limit (ADR 0049), or null. */
+  limitOpening(id: string): Promise<LimitOpening | null> {
+    return this.d.store.limitOpening(id);
+  }
+
+  /** The reserve a claim holds now, in its currency: what the reserve journals booked and a decision has not released. */
+  async openReserve(claimId: string): Promise<{ currency: CurrencyCode; amount: MinorUnits } | null> {
+    const claim = await this.d.store.getClaim(claimId);
+    if (!claim) return null;
+    return { currency: claim.currency, amount: -(await this.d.store.getBalance(accounts.claimReserve(claim.currency, claim.id))) };
+  }
+
   async checkLimitImport(input: ImportLimitInput, inFiles?: PolicyFacts): Promise<string[]> {
     return problemsOf(this.planLimit(input, 'check', inFiles));
   }

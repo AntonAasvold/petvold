@@ -800,3 +800,63 @@ export function offerDifferenceLabel(d: string): string {
       return d;
   }
 }
+
+/** A part of an import (ADR 0049). */
+export function importPartLabel(p: string): string {
+  switch (p) {
+    case 'parties':
+      return msg('Parties', { id: 'import.part.parties' });
+    case 'animals':
+      return msg('Animals', { id: 'import.part.animals' });
+    case 'policies':
+      return msg('Policies', { id: 'import.part.policies' });
+    case 'payers':
+      return msg('Payers', { id: 'import.part.payers' });
+    case 'claim-history':
+      return msg('Claims history', { id: 'import.part.history' });
+    case 'limits':
+      return msg('Consumed limits', { id: 'import.part.limits' });
+    case 'deductible-periods':
+      return msg('Deductible periods', { id: 'import.part.periods' });
+    case 'claims':
+      return msg('Open claims', { id: 'import.part.claims' });
+    default:
+      return p;
+  }
+}
+
+/** A measure of an import's control totals. */
+export function importMeasureLabel(m: string): string {
+  switch (m) {
+    case 'premium':
+      return msg('Premium', { id: 'import.measure.premium' });
+    case 'openInvoices':
+      return msg('Open invoices', { id: 'import.measure.openInvoices' });
+    case 'paid':
+      return msg('Paid', { id: 'import.measure.paid' });
+    case 'consumed':
+      return msg('Consumed of the limit', { id: 'import.measure.consumed' });
+    case 'reserve':
+      return msg('Reserve', { id: 'import.measure.reserve' });
+    default:
+      return m;
+  }
+}
+
+export function importStatusLabel(s: string): string {
+  switch (s) {
+    case 'invalid':
+      return msg('Has problems', { id: 'import.status.invalid' });
+    case 'validated':
+      return msg('Ready to load', { id: 'import.status.validated' });
+    case 'loaded':
+      return msg('Loaded', { id: 'import.status.loaded' });
+    case 'failed':
+      return msg('Stopped', { id: 'import.status.failed' });
+    default:
+      return s;
+  }
+}
+
+/** Loaded is done: a solid line. Waiting to be loaded: dashed. The others plain. Never colour (the design system). */
+export const importStatusBadge = (s: string): string => (s === 'loaded' ? 'pv-badge pv-badge--solid' : s === 'validated' ? 'pv-badge pv-badge--pending' : 'pv-badge');
